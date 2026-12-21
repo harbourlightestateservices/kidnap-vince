@@ -20,7 +20,15 @@ async function scenario(mode, touch) {
       ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
       : { viewport: { width: 1280, height: 740 } },
   )
-  p.setDefaultTimeout(12000)
+  p.setDefaultTimeout(18000)
+  await p.addInitScript(() => {
+    window.heard = []
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer) window.heard.push([this.buffer.duration, this.playbackRate.value, this.context.state])
+      return start.apply(this, args)
+    }
+  })
   p.on('pageerror', (e) => errors.push(String(e)))
   const tap = (s) => (touch ? p.tap(s) : p.click(s))
   const shot = (name) => p.screenshot({ path: '.tmp/QA/check-' + name + '.jpg', quality: 86 })
@@ -120,11 +128,60 @@ async function scenario(mode, touch) {
         await tap('#use:has-text("Hide in Dumpster")')
         await p.waitForSelector('#use:has-text("Exit Dumpster")')
       }
-    } else if (mode === 'CallPC') {
+    } else if (['CallPC', 'CallTap', 'Slip'].includes(mode)) {
       await p.waitForSelector('#checkin[data-state=call]')
-      assert.match(await p.innerText('#incoming'), /P to answer/)
-      await p.keyboard.press('p')
-      await p.waitForSelector('#checkin[data-state=quiet]')
+      if (touch) await tap('#incoming')
+      else {
+        assert.match(await p.innerText('#incoming'), /P to answer/)
+        await p.keyboard.press('p')
+      }
+      await p.waitForSelector('#checkFace')
+      await shot(mode + '-voice')
+      if (mode === 'Slip') {
+        await p.waitForSelector('#callCaption.worried')
+        await p.waitForSelector('#tone:has-text("Worried")')
+        await p.waitForSelector('#visit[data-state=seeking]')
+        await shot(mode + '-timer')
+      } else {
+        await p.waitForSelector('#checkFace.timely')
+        if (touch) await tap('#checkFace')
+        else await p.keyboard.press('e')
+        await p.waitForSelector('#tone:has-text("Reassured")')
+        await p.waitForSelector('#checkin[data-state=quiet]')
+      }
+      const clips = await p.evaluate(() => window.heard)
+      console.log('Playback', clips)
+      assert.ok(clips.filter((a) => a[2] === 'running').length >= 3)
+      assert.notEqual(clips[0][1], clips[1][1])
+    } else if (mode === 'CarGift') {
+      await p.waitForSelector('#use:has-text("Give")')
+      await shot(mode + '-wife')
+      await tap('#use')
+      await p.waitForSelector('#visit[data-state=thanks]')
+    } else if (['Gift', 'Choc', 'Home', 'PhonePose'].includes(mode)) {
+      if (mode === 'PhonePose') {
+        await p.waitForTimeout(3500)
+        await shot(mode)
+      } else {
+        await p.waitForSelector('#visit[data-state=seeking]')
+        await shot(mode + '-shop')
+        if (mode !== 'Home') {
+          if (touch) await tap('#use:has-text("Buy")')
+          else await p.keyboard.press('e')
+          await p.waitForSelector('#visit span:has-text("ready")')
+        }
+        await p.waitForSelector('#visit[data-state=visit]')
+        await p.waitForTimeout(2900)
+        await shot(mode + '-wife')
+        if (mode !== 'Home') {
+          if (touch) await tap('#use:has-text("Give")')
+          else await p.keyboard.press('e')
+          await p.waitForSelector('#visit[data-state=thanks]')
+          await shot(mode + '-thanks')
+        } else {
+          await p.waitForSelector('#standins summary')
+        }
+      }
     } else if (mode === 'RoadRaid') {
       await p.waitForSelector('#fp.chaseFilm #rideToggle')
       await p.keyboard.press('x')
@@ -232,9 +289,19 @@ try {
         'Empty',
         'Full',
         'CallPC',
+        'CallTap',
+        'Slip',
+        'Gift',
+        'Choc',
+        'Home',
+        'PhonePose',
+        'CarGift',
         'RoadRaid',
       ])
-    await scenario(name, !['Cuffs', 'Closet', 'Doors', 'JailPC', 'CallPC', 'RoadRaid'].includes(name))
+    await scenario(
+      name,
+      !['Cuffs', 'Closet', 'Doors', 'JailPC', 'CallPC', 'Choc', 'PhonePose', 'RoadRaid'].includes(name),
+    )
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()

@@ -101,7 +101,7 @@ it.each(['quiet', 'text'] as const)(
     expect(hide?.opened).toBeUndefined()
     expect(r.exposure[0]).toBe(0)
     act(state === 'quiet' ? 'text0' : 'answer')
-    expect(p.phone?.state).toBe('quiet')
+    expect(p.phone?.state).toBe(state === 'quiet' ? 'quiet' : 'talking')
     for (let i = 0; i < 110 && !hide?.opened; i++) advance(40)
     expect(hide?.opened).toBeGreaterThan(0)
     expect(dist(spot, r.officers[hide!.officer!])).toBeLessThan(2.2)

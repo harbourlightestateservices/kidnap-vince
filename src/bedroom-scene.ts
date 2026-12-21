@@ -1,3 +1,4 @@
+import { partnerLook } from '../shared/phone'
 import * as T from 'three'
 import { ball, box, group, batch, line, ring, tube, bedroom, shade } from './art'
 import { bedroomTarget, type Hazard, type Chore } from '../shared/bedrooms'
@@ -88,17 +89,26 @@ function prop(parent: T.Group, kind: Chore) {
   return a
 }
 
-function sleeper(root: T.Group, baby: boolean) {
+function sleeper(root: T.Group, baby: boolean, owner = -1) {
+  const { skin, hair, glasses, wavy } = partnerLook(owner)
   const a = group(root, baby ? -2.6 : 0.836, baby ? 1.15 : 1.35, baby ? -14.46 : -8.87)
   a.name = baby ? 'baby' : 'wife'
   const face = group(a, 0, baby ? 0.17 : 0.23, -0.065)
-  ball(face, baby ? 0xe7af89 : 0xdba17c, 0, 0, 0, 0.245, 0.24, 0.24)
+  ball(face, baby ? 0xe7af89 : skin, 0, 0, 0, 0.245, 0.24, 0.24)
   ball(a, linen, 0, 0.026, 0, baby ? 0.31 : 0.56, 0.2, baby ? 0.27 : 0.4)
   if (baby) face.scale.setScalar(0.75)
   else {
-    ball(face, 0x473332, 0, 0.14, 0.056, 0.27, 0.15, 0.221)
-    for (const d of [-1, 1]) ball(face, 0x473332, 0.206 * d, 0.046, 0.044, 0.117, 0.21, 0.203)
-    ball(face, 0x473332, 0.16, 0.21, 0.108, 0.14)
+    ball(face, hair, 0, 0.14, 0.056, 0.27, 0.15, 0.221)
+    for (const d of [-1, 1]) ball(face, hair, 0.206 * d, 0.046, 0.044, 0.117, 0.21, 0.203)
+    ball(face, hair, 0.16, 0.21, 0.108, 0.14)
+    if (glasses) {
+      for (const d of [-1, 1]) ring(face, ink, 0.093 * d, 0.04, -0.235, 0.079, 0.009)
+      box(face, ink, 0, 0.04, -0.24, 0.034, 0.014, 0.014)
+    }
+    if (wavy)
+      for (const d of [-1, 1])
+        for (let n = 0; n < 4; n++)
+          ball(face, hair, d * (0.244 + 0.028 * (n % 2)), 0.188 - n * 0.096, -0.047, 0.093)
   }
   for (const d of [-1, 1]) {
     ball(face, 0xed997b, d * 0.134, -0.019, -0.202, 0.044, 0.018, 0.014)
@@ -116,7 +126,9 @@ function sleeper(root: T.Group, baby: boolean) {
     for (const y of [-0.052, 0.052]) box(z, linen, 0, y, 0, 0.112, 0.018, 0.013).material = moon
     line(z, linen, [-0.048, 0.052, 0], [0.048, -0.052, 0], 0.01).material = moon
   }
-  return (level: number, t: number) => {
+  return (level: number, t: number, visible = true) => {
+    a.visible = visible
+    if (!visible) return
     const stirring = level > 70
     zzz.visible = level < 100
     zzz.position.y = 0.64 + 0.047 * Math.sin(t * 0.0021)
@@ -132,7 +144,7 @@ export class BedroomScene {
   private furniture = group(this.root)
   private marker = group(this.root)
   private quilt: T.Object3D
-  private wife = sleeper(this.furniture, false)
+  private wife = Array.from({ length: 6 }, (_, i) => sleeper(this.furniture, false, i))
   private baby = sleeper(this.furniture, true)
   private accents: T.Mesh[] = []
   private hazards = new Map<string, T.Group>()
@@ -175,7 +187,7 @@ export class BedroomScene {
     this.furniture.position.x = x
     this.furniture.scale.x = r.side
     for (const m of this.accents) (m.material as T.MeshStandardMaterial).color.setHex(palette[r.theme])
-    this.wife(r.wife, t)
+    this.wife.forEach((show, j) => show(r.wife, t, i === j))
     this.baby(r.baby, t)
     this.quilt.scale.y = 1 + (r.baby > 70 ? 0.15 : 0.04) * Math.sin(t * (r.baby > 70 ? 0.017 : 0.0032))
     for (const a of this.hazards.values()) a.visible = false

@@ -35,6 +35,7 @@ import {
 import { group, box, ball, tube, shade, ring } from './art'
 import { plate, vanAsset, streets, metal, amber, cream, red } from './town'
 
+import { GiftScene } from './giftScene'
 export class Simulator {
   scene = new T.Scene()
   cam = new T.PerspectiveCamera(71, 1, 0.027, 170)
@@ -44,6 +45,7 @@ export class Simulator {
   sun = new T.DirectionalLight(0xffebcd, 2.33)
   ambient = new T.HemisphereLight(0xe4f4ff, 0xe4d7cf, 1.78)
   traffic = new TrafficView(this.scene)
+  gifts = new GiftScene(this.scene)
   town = group(this.scene)
   kartHall = group(this.scene)
   startingLights?: T.MeshBasicMaterial
@@ -149,6 +151,7 @@ export class Simulator {
   }
   exit() {
     if (!this.active) return
+    this.gifts.resetPhones()
     this.active = false
     this.mode = ''
     this.stage.gl.shadowMap.enabled = false
@@ -486,6 +489,19 @@ export class Simulator {
     this.equipment?.update(w, roomOwner, now)
     this.equipment?.otherPlayers(w, stage.actors, this.people, c.clock())
     this.response.update(s, c.clock(), c.me, cam, this.people, stage.actors, stage.reduced)
+    if (
+      !w.raid &&
+      !w.jail &&
+      !w.incident &&
+      p.seat >= 0 &&
+      p.phone &&
+      !p.phone.paused &&
+      ['visit', 'home', 'thanks'].includes(p.phone.state) &&
+      Math.abs(vehicleOf(w, p.seat).speed) < 1.5 &&
+      this.equipment
+    ) {
+      this.equipment.hand.visible = false
+    }
     if (this.response.arresting) {
       for (const tag of this.labels) tag.visible = false
       if (this.equipment) {
@@ -510,6 +526,7 @@ export class Simulator {
         this.shade[j].position.copy(actor.position)
       }
     }
+    this.gifts.update(w, cam, stage.actors, now, subject, stage.reduced)
     updateLighting(this.scene, w, p, stage.low || stage.software, stage.reduced ? 0 : ts)
     stage.gl.render(this.scene, cam)
   }

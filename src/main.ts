@@ -1,3 +1,4 @@
+import { controlRing } from '../shared/struggle'
 import { tickCheck } from './struggle'
 import { rideLabel } from '../shared/fleet'
 import { Controls } from './drive'
@@ -298,7 +299,7 @@ function body(a: RoomState) {
          .map((p) => profile(p.id))
          .join('') || '—'
  }</div></div>
- ${a.players.map((p) => `<div class="score"><b>${tag(p.id)}</b><span>${p.passed ? '✓ Mission passed' : 'Caught • ' + p.caught}</span><strong>${p.total}</strong></div>`).join('')}
+ ${a.players.map((p) => `<div class="score"><b>${tag(p.id)}</b><span>${p.passed ? '✓ Mission passed' : p.sentHome ? p.caught : 'Caught • ' + p.caught}</span><strong>${p.total}</strong></div>`).join('')}
  ${a.awards.map((v) => `<p>★ ${v}</p>`).join('')}
  <div class="row">${btn('leave', 'Main menu')}${a.host === me ? btn('rematch', 'Rematch', 'yellow') : '<small>Waiting for host</small>'}</div></section>`
   if (ph === 'DRAFT') {
@@ -844,7 +845,7 @@ function timing() {
   requestAnimationFrame(timing)
   if ($('train')) $('train').style.left = ((performance.now() - practiceStart) % 4000) / 40 + '%'
   if (!s) return
-  const check=s.phase==='WORLD' && s.world?.people[controls.me]?.ring
+  const check=s.phase==='WORLD' && controlRing(s.world,controls.me)
   if(check)tickCheck(check,clock())
   if ($('timer')) {
     const seconds = String(countdown())

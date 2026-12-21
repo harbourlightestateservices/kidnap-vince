@@ -1,4 +1,6 @@
 // Loopback-only fixture launcher. No scenarios are registered in the shipped server.
+import { reply } from '../server/phone.ts'
+import { shops } from '../shared/gifts.ts'
 import { Game } from '../server/game.ts'
 import { atPlaza } from './plaza.ts'
 import { landmarks, inFront } from '../shared/hiding.ts'
@@ -47,7 +49,33 @@ Game.prototype.open = function () {
     const v = w.people[5]
     Object.assign(w.people[0], { x: v.x, z: v.z + 1, yaw: 0 })
     afterLoad(() => t.party.grab(0))
-  } else if (mode === 'RoadRaid' || mode === 'CallPC') {
+  } else if (mode === 'Gift' || mode === 'Choc' || mode === 'Home' || mode === 'PhonePose') {
+    t.party.end(true)
+    t.step('return', 120000)
+    const shop = shops[mode === 'Choc' ? 1 : 0]
+    const p = w.people[who]
+    Object.assign(p, { x: shop.x, z: shop.z - 2.6, yaw: Math.PI, stamp: 0 })
+    if (mode === 'PhonePose') {
+      p.z -= 3.5
+      Object.assign(w.people[1], { x: shop.x, z: p.z + 2.8, yaw: 0 })
+    }
+    afterLoad(() => {
+      if (mode === 'PhonePose') {
+        w.people[1].phone = { state: 'quiet', due: t.now + 30000, cycle: 68000, message: 0 }
+        t.s.players[1].online = true
+        w.people[1].stamp = t.now + 8000
+        reply(t, 1, 'callback')
+      } else {
+        p.phone = { state: 'seeking', due: t.now + 6500, cycle: 68000, message: 0, sound: t.now }
+      }
+    })
+  } else if (
+    mode === 'RoadRaid' ||
+    mode === 'CallPC' ||
+    mode === 'CarGift' ||
+    mode === 'CallTap' ||
+    mode === 'Slip'
+  ) {
     t.party.end(true)
     t.step('road')
     w.people.forEach((p, n) => {
@@ -57,7 +85,11 @@ Game.prototype.open = function () {
     t.syncSeats()
     afterLoad(() => {
       if (mode === 'RoadRaid') t.raid.begin()
-      else w.people[who].phone = { state: 'call', cycle: 60000, due: t.now + 3000, sound: t.now, message: 0 }
+      else if (mode === 'CarGift') {
+        w.people[who].phone = { state: 'seeking', due: t.now + 800, cycle: 68000, message: 0 }
+        w.people[who].gift = 'chocolate'
+      } else
+        w.people[who].phone = { state: 'call', cycle: 60000, due: t.now + 3000, sound: t.now, message: 0 }
     })
   } else if (mode === 'Cuffs') {
     t.raid.begin()

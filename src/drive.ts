@@ -4,7 +4,8 @@ import { incidentTarget } from '../shared/incident'
 import { incidentHint } from './incident'
 import { impaired, perceivedProp } from '../shared/buzz'
 import { buzzHUD } from './buzz'
-import { ringInput } from '../shared/struggle'
+import { closestShop, shops } from '../shared/gifts'
+import { controlRing, ringInput } from '../shared/struggle'
 import { overlayMarkup, standins, updateCheck } from './struggle'
 import { enterMs, searchSpot, spotKey } from '../shared/hiding'
 import { pickupIcon } from './propIcon'
@@ -169,7 +170,7 @@ export class Controls {
     addEventListener('keydown', (e) => {
       if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock()
       if (!can() || e.repeat || e.ctrlKey || e.metaKey) return
-      const timing = this.state?.world?.people[this.me]?.ring
+      const timing = controlRing(this.state?.world, this.me)
       if (timing && (e.code === 'KeyE' || e.code === 'Space')) {
         e.preventDefault()
         audio()
@@ -306,9 +307,13 @@ export class Controls {
       const finger = e.pointerType !== 'mouse'
       if (finger) fp.classList.add('touch')
       audio()
-      const timing = this.state?.world?.people[this.me]?.ring
-      if (timing && (role === 'timing' || role === 'look' || role === 'use')) {
+      const timing = controlRing(this.state?.world, this.me)
+      if (timing && (role === 'timing' || (timing.kind !== 'talk' && (role === 'look' || role === 'use')))) {
         e.preventDefault()
+        this.act(ringInput(timing))
+        return
+      }
+      if (role === 'look' && document.pointerLockElement && timing?.kind === 'talk') {
         this.act(ringInput(timing))
         return
       }
@@ -499,6 +504,7 @@ export class Controls {
     )
   }
   private goal(w: World, p: Driver, i: number) {
+    if (p.phone?.state === 'seeking' && !p.phone.paused && !p.gift) return closestShop(p)
     if (this.guideDriver(w, i)) {
       const q = rel(w.van, p)
       return local(w.van, ...vanApproach(q.x, q.z))
@@ -954,6 +960,17 @@ export class Controls {
               ? 'Teammates can hold to help'
               : 'Bring them back'
     }
+    if (p.phone?.state === 'seeking' && !p.phone.paused && !p.gift) {
+      head = 'Find a gift shop'
+      tip =
+        p.seat >= 0
+          ? (touch ? 'Tap Get out' : 'Press X') + ' near a shop'
+          : 'Follow GIFT · flowers or chocolate'
+    }
+    if (p.phone?.state === 'visit' && !p.phone.paused) {
+      head = 'She found you'
+      tip = p.gift ? 'Hand over your gift' : 'Find a gift before time runs out'
+    }
     set('task', head)
     set('goal', tip)
     this.phone.update(w, i, now, this.active())
@@ -980,7 +997,11 @@ export class Controls {
     $('fp').classList.toggle('recovering', recovering)
     const own = s.players[this.me]
     if (!this.active() && own) {
-      set('where', names[this.me] + (own.caught ? '  /  CAUGHT' : '  /  MISSION PASSED'))
+      set(
+        'where',
+        names[this.me] +
+          (own.sentHome ? '  /  ' + own.caught : own.caught ? '  /  CAUGHT' : '  /  MISSION PASSED'),
+      )
       set('task', s.players.some(active) ? 'Watching ' + names[i] : 'Crew results')
       set('goal', s.players.some(active) ? w.sign + '  ·  ' + head : w.sign)
     }
@@ -1231,11 +1252,14 @@ export class Controls {
       (p.seat >= 0 && w.step !== 'road' && w.step !== 'hunt') ||
       (p.kart >= 0 && !racing) ||
       (racing && !!p.finish)
+    const shopping = p.phone?.state === 'seeking' && !p.phone.paused && !p.gift
+    if (this.active() && shopping) n.hidden = !!a?.id.startsWith('buy:')
+    if (p.phone && ['visit', 'thanks', 'home'].includes(p.phone.state)) n.hidden = true
     n.style.left = clamp(50 + diff * 49, w.step === 'hunt' ? 20 : 13, w.step === 'hunt' ? 80 : 87) + '%'
     set(
       'navpoint',
       (diff < -0.68 ? '◀ ' : diff > 0.68 ? '▶ ' : '◆ ') +
-        (onRoad ? 'RIDE  ' : w.step === 'hunt' && !w.incident ? 'VINCE  ' : '') +
+        (shopping ? 'GIFT  ' : onRoad ? 'RIDE  ' : w.step === 'hunt' && !w.incident ? 'VINCE  ' : '') +
         Math.round(dist(p, t)) +
         ' m',
     )
@@ -1360,6 +1384,16 @@ export class Controls {
       for (const l of w.loot) if (l.who === -1) dot(l, '#a4f5fd', 0.64)
       if (w.chase) dot(w.people[5], '#ffd04c', 1.72)
     }
+    if (!w.jail && p.phone && w.step !== 'race')
+      for (const shop of shops) {
+        if (Math.abs(shop.x - p.x) > 110) continue
+        dot(shop, '#102438', 2.4)
+        dot(shop, shop.gift === 'flowers' ? '#ff96bf' : '#ffbe7a', 1.92)
+        c.fillStyle = '#442639'
+        c.font = '900 3px sans-serif'
+        c.textAlign = 'center'
+        c.fillText(shop.gift === 'flowers' ? '✿' : '♥', shop.x, shop.z + 1)
+      }
     c.translate(p.x, p.z)
     c.rotate(yaw)
     c.beginPath()

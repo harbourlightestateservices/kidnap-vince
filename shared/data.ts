@@ -209,6 +209,7 @@ export interface Player {
   nick: string
   online: boolean
   ready: boolean
+  sentHome?: boolean
   caught: string
   passed: boolean
   gear: number[]

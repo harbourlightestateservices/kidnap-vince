@@ -32,7 +32,7 @@ export function crewStrip(s: RoomState, me: number, portraits: Record<string, st
   s.players.forEach((player, i) => {
     if (!player.caught) left++
     const slot = strip.children[i + 1] as HTMLElement
-    const state = player.caught ? 'busted' : player.passed ? 'safe' : 'active'
+    const state = player.sentHome ? 'home' : player.caught ? 'busted' : player.passed ? 'safe' : 'active'
     const key = state + (i === me ? ' self' : '')
     if (slot.className !== key) {
       slot.className = key
@@ -98,11 +98,18 @@ function talk(w: World, now: number) {
   const el = $('fp')
   if (el.dataset.spoken !== String(msg.id)) {
     el.dataset.spoken = String(msg.id)
-    if (prefs.voices && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined') {
+    if (
+      !w.people.some((p) => p.phone?.talk) &&
+      prefs.voices &&
+      'speechSynthesis' in window &&
+      typeof SpeechSynthesisUtterance !== 'undefined'
+    ) {
       const local = speechSynthesis.getVoices().filter((v) => v.localService && v.lang.startsWith('en'))
       if (local.length && !speechSynthesis.speaking) {
         const speech = new SpeechSynthesisUtterance(msg.line)
-        speech.voice = local[msg.name.length % local.length]
+        const slot = Array.from(msg.name).reduce((a, ch) => a + ch.charCodeAt(0), w.voiceSeed || 0)
+        speech.voice = local[slot % local.length]
+        speech.pitch = 0.85 + (slot % 7) * 0.05
         speech.volume = prefs.voices / 100
         speech.rate = 1.1
         speechSynthesis.speak(speech)
@@ -119,7 +126,14 @@ export function crewHUD(s: RoomState, w: World, i: number, now: number, touch: b
     perk = outfitStats[s.outfit]
   meter('suspicion', s.sus, 100)
   meter('personal', visibility(s, i), visibilityMax)
-  $('pack').hidden = !active || !!w.incident || !!w.jail || !!p.ring || w.zone === 3 || w.step === 'places' || w.step === 'prizes'
+  $('pack').hidden =
+    !active ||
+    !!w.incident ||
+    !!w.jail ||
+    !!p.ring ||
+    w.zone === 3 ||
+    w.step === 'places' ||
+    w.step === 'prizes'
   if ($('pack').hidden) togglePack(false)
   label('pack', 'Pack ' + (2 - Number(!!me.kitUsed) - Number(!!me.outfitUsed)))
   const title = $('kitName')

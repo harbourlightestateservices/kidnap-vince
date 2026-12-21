@@ -143,7 +143,7 @@ it('allows a call to be answered without using a sweep', () => {
   t.raid.capture(0, 'SWAT')
   Object.assign(p.phone!, { state: 'call', due: g.now + 300 })
   use(0, 'answer')
-  expect(p.phone?.state).toBe('quiet')
+  expect(p.phone?.state).toBe('talking')
   expect(p.ring?.misses).toBe(0)
 })
 it.each(['vince', 'revive', 'swat', 'wrestle', 'phantom'] as const)(

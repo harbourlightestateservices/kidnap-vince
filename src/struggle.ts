@@ -1,9 +1,12 @@
 import { active, type RoomState } from '../shared/data'
-import { pointerAngle, inArc, ringInput, type Ring } from '../shared/struggle'
+import { phonePaused, concern, wifeOf } from '../shared/phone'
+import { dialogue } from '../shared/dialogue'
+import { controlRing, pointerAngle, inArc, ringInput, type Ring } from '../shared/struggle'
 import { sound } from './audio'
 import './struggle.css'
 
 const titles = {
+  talk: 'Speak clearly',
   vince: 'Break free',
   swat: 'Slip the cuffs',
   revive: 'Resuscitate',
@@ -16,6 +19,7 @@ const ticks = Array.from(
   (_, j) => '<path transform="rotate(' + j * 9 + ' 100 100)" d="M100 8v' + (j % 5 ? 4 : 8) + '"/>',
 ).join('')
 export const overlayMarkup = `<div id="check" hidden>
+ <div id="callCaption" hidden><div><b id="speaker"></b><span id="tone"></span></div><p id="spoken"></p><meter id="concern" min="0" max="100" low="45" high="65" optimum="0" aria-label="Concern"></meter></div>
  <strong id="checkTitle"></strong>
  <button id="checkFace" data-role="timing" aria-label="Hit the green zone">
   <svg viewBox="0 0 200 200" aria-hidden="true">
@@ -34,9 +38,40 @@ export const overlayMarkup = `<div id="check" hidden>
 export function updateCheck(s: RoomState, me: number, touch: boolean) {
   const fp = $('fp'),
     card = $('check')
-  const r = s.world?.people[me]?.ring
-  card.hidden = !r
-  fp.classList.toggle('timing', !!r)
+  const w = s.world,
+    p = w?.people[me],
+    c = p?.phone
+  const available = !!w && !!p && !!s.players[me] && active(s.players[me]) && !phonePaused(w)
+  const call = available && !w.incident && !p?.ring && !c?.talk?.paused ? c?.talk : undefined
+  const r = available ? controlRing(w, me) : undefined
+  card.hidden = !r && !call
+  fp.classList.toggle('timing', !!r && r.kind !== 'talk')
+  fp.classList.toggle('speaking', !!call)
+  $('checkFace').hidden = $('checkInfo').hidden = !r
+  $('checkTitle').hidden = !!call
+  $('callCaption').hidden = !call
+  if (call && c) {
+    const key = call.id + '/' + call.at
+    if ($('callCaption').dataset.turn !== key) {
+      $('callCaption').dataset.turn = key
+      const pct = concern(c, 0)
+      $('speaker').textContent =
+        call.speaker === 'wife' ? '☎  ' + wifeOf(me) : 'You' + (call.whisper ? ' · whispering' : '')
+      $('tone').textContent =
+        call.line === 'relieved'
+          ? 'Reassured'
+          : call.misses >= 2
+            ? 'Very worried'
+            : call.misses
+              ? 'Worried'
+              : call.whisper
+                ? 'Suspicious'
+                : 'Checking in'
+      $('spoken').textContent = dialogue[call.line]
+      ;($('concern') as HTMLMeterElement).value = pct
+      $('callCaption').classList.toggle('worried', pct >= 60)
+    }
+  }
   if (!r) {
     $('checkFace').classList.remove('timely')
     delete card.dataset.id
@@ -46,10 +81,11 @@ export function updateCheck(s: RoomState, me: number, touch: boolean) {
   if (card.dataset.id !== id) {
     card.dataset.id = id
     $('checkTitle').textContent = titles[r.kind]
+    $('checkFace').classList.remove('listening')
     $('checkVerb').textContent = touch ? 'TAP' : 'E'
     $('checkDots').textContent = '●'.repeat(r.hits) + '○'.repeat(r.need - r.hits)
     $('missLabel').textContent = r.misses ? 'Last chance' : 'One free miss'
-    sound(r.last === 'hit' ? 'hit' : r.last === 'miss' ? 'clatter' : 'watch')
+    if (!call) sound(r.last === 'hit' ? 'hit' : r.last === 'miss' ? 'clatter' : 'watch')
   }
   const arc = (360 * r.half) / r.period
   $('safeArc').setAttribute('stroke-dasharray', 2 * arc + ' 360')
@@ -58,13 +94,19 @@ export function updateCheck(s: RoomState, me: number, touch: boolean) {
   const assist = r.helpers
     ? ' · ' + (r.kind === 'vince' ? 1 + r.helpers + ' grabbing' : r.helpers + ' helping')
     : ''
-  const msg = (touch ? 'Tap' : 'Press E') + ' in the green zone' + assist
+  const msg =
+    (touch ? 'Tap' : 'Press E') +
+    ' in the green zone' +
+    (call ? (call.whisper ? ' · Whisper' : r.misses ? ' · Reassure' : ' · Reply') : assist)
   if ($('checkInfo').textContent !== msg) $('checkInfo').textContent = msg
 }
 export function tickCheck(r: Ring, now: number) {
   const hand = $('checkHand')
   if (!hand) return
-  hand.setAttribute('transform', 'rotate(' + pointerAngle(r, now) + ' 100 100)')
+  const listening = r.kind === 'talk' && now < r.start
+  if ($('checkFace').classList.contains('listening') !== listening)
+    $('checkFace').classList.toggle('listening', listening)
+  hand.setAttribute('transform', 'rotate(' + pointerAngle(r, Math.max(now, r.start)) + ' 100 100)')
   $('checkFace').classList.toggle('timely', inArc(r, now))
 }
 export function standins(s: RoomState, me: number, portraits: Record<string, string>) {

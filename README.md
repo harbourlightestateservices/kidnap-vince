@@ -120,13 +120,19 @@ Follow **Jail** on the minimap during a drive. Stop at the marker and choose **B
 
 ## Phone check-ins
 
-Brandon checks in with Alee, Dominic with Karinna, Brody with Emma and Vince with Sarah. Click **Phone** or press **P** to send a proactive update. With mouse-look active, **P** releases the cursor so you can click a reply. **Esc** closes the phone. Four stars track concern. A text gives you 60 seconds to choose a reply. When the phone rings, tap the alert or press **P** within **three seconds**. Missing the call adds 15 Group Sus and alerts SWAT. Officers and nearby players can hear alerts, even around cover.
+Brandon checks in with Alee, Dominic with Karinna, Brody with Emma and Vince with Sarah. Click **Phone** or press **P** to send a proactive update. With mouse-look active, **P** releases the cursor so you can click a reply. **Esc** closes the phone. Four stars track concern. A text gives you 60 seconds to choose a reply. When the phone rings, tap the alert or press **P** within **three seconds**. Officers and nearby players can hear alerts, even around cover.
 
-With 15 seconds left on the text, the wife sends a warning to **Cameron or Grant**, selected by a fresh 50/50 draw. The recipient sees the caller's name and the time until she reports her husband missing, including the three-second call. Tap **Warn** to pass it along. The husband can call home early, reply to the text or pick up when she calls. Cameron and Grant have no spouse check-ins themselves.
+With 15 seconds left on the text, the wife sends a warning to **Cameron or Grant**, selected by a fresh 50/50 draw. The recipient sees the caller's name and the time until she comes looking for her husband, including the three-second call. Tap **Warn** to pass it along. The husband can call home early, reply to the text or pick up when she calls. Cameron and Grant have no spouse check-ins themselves.
+
+Press **P** or tap **Phone** to call proactively. Listen, then press **E** or tap the dial when the pointer reaches the green arc. Your character speaks the answer automatically. No microphone is used. Sober calls need one clear answer. Alcohol and mushrooms add questions and shrink the target. Hiding during a raid makes you whisper, which raises concern. One slip gives you another chance. Adjust **Voices** in settings to change the volume. Captions stay on.
+
+Missing the call or slipping twice starts a **two-minute** countdown. Only time with access to the street counts. Follow **GIFT** to a flower or chocolate shop, exit the vehicle with **X** and press **E** or tap **Buy** at the counter. Each player with a partner gets a voucher and a separate gift slot. You can buy ahead. When she arrives, press **E** or tap **Give** within ten seconds. A successful handoff restores your voucher. Otherwise she takes you home. You can take over a free NPC. A jailbreak can only free players captured by SWAT.
 
 | Action | Desktop | Phone |
 |---|---|---|
 | Phone, warning inbox or answer a call | P | Tap the phone or alert |
+| Speak on a call | E when the pointer reaches green | Tap the dial on green |
+| Buy or give a gift | E at the counter or after she arrives | Tap Buy or Give |
 | Walk and look | WASD, click to capture the mouse, Escape to release | Left stick and drag the right side |
 | Aim at the objective or face forward | Q | Aim or Centre |
 | Interact, catch or struggle | E or captured click | Context button |

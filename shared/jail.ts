@@ -90,7 +90,7 @@ export function jailAction(w: World, i: number, s: RoomState): Action | undefine
     range: 1.85,
   })
   if (!j) {
-    if (p.seat < 0 || w.jailVisited === w.trip || !s.players.some((a) => a.caught && !a.passed)) return
+    if (p.seat < 0 || w.jailVisited === w.trip || !s.players.some((a) => a.caught && !a.sentHome && !a.passed)) return
     const v = vehicleOf(w, p.seat),
       gate = jailTurn(w)
     if (w.parkedFleet?.[vehicleIndex(w, p.seat)] || Math.abs(v.x - gate.x) > 8 || Math.abs(v.z - gate.z) > 9)

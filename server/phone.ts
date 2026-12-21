@@ -1,7 +1,18 @@
+import { giftAction } from '../shared/gifts.ts'
+import { connect, speak, delay, tickConversation, visit } from './conversation.ts'
 import type { Street } from './street.ts'
 import { impaired, phoneTaps } from '../shared/buzz.ts'
 import { active, names } from '../shared/data.ts'
-import { wifeOf, inboxOwners, ringMs, replyMs, warningMs, questions, type Phone } from '../shared/phone.ts'
+import {
+  phonePaused,
+  wifeOf,
+  inboxOwners,
+  ringMs,
+  replyMs,
+  warningMs,
+  questions,
+  type Phone,
+} from '../shared/phone.ts'
 import { dist } from '../shared/sim.ts'
 
 function fresh(t: Street, i: number, round = 0): Phone {
@@ -39,7 +50,7 @@ function ready(t: Street, i: number, act: string) {
   return false
 }
 
-export function reply(t: Street, i: number, act: string) {
+export function reply(t: Street, i: number, act: string, at?: number) {
   if (!t.s.players[i].online || !active(t.s.players[i])) return
   if (inboxOwners.includes(i) && /^warn[0-5]$/.test(act)) {
     const j = Number(act.at(-1)),
@@ -60,29 +71,38 @@ export function reply(t: Street, i: number, act: string) {
     if (target.state === 'text') ping(t, j, target, 1100)
     return
   }
-  const c = t.w.people[i].phone
-  if (!c || c.state === 'reported' || t.now >= c.due) return
-  const callback = act === 'callback' && c.state === 'text' && c.due - t.now <= warningMs
+  const p = t.w.people[i],
+    c = p.phone
+  if (!c || impaired(p, t.now) || phonePaused(t.w)) return
+  if (act.startsWith('say:')) return speak(t, i, c, act, at)
+  if (act === 'give' || act.startsWith('buy:')) {
+    if (t.now < p.stamp || giftAction(t.w, i, t.now)?.id !== act) return
+    if (act === 'give') {
+      c.state = 'thanks'
+      c.due = t.now + 3400
+      c.sound = t.now
+      c.received = p.gift
+      delete p.gift
+      t.party.feed(i, wifeOf(i) + ' loved the gift!')
+    } else {
+      p.gift = act === 'buy:flowers' ? 'flowers' : 'chocolate'
+      t.party.feed(i, 'Voucher spent · ' + p.gift + ' ready')
+    }
+    return
+  }
+  if (!['call', 'text', 'quiet'].includes(c.state) || t.now >= c.due) return
   const answering = act === 'answer'
-  if (!callback && (answering !== (c.state === 'call') || (!answering && !/^text[012]$/.test(act)))) return
+  if (answering !== (c.state === 'call') || (!answering && act !== 'callback' && !/^text[012]$/.test(act)))
+    return
   if (c.last !== undefined && t.now - c.last < 10000) return
-  if (!ready(t, i, act)) return
-  const p = t.w.people[i]
+  const call = answering || act === 'callback'
+  if (!call && !ready(t, i, act)) return
+  if (p.buzz) delete p.buzz.phone
   if (p.noisyUntil === p.phoneNoise) p.noisyUntil = 0
   p.phoneNoise = 0
-  p.phone = {
-    ...fresh(t, i, c.message + 1),
-    last: t.now,
-    reply: answering || callback ? 3 : Number(act.at(-1)),
-  }
-  t.party.feed(
-    i,
-    callback
-      ? 'Called home · all clear'
-      : answering
-        ? 'Call answered · all clear'
-        : 'Update sent · all clear',
-  )
+  if (call) return connect(t, i, c)
+  p.phone = { ...fresh(t, i, c.message + 1), last: t.now, reply: Number(act.at(-1)) }
+  t.party.feed(i, 'Update sent · all clear')
 }
 const previous = new WeakMap<Street, number>()
 export function checkPhones(t: Street, dt: number) {
@@ -92,17 +112,27 @@ export function checkPhones(t: Street, dt: number) {
   const relay = inboxOwners.some((j) => active(s.players[j]) && s.players[j].online)
   for (const [i, p] of w.people.entries()) {
     const a = s.players[i]
-    if (!active(a) || !wifeOf(i)) continue
-    if (gap > 0 && p.phone) p.phone.due += gap
+    if (!wifeOf(i)) continue
+    if (!active(a)) {
+      // A jail rescue can bring this character back. Don't age a captive's call.
+      if (p.phone) delay(p.phone, gap + dt * 1000)
+      continue
+    }
+    if (gap > 0 && p.phone) delay(p.phone, gap)
     // Give both inboxes messages to relay even in a solo game. Bots return calls on their own.
     const bot = relay && !a.online && !a.nick
-    const paused =
-      (!a.online && !bot) || ['places', 'prizes', 'morning', 'house'].includes(w.step) || w.zone === 3
+    const paused = (!a.online && !bot) || phonePaused(w)
     if (paused) {
-      if (p.phone) p.phone.due += dt * 1000
+      if (p.phone) delay(p.phone, dt * 1000)
       continue
     }
     const c = (p.phone ??= fresh(t, i))
+    if (['talking', 'seeking', 'visit', 'thanks', 'home'].includes(c.state)) {
+      tickConversation(t, i, c, dt, () => {
+        p.phone = { ...fresh(t, i, c.message + 1), last: now, reply: 3 }
+      })
+      continue
+    }
     if (c.state === 'text' && c.due - now <= warningMs && c.alerted === undefined) {
       c.alerted = now
       // Draw exactly once per warning. The choice survives reconnects and the call transition.
@@ -146,13 +176,7 @@ export function checkPhones(t: Street, dt: number) {
       c.due = now + ringMs
       ping(t, i, c, ringMs)
     } else if (c.state === 'call') {
-      c.state = 'reported'
-      c.due = now + 6500
-      ping(t, i, c, 3800)
-      t.game.log(names[i] + ' reported missing', 15)
-      t.say(names[i] + ' reported missing · SWAT alerted')
-      if (!w.raid) t.raid.begin()
-      if (w.raid) w.raid.exposure[i] = Math.min(95, w.raid.exposure[i] + 24)
-    } else p.phone = fresh(t, i, c.message + 1)
+      visit(t, i, c)
+    }
   }
 }

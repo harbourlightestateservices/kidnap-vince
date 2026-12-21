@@ -4,6 +4,7 @@ import { names, props } from '../shared/data'
 import { atPlaza } from './plaza'
 import { activityGear } from '../shared/party'
 import { kits } from '../shared/loadout'
+import { ringInput } from '../shared/struggle'
 import { concern } from '../shared/phone'
 import { officerSees } from '../shared/raid'
 import { landmarks } from '../shared/hiding'
@@ -70,12 +71,12 @@ it('allows sixty seconds for a reply and a call answer 1ms before the three-seco
   expect(p.phone!.state).toBe('call')
   step(2999)
   press(0, 'answer')
-  expect(p.phone!.state).toBe('quiet')
+  expect(p.phone!.state).toBe('talking')
   expect(p.phoneNoise).toBe(0)
   step(20)
   expect(w.raid).toBeUndefined()
 })
-it('reports a missed call at 3000ms, wakes SWAT and rejects late answers', () => {
+it('starts a two minute visit at 3000ms without calling SWAT and rejects late answers', () => {
   const { g, w, p, step, press } = setup()
   Object.assign(p.phone!, { state: 'text', due: g.now + 40 })
   step(40)
@@ -83,10 +84,10 @@ it('reports a missed call at 3000ms, wakes SWAT and rejects late answers', () =>
   expect(w.raid).toBeUndefined()
   step(1)
   press(0, 'answer')
-  expect(p.phone!.state).toBe('reported')
-  expect(g.s.sus).toBe(15)
-  expect(w.raid!.interrupted).toBe('meet')
-  expect(w.raid!.exposure[0]).toBeGreaterThan(0)
+  expect(p.phone!.state).toBe('seeking')
+  expect(p.phone!.due - g.now).toBe(120000)
+  expect(g.s.sus).toBe(0)
+  expect(w.raid).toBeUndefined()
 })
 it('the kit and pocket grenade create real smoke, which breaks line of sight and clears', () => {
   const { g, w, p, step, press } = setup()
@@ -185,7 +186,10 @@ it('renders every frame of a partial fishing crew and keeps rendering later raid
   step(80)
   expect(c.boarded[1]).toBe(true)
   render()
-  for (const [next, kind] of [[setup(false), 'road'], [setup(), undefined]] as const) {
+  for (const [next, kind] of [
+    [setup(false), 'road'],
+    [setup(), undefined],
+  ] as const) {
     next.t.raid.begin()
     expect(next.w.raid).toBeDefined()
     expect(next.w.raid?.pursuit?.kind).toBe(kind)
@@ -246,8 +250,8 @@ it('lets a friend call home before the ultimatum expires', () => {
   Object.assign(p.phone!, { state: 'text', due: g.now + 13000 })
   step(50)
   press(0, 'callback')
-  expect(p.phone!.state).toBe('quiet')
-  expect(p.phone!.reply).toBe(3)
+  expect(p.phone!.state).toBe('talking')
+  expect(p.phone!.talk?.ring?.kind).toBe('talk')
 })
 
 it('uses the supplied spellings and draws exactly one recipient per warning', async () => {
@@ -257,7 +261,7 @@ it('uses the supplied spellings and draws exactly one recipient per warning', as
   const rolls = [0.49999, 0.5]
   for (const which of [0, 1]) {
     g.random = () => rolls[which]
-    Object.assign(p.phone!, { state: 'text', due: g.now + 15000, last: undefined })
+    p.phone = { state: 'text', due: g.now + 15000, cycle: 68000, message: 0 }
     step(40)
     const receiver = 3 + which,
       other = 4 - which
@@ -271,4 +275,169 @@ it('uses the supplied spellings and draws exactly one recipient per warning', as
     press(0, 'callback')
     expect(messages(w, receiver)).toHaveLength(0)
   }
+})
+
+function callGame() {
+  const a = setup()
+  a.t.party.end(true)
+  a.t.step('return', 240000)
+  Object.assign(a.p, { x: 50, z: -33, seat: -1, stamp: 0 })
+  const turn = (good = true) => {
+    const r = a.p.phone!.talk!.ring!
+    const id = ringInput(r)
+    a.step((good ? r.center : r.start + 245) - a.g.now)
+    a.press(1, id)
+    expect(a.p.phone?.talk?.ring).toBeDefined()
+    a.press(0, id)
+    expect(a.p.phone?.talk?.ring).toBeUndefined()
+    a.step(a.p.phone!.due - a.g.now + 40)
+    a.press(0, id)
+  }
+  return { ...a, turn }
+}
+it('listens, slips, hears rising concern and can redeem the call with a timed answer', () => {
+  const { p, press, turn, step, g } = callGame()
+  press(0, 'callback')
+  const r = p.phone?.talk?.ring!
+  expect(r.need).toBe(1)
+  press(0, ringInput(r))
+  expect(p.phone?.talk?.misses).toBe(0)
+  turn(false)
+  expect(p.phone?.talk?.line).toBe('worried')
+  expect(concern(p.phone!, g.now)).toBeGreaterThan(50)
+  turn()
+  expect(p.phone?.talk?.line).toBe('relieved')
+  step(2600)
+  expect(p.phone?.state).toBe('quiet')
+  expect(p.phone?.reply).toBe(3)
+})
+it('scales timing and length with alcohol, mushrooms, and hiding during a raid', () => {
+  const sample = (units: number, spores: number, hide = false) => {
+    const { p, t, w, press } = callGame()
+    p.buzz = { units, spores }
+    if (hide) {
+      t.raid.begin()
+      w.raid!.hiding = { 0: { inside: true } } as any
+    }
+    press(0, 'callback')
+    return p.phone!.talk!
+  }
+  const clean = sample(0, 0),
+    beer = sample(2, 0),
+    drunk = sample(8, 0),
+    trip = sample(8, 6),
+    secret = sample(0, 0, true)
+  for (const harder of [beer, drunk, trip, secret]) {
+    expect(harder.ring!.need).toBeGreaterThan(clean.ring!.need)
+    expect(harder.ring!.half).toBeLessThan(clean.ring!.half)
+  }
+  expect(drunk.ring!.need).toBeGreaterThan(beer.ring!.need)
+  expect(trip.ring!.half).toBeLessThan(drunk.ring!.half)
+  expect(secret.line).toBe('whisper')
+})
+it('two failed replies cause a visit, not a raid. Timed activities pause shopping', () => {
+  const { p, press, turn, step, w, g, t } = callGame()
+  press(0, 'callback')
+  turn(false)
+  turn(false)
+  expect(p.phone?.state).toBe('seeking')
+  expect(p.phone!.due - g.now).toBeCloseTo(120000, -2)
+  expect(w.raid).toBeUndefined()
+  t.step('race', 120000)
+  const before = p.phone!.due - g.now
+  step(40)
+  expect(p.phone!.due - g.now).toBe(before)
+})
+it.each(['flowers', 'chocolate'])('requires proximity to buy %s, then a deliberate handoff', async (gift) => {
+  const { shops } = await import('../shared/gifts')
+  const { p, press, step, w, g } = callGame()
+  const shop = shops.find((q) => q.gift === gift)!
+  Object.assign(p.phone!, { state: 'seeking', due: g.now + 5000 })
+  Object.assign(p, { x: 1, z: 1 })
+  press(0, 'buy:' + gift)
+  expect(p.gift).toBeUndefined()
+  Object.assign(p, { x: shop.x, z: shop.z })
+  expect(action(w, 0, g.s)?.id).toBe('buy:' + gift)
+  press(0, 'buy:' + gift)
+  expect(p.gift).toBe(gift)
+  press(0, 'give')
+  expect(p.gift).toBe(gift)
+  step(5050)
+  expect(p.phone?.state).toBe('visit')
+  step(3100)
+  expect(action(w, 0, g.s)?.id).toBe('give')
+  press(0, 'give')
+  expect(p.gift).toBeUndefined()
+  expect(p.phone?.state).toBe('thanks')
+  step(3700)
+  expect(p.phone?.state).toBe('quiet')
+  expect(g.s.players[0].caught).toBe('')
+})
+it('takes only the unprepared driver home and leaves a working car and no prisoner', async () => {
+  const { p, w, g, t, step } = callGame()
+  t.step('road')
+  Object.assign(w.van, { x: 65, z: -34, speed: 0 })
+  w.people.forEach((q, i) => (q.seat = i))
+  Object.assign(p.phone!, { state: 'seeking', due: g.now + 10 })
+  step(15000)
+  expect(g.s.players[0].sentHome).toBe(true)
+  expect(w.people[1].seat).toBe(0)
+  expect(g.s.players.filter((a) => a.caught)).toHaveLength(1)
+  expect(w.raid).toBeUndefined()
+})
+
+it('finishes the entire handoff window before the home line and never lets a late gift reverse it', () => {
+  const { p, step, g, press } = callGame()
+  p.gift = 'flowers'
+  Object.assign(p.phone!, { state: 'seeking', due: g.now + 10 })
+  step(12700)
+  expect(p.phone?.state).toBe('home')
+  expect(g.s.players[0].sentHome).toBeUndefined()
+  press(0, 'give')
+  step(2100)
+  expect(g.s.players[0].sentHome).toBe(true)
+})
+it('a second struggle suspends phone timing, then resumes without an automatic slip', () => {
+  const { p, press, t, step, g } = callGame()
+  press(0, 'callback')
+  const start = p.phone!.talk!.ring!.center - g.now
+  t.rings.start(0, 'swat', 0.2)
+  step(800)
+  expect(p.phone?.talk?.paused).toBe(true)
+  expect(p.phone!.talk!.ring!.center - g.now).toBe(start)
+  t.rings.cancel(0)
+  step(40)
+  expect(p.phone!.talk!.misses).toBe(0)
+  expect(p.phone!.talk!.paused).toBe(false)
+})
+it('all crew members, including both relays, and all four partners have distinct pitches per game', async () => {
+  const { voicePitch } = await import('../shared/dialogue')
+  for (const seed of [0, 19, 0xffffffff]) {
+    expect(new Set(names.map((_, i) => voicePitch(i, seed, false))).size).toBe(6)
+    expect(new Set([0, 1, 2, 5].map((i) => voicePitch(i, seed, true))).size).toBe(4)
+  }
+})
+it('requires a stop on foot for every shop, with clear approach space for all 38 counters', async () => {
+  const { shops } = await import('../shared/gifts')
+  const { canWalk } = await import('../shared/sim')
+  const { p, w, g, press } = callGame()
+  expect(shops.length).toBe(38)
+  for (const shop of shops) {
+    Object.assign(p, { x: shop.x, z: shop.z - 1, seat: 0 })
+    press(0, 'buy:' + shop.gift)
+    expect(p.gift).toBeUndefined()
+    p.seat = -1
+    expect(canWalk(p, w.van, w, true)).toBe(true)
+    expect(action(w, 0, g.s)?.id).toBe('buy:' + shop.gift)
+  }
+})
+
+it('never routes a jail interaction to a paused conversation', async () => {
+  const { controlRing } = await import('../shared/struggle')
+  const { press, p, w } = callGame()
+  press(0, 'callback')
+  expect(controlRing(w, 0)?.kind).toBe('talk')
+  w.jail = { started: 1 } as NonNullable<typeof w.jail>
+  expect(controlRing(w, 0)).toBeUndefined()
+  expect(p.phone?.talk?.ring).toBeDefined()
 })

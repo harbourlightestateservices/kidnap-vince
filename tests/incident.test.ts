@@ -276,7 +276,7 @@ it('halves the displayed visibility even when equipment and earlier escapes exce
   solve(1)
   expect(visibility(g.s, 1)).toBe(visibilityMax / 2)
 })
-it('a missed phone call during CPR restores seats, cancels the check and starts one pursuit', () => {
+it('a missed call keeps the CPR check live and defers shopping until the incident clears', () => {
   const { w, g, hit, join, engage, advance } = setup()
   hit('person')
   join(1)
@@ -285,11 +285,12 @@ it('a missed phone call during CPR restores seats, cancels the check and starts 
   expect(w.people[1].ring?.kind).toBe('revive')
   Object.assign(w.people[0].phone!, { state: 'call', due: g.now + 30 })
   advance(100)
-  expect(w.incident).toBeUndefined()
-  expect(w.people[1].ring).toBeUndefined()
-  expect(w.people[1].seat).toBe(1)
-  expect(w.raid?.pursuit?.kind).toBe('road')
-  expect(g.s.interrupts).toBe(1)
+  expect(w.incident).toBeDefined()
+  expect(w.people[1].ring?.kind).toBe('revive')
+  expect(w.people[1].seat).toBe(-1)
+  expect(w.people[0].phone).toMatchObject({ state: 'seeking', paused: true })
+  expect(w.raid).toBeUndefined()
+  expect(g.s.interrupts).toBe(0)
 })
 
 it('cannot get stuck wrestling a driver again after their phone was broken', () => {

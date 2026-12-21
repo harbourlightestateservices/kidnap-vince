@@ -149,6 +149,7 @@ export class Street {
       sign: 'Harbour Circuit',
       disco: 0,
       checkpoint: van(),
+      voiceSeed: game.seed >>> 0,
       zone: 0,
       pattern: 0,
       goal: 0,
@@ -270,9 +271,15 @@ export class Street {
     if (
       !w.jail &&
       typeof v.use === 'string' &&
-      (v.use.startsWith('text') || v.use.startsWith('warn') || v.use === 'answer' || v.use === 'callback')
+      (v.use.startsWith('say:') ||
+        v.use.startsWith('buy:') ||
+        v.use === 'give' ||
+        v.use.startsWith('text') ||
+        v.use.startsWith('warn') ||
+        v.use === 'answer' ||
+        v.use === 'callback')
     ) {
-      reply(this, i, v.use)
+      reply(this, i, v.use, m.at)
       return
     }
     if (a.ring) {
@@ -711,6 +718,17 @@ export class Street {
     }
   }
   roll(v: Body, u: Input, dt: number, kart = false, motorist = driver(this.w)) {
+    const call = this.w.people[motorist]?.phone
+    if (
+      !kart &&
+      !this.w.raid &&
+      !this.w.incident &&
+      call &&
+      !call.paused &&
+      ['visit', 'home'].includes(call.state)
+    ) {
+      u = { ...u, go: 0, steer: 0, brake: true }
+    }
     const ride = rideHandling[this.s.ride] ?? rideHandling[0],
       person = this.w.people[motorist],
       boost = (person?.boostUntil ?? 0) > this.now && u.go > 0 && !u.brake,
@@ -936,6 +954,15 @@ export class Street {
     this.buzz.tick(dt)
     if (this.jail.tick(dt)) return
     checkPhones(this, dt)
+    if (
+      !this.w.raid &&
+      this.w.step !== 'house' &&
+      this.s.players.every((a) => !active(a)) &&
+      this.s.players.some((a) => a.sentHome)
+    ) {
+      this.game.morning()
+      return
+    }
     this.witnesses.tick(dt)
     this.banter.tick()
     traffic(this.w, this.now, dt)

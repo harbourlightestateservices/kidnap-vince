@@ -113,7 +113,7 @@ it('a blackout sabotages movement, rejects commands, and repeatedly caps group s
   expect(intox(p)).toBe(0)
 })
 
-it('texts and calls take extra presses when buzzed, without extending the deadline', () => {
+it('texts take extra presses when buzzed but picking up still takes one press', () => {
   const { g, t, p, drink } = start()
   drink(30)
   for (const [state, act] of [
@@ -123,6 +123,11 @@ it('texts and calls take extra presses when buzzed, without extending the deadli
     const due = g.now + 3000
     p.phone = { state, cycle: 70000, due, message: 1 }
     reply(t, 0, act)
+    if (state === 'call') {
+      expect(p.phone.state).toBe('talking')
+      expect(p.phone.talk?.ring?.need).toBeGreaterThan(1)
+      continue
+    }
     expect(p.phone.state).toBe(state)
     expect(p.phone.due).toBe(due)
     g.now += 200

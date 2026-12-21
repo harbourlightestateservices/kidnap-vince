@@ -221,7 +221,7 @@ function marker(c: CanvasRenderingContext2D, s: RoomState, w: World, i: number) 
     road = w.step === 'road' && !w.incident,
     next = gate.x - car.x,
     locked = w.jailVisited === w.trip,
-    count = s.players.filter((a) => a.caught && !a.passed).length
+    count = s.players.filter((a) => a.caught && !a.sentHome && !a.passed).length
   const anchor = road ? 150 + 3.05 * (next - (!w.stop && car.z > -26 ? 5 : 13)) : 260,
     x = clamp(anchor, 51, 249),
     y = road ? clamp(100 + 3.05 * (gate.z - 7 - car.z), 46, 175) : 41

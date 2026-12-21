@@ -1,3 +1,4 @@
+import { giftAction } from './gifts.ts'
 import { jailAction } from './jail.ts'
 import { incidentAction } from './incident.ts'
 import { perceivedProp, phantomAction } from './buzz.ts'
@@ -29,6 +30,7 @@ export type Driver = Body & {
   noisyUntil?: number
   phoneNoise?: number
   inboxAt?: number
+  gift?: import('./gifts.ts').Gift
   phone?: import('./phone.ts').Phone
   visibility?: number
   escapes?: number
@@ -135,6 +137,7 @@ export type World = {
   sign: string
   disco: number
   checkpoint: Body
+  voiceSeed?:number
   zone: number
   pattern: number
   goal: number
@@ -256,6 +259,8 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
   if (!p || !s.players[i] || s.players[i].caught || s.players[i].passed) return
   if (p.ring) return {id:ringInput(p.ring),label:'Time the hit',x:p.x,y:1,z:p.z,range:0}
   if (w.incident) return incidentAction(w,i)
+  const gift=giftAction(w,i)
+  if(gift)return gift
   const rescue=jailAction(w,i,s)
   if (w.jail || rescue) return rescue
   const illusion=phantomAction(w,i)

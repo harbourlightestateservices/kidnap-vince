@@ -69,7 +69,7 @@ export class Jail {
       leader,
       started: now,
       deadline: now + 55000,
-      prisoners: s.players.flatMap((a, i) => (a.caught && !a.passed ? [i] : [])),
+      prisoners: s.players.flatMap((a, i) => (a.caught && !a.sentHome && !a.passed ? [i] : [])),
       guards: [
         { x: 11, z: -142, yaw: 0 },
         { x: 19, z: -142, yaw: 0 },

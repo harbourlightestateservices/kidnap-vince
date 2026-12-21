@@ -1,3 +1,4 @@
+import { dialogue, voicePitch, type Line } from '../shared/dialogue'
 let context: AudioContext | undefined
 export const prefs = Object.assign(
   {
@@ -100,5 +101,57 @@ export function phoneSound(ringing: boolean, volume: number) {
   } else {
     tone(784, 0.15, 'effects', 0, 880, volume)
     tone(1175, 0.3, 'effects', 0.105, 1175, volume)
+  }
+}
+
+const recordings = new Map<Line, Promise<AudioBuffer>>()
+let playing: AudioBufferSourceNode | undefined
+let cue = 0
+function recording(ctx: AudioContext, line: Line) {
+  let clip = recordings.get(line)
+  if (!clip) {
+    clip = fetch('/voices/' + line + '.mp3')
+      .then((r) => {
+        if (!r.ok) throw new Error('Voice unavailable')
+        return r.arrayBuffer()
+      })
+      .then((data) => ctx.decodeAudioData(data))
+    recordings.set(line, clip)
+    clip.catch(() => recordings.delete(line))
+  }
+  return clip
+}
+export function warmCalls() {
+  if (context && prefs.voices)
+    for (const line of Object.keys(dialogue) as Line[]) void recording(context, line)
+}
+export function stopLine() {
+  cue++
+  playing?.stop()
+  playing = undefined
+}
+export async function playLine(line: Line, i: number, seed: number, female: boolean, soft = false) {
+  stopLine()
+  const ctx = context,
+    turn = cue
+  if (!ctx || !prefs.voices) return
+  try {
+    const buffer = await recording(ctx, line)
+    if (turn !== cue || !prefs.voices) return
+    const source = ctx.createBufferSource(),
+      gain = ctx.createGain(),
+      filter = ctx.createBiquadFilter()
+    playing = source
+    source.buffer = buffer
+    const worried = line === 'worried' || line === 'scared' || line === 'looking'
+    source.playbackRate.value = voicePitch(i, seed, female) * (worried ? 1.055 : soft ? 0.965 : 1)
+    filter.type = soft ? 'highpass' : female ? 'bandpass' : 'lowpass'
+    filter.frequency.value = soft ? 700 : female ? 1550 : 4800
+    filter.Q.value = female ? 0.48 : 0.65
+    gain.gain.value = (soft ? 0.012 : female ? 0.025 : 0.019) * prefs.voices
+    source.connect(filter).connect(gain).connect(ctx.destination)
+    source.start()
+  } catch {
+    /* Captions and timing still work if audio can't be decoded. */
   }
 }

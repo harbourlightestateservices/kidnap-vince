@@ -23,7 +23,7 @@
   --star: #ffca54;
   color: var(--star);
 }
-#fp :is(#checkin, #incoming):is([data-state='call'], [data-state='reported']) {
+#fp :is(#checkin, #incoming):is([data-state='call']) {
   background: #992e42;
   --star: #ffdb85;
 }
@@ -284,4 +284,158 @@
   #fp:not(.touch) #incoming {
     top: calc(var(--top) + 216px);
   }
+}
+
+#fp.speaking :is(#notice, #navpoint, .cross, #action) {
+  display: none !important;
+}
+#fp.speaking #check {
+  --dial: clamp(134px, min(43vw, 31dvh), 218px);
+  top: 51%;
+  gap: 6px;
+}
+#fp #callCaption,
+#fp #visit {
+  box-sizing: border-box;
+  color: #fff8e7;
+  border: 1px solid #ffffff40;
+  background: linear-gradient(110deg, #10283efa, #182f48fc);
+  width: min(82vw, 330px);
+  border-radius: 15px;
+  box-shadow: 0 5px 16px #04142645;
+  text-align: left;
+  padding: 10px 14px;
+  line-height: 1.2;
+  --accent: #72efcb;
+  border-left: 4px solid var(--accent);
+  pointer-events: none;
+}
+#fp #callCaption.worried,
+#fp #visit[data-state='visit'] {
+  --accent: #ff9182;
+}
+#callCaption div,
+#visit div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+#callCaption b,
+#visit strong {
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.025em;
+}
+#tone,
+#visit span {
+  font-size: 12px;
+  font-weight: 800;
+}
+#callCaption p {
+  font-size: 17px;
+  font-weight: 800;
+  margin: 6px 0;
+}
+#callCaption meter,
+#visit progress {
+  width: 100%;
+  height: 8px;
+  display: block;
+  accent-color: var(--accent);
+}
+#fp #visit {
+  position: absolute;
+  top: calc(var(--top) + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  width: min(33vw, 320px);
+  --accent: #ffcf68;
+}
+#fp #visit[data-state='thanks'] {
+  --accent: #72efcb;
+}
+#visit time {
+  font:
+    900 20px/1 'Barlow Condensed',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+#visit span {
+  display: block;
+  margin: 4px 0 7px;
+}
+#visit progress {
+  height: 4px;
+}
+#crewStrip span.home {
+  opacity: 0.6;
+  filter: grayscale(1);
+}
+#crewStrip span.home::after {
+  position: absolute;
+  inset: 0;
+  content: '⌂';
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  background: #14293899;
+}
+@media (max-width: 900px) {
+  #fp #visit {
+    left: var(--gap);
+    top: calc(var(--top) + var(--below, 105px));
+    transform: none;
+    width: min(50vw, 266px);
+    padding: 6px 8px;
+  }
+  #visit strong,
+  #visit time {
+    font-size: 14px;
+  }
+  #visit span {
+    font-size: 11px;
+  }
+}
+@media (max-height: 510px) {
+  #fp.speaking #check {
+    --dial: min(41dvh, 160px);
+    width: min(36vw, 280px);
+  }
+  #fp #callCaption {
+    padding: 6px 10px;
+    width: 100%;
+  }
+  #callCaption p {
+    font-size: 14px;
+    margin: 3px 0;
+  }
+  #callCaption b,
+  #tone,
+  #fp.speaking #checkInfo {
+    font-size: 11px;
+  }
+  #fp #visit {
+    width: min(29vw, 246px);
+    top: var(--top);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+
+#fp.speaking #checkFace.listening b {
+  font-size: 0;
+}
+#fp.speaking #checkFace.listening b::before {
+  content: 'LISTEN';
+  font-size: calc(var(--dial) * 0.098);
+  color: #ffe5a0;
+}
+#fp.speaking #checkFace.listening #checkHand {
+  opacity: 0.52;
+}
+#fp.arrest #visit {
+  display: none;
 }
