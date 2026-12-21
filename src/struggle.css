@@ -1,0 +1,160 @@
+#fp.timing
+  :is(
+    #use,
+    #struggle,
+    #action,
+    .cross,
+    #joystick,
+    #pedals,
+    #guide,
+    #partyActions,
+    #aux,
+    #pocket,
+    #gauge,
+    #navpoint,
+    #raid,
+    #notice,
+    #pack,
+    #contents
+  ) {
+  display: none !important;
+}
+#check {
+  z-index: 36;
+  top: 53%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: max-content;
+  --dial: clamp(150px, min(50vw, 35dvh), 248px);
+  filter: drop-shadow(0 4px 6px #0b1e3380);
+}
+#check strong,
+#checkInfo {
+  padding: 5px 15px;
+  background: #0e243af5;
+  border-radius: 9px;
+  color: #ffdf83;
+  line-height: 1.12;
+}
+#check strong {
+  font:
+    900 clamp(20px, 3.7dvh, 29px)/1.14 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+#checkInfo {
+  font-size: clamp(12px, 2dvh, 16px);
+  color: var(--cream);
+}
+#fp #checkFace {
+  width: var(--dial);
+  height: var(--dial);
+  position: relative;
+  padding: 0;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+#checkFace svg {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#checkFace span {
+  position: absolute;
+  display: grid;
+  line-height: 1.1;
+  place-items: center;
+  pointer-events: none;
+}
+#checkFace b {
+  color: #ffd24a;
+  font:
+    900 calc(var(--dial) * 0.17)/1 'Barlow Condensed',
+    sans-serif;
+}
+#checkFace em {
+  font-style: normal;
+  letter-spacing: 2px;
+  color: #7deed3;
+  font-size: calc(var(--dial) * 0.097);
+}
+#checkFace small {
+  font-weight: 900;
+  font-size: calc(var(--dial) * 0.061);
+}
+#fp #checkFace.timely {
+  box-shadow:
+    0 0 0 5px #6ef8dc,
+    0 0 22px #66ffcf99;
+}
+#checkFace.timely b {
+  color: #6ef8dc;
+}
+#standins {
+  bottom: calc(var(--bot) + 54px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 96%;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: auto;
+  z-index: 24;
+}
+#standins summary {
+  cursor: pointer;
+  list-style: none;
+  background: var(--gold);
+  color: var(--ink);
+  padding: 13px;
+  border-radius: 12px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 900;
+}
+#standins details[open] summary {
+  border-radius: 12px 12px 0 0;
+}
+#standins details div {
+  display: flex;
+  max-width: min(90vw, 460px);
+  flex-wrap: wrap;
+  background: var(--glass);
+  padding: 5px;
+  border-radius: 0 0 12px 12px;
+  gap: 4px;
+  justify-content: center;
+}
+#standins details[open] + button {
+  display: none;
+}
+#fp #standins [data-standin] {
+  display: grid;
+  justify-items: center;
+  min-width: 67px;
+  padding: 6px;
+  font-size: 13px;
+}
+#standins img {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+}
+@media (max-height: 500px) {
+  #check {
+    --dial: clamp(130px, 44dvh, 186px);
+    gap: 3px;
+  }
+  #standins {
+    bottom: 56px;
+  }
+}

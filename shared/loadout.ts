@@ -29,21 +29,29 @@ export const kits = [
   { name: 'Energy drinks', icon: '⚡', detail: 'Get 6 seconds of speed on foot or at the wheel.' },
   { name: 'Disguise kit', icon: '🎭', detail: 'Permanently lower your visibility by 1.' },
 ]
-export function visibility(s: RoomState, i: number, additionalGear?: number) {
+// Apply rewards to the visible meter even if the underlying modifiers exceed its cap.
+function baseVisibility(s: RoomState, i: number, additionalGear?: number) {
   const p = s.world?.people[i],
     me = s.players[i]
   if (!me) return 0
   const riding = p && (p.seat >= 0 || !!s.world?.raid?.riders?.includes(i))
-  return Math.min(
-    visibilityMax,
-    Math.max(
-      0,
-      2 +
-        standout(additionalGear === undefined ? me.gear : [...me.gear, additionalGear]) +
-        (p?.visibility || 0) +
-        outfitStats[s.outfit].visibility +
-        (riding ? vehicleStats[s.ride].visibility : 0) -
-        (me.concealment || 0),
-    ),
+  return (
+    2 +
+    standout(additionalGear === undefined ? me.gear : [...me.gear, additionalGear]) +
+    (p?.visibility || 0) +
+    outfitStats[s.outfit].visibility +
+    (riding ? vehicleStats[s.ride].visibility : 0) -
+    (me.concealment || 0)
   )
+}
+
+export function visibility(s: RoomState, i: number, additionalGear?: number) {
+  if (s.world?.incident?.carrying || s.world?.raid?.body) return visibilityMax
+  return Math.min(visibilityMax, Math.max(0, baseVisibility(s, i, additionalGear)))
+}
+
+export function reduceVisibility(s: RoomState, i: number, fraction: number) {
+  const a = s.players[i],
+    raw = baseVisibility(s, i)
+  if (raw > 0) a.concealment = (a.concealment || 0) + raw - Math.min(raw, visibilityMax) * fraction
 }

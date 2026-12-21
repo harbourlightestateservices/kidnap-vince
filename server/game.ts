@@ -332,6 +332,25 @@ export class Game {
       s.fastMode = s.players.filter((a) => a.online).every((a) => s.fast.includes(a.id))
       return
     }
+    if (m.type === 'standin' && p.caught && s.phase === 'WORLD' && this.street) {
+      // Move the connection, never the characters' inventory, score or jail record.
+      // A disconnected friend's reserved seat retains its nickname.
+      const slot = s.players.findIndex((a) => a.id === v && active(a) && !a.nick && !a.online)
+      if (slot < 0 || s.world?.step === 'morning') return
+      const next = s.players[slot]
+      next.nick = p.nick
+      next.online = true
+      this.tokens.set(key, next.id)
+      if (host) s.host = next.id
+      p.online = false
+      p.nick = ''
+      s.fast = []
+      s.fastMode = false
+      this.street.pads[names.indexOf(p.id)].hold = false
+      this.street.reconnect(slot)
+      this.street.say(next.nick + ' is playing as ' + next.id)
+      return
+    }
     if (p.caught) return
     if (s.phase === 'WORLD') {
       this.street?.control(p, m)

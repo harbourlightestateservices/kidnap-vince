@@ -157,7 +157,7 @@ export function pursue(t: Street, r: RaidState, dt: number) {
           done[i] = true
           r.exposure[i] = 0
         } else {
-          t.outing.lose(i, 'Harbour pursuit')
+          t.raid.capture(i, 'Harbour pursuit')
           p.seat = -1
           done[i] = true
         }

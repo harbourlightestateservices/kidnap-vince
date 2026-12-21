@@ -4,6 +4,7 @@ import { angle, canWalk, clamp, dist, toward, type Point, type Driver, type Step
 export type Arrival = 'van' | 'helicopter' | 'boat' | 'foot'
 export type Officer = Point & { yaw: number; y: number; stride: number; alert: boolean; deployed: boolean }
 export type RaidState = {
+  body?: boolean
   riders?: number[]
   interrupted: Step
   mode: Arrival

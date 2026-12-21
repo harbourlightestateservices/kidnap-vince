@@ -59,10 +59,11 @@ it('rewards every successful escape and spends its bonus only once', () => {
   for (let round = 1; round <= 2; round++) {
     Object.assign(p, { x: v.x, z: v.z + 1, yaw: 0 })
     use(0, 'grab', true)
-    for (let k = 0; k < 12 && w.chase?.holder === 0; k++) {
-      use(5, 'struggle')
+    for (let k = 0; k < 48 && w.chase?.holder === 0; k++) {
+      const r=v.ring!
+      if(g.now>=r.center)use(5,'ring:'+r.id+':'+r.turn)
       use(0, '', true)
-      tick(200)
+      tick(80)
     }
     expect(v.escapes).toBe(round)
     expect(v.charges).toBe(round)
@@ -116,8 +117,9 @@ it('finds and drinks a beer, then uses a mushroom, with bounded meters', () => {
     expect(p.held).toBe(-1)
     tick(800)
   }
-  expect(p.wobbleUntil).toBeGreaterThan(g.now)
-  expect(p.boostUntil).toBeGreaterThan(g.now)
+  expect(p.buzz?.units).toBe(8)
+  expect(p.buzz?.vision).toBeTruthy()
+  expect(Math.abs(p.sway || 0)).toBeGreaterThan(0)
   g.log('cooldown', -300)
   expect(g.s.sus).toBe(0)
 })

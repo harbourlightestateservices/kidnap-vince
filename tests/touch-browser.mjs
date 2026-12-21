@@ -53,6 +53,7 @@ const until = async (check, ms = 4000) => {
   }
 }
 let observer, w, now
+const successfulSweeps = new Set()
 const me = () => w.people[0]
 try {
   await p.goto(base + '/?seed=7', { waitUntil: 'domcontentloaded' })
@@ -71,6 +72,8 @@ try {
   observer.onMessage('state', (m) => {
     now = m.now
     w = m.s.world
+    const vince = w?.people[5].ring
+    if (vince?.kind === 'vince' && vince.hits > 0) successfulSweeps.add(vince.id)
   })
   await until(() => w)
   await wait(330)
@@ -82,7 +85,8 @@ try {
   await shot('pack')
   await tap('#pack')
   const meters = await p.locator('#stats [role=meter]').evaluateAll((els) => els.map((el) => el.ariaValueMax))
-  assert.deepEqual(meters, ['100', '12'])
+  assert.deepEqual(meters, ['100', '12', '100'])
+  assert.equal(await p.locator('#buzz').getAttribute('aria-valuenow'), '0')
   const gasAt = await mid('[data-role=KeyW]')
   const assistAt = await mid('#use')
   assert.ok(assistAt[0] < 180 && gasAt[0] > 210, 'Hold assist and gas with opposite thumbs')
@@ -174,14 +178,26 @@ try {
     await wait(240)
     assert.ok(Math.abs(me().z - stop) < 0.02, 'Release should stop moving')
     console.log('Two fingers walk and look independently, release stops movement')
-    await start(4, ...(await mid('#use')))
-    await start(5, x, y)
-    await move(5, x, y - 56)
-    await until(() => w.chase?.holder === 0, 7200)
-    await end(5)
-    await shot('tracking')
-    await until(() => !w.chase, 8500)
-    await end(4)
+    // The production client receives a random game seed. An NPC Vince can
+    // legitimately win the timed check, even when the finger stays down.
+    for (let attempt = 0; attempt < 5 && w.chase; attempt++) {
+      await start(4, ...(await mid('#use')))
+      await start(5, x, y)
+      await move(5, x, y - 56)
+      await until(() => w.chase?.holder === 0, 9000)
+      const v = w.people[5],
+        check = v.ring.id
+      await end(5)
+      if (!attempt) await shot('tracking')
+      await until(() => !w.chase || w.chase.holder !== 0, 6500)
+      await end(4)
+      if (w.chase) {
+        assert.ok(successfulSweeps.has(check), 'Lost grip without a successful Vince sweep')
+        assert.equal(w.people[5].escapes, (v.escapes || 0) + 1)
+        console.log('Vince escaped check', check, 'tracking again')
+      }
+    }
+    assert.ok(!w.chase, 'Unable to catch Vince in five grabs')
     console.log('Held Grab tracked Vince until the server confirmed capture')
     await until(() => me().stamp <= now)
     await tap('[data-role=more]')

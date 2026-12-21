@@ -83,6 +83,7 @@ export class Convoy {
       } else {
         const u = t.now - pad.time < 410 ? pad : { ...pad, go: 0, steer: 0, brake: true }
         t.roll(v, { ...u, steer: clamp(u.steer + (w.people[i].sway || 0), -1, 1) }, dt, false, i)
+        if (w.incident) return
         if (dockable(w, k) && Math.abs(v.speed) < 0.55 && u.brake) this.park(k)
       }
     }

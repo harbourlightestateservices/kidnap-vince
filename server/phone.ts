@@ -1,4 +1,5 @@
 import type { Street } from './street.ts'
+import { impaired, phoneTaps } from '../shared/buzz.ts'
 import { active, names } from '../shared/data.ts'
 import { wifeOf, inboxOwners, ringMs, replyMs, warningMs, questions, type Phone } from '../shared/phone.ts'
 import { dist } from '../shared/sim.ts'
@@ -19,6 +20,25 @@ function ping(t: Street, i: number, phone: Phone | undefined, duration: number) 
     if (raid.escaped && !raid.pursuit) raid.escaped[i] = false
   }
 }
+// A fumble costs time on the original deadline. Changing answers resets progress.
+function ready(t: Street, i: number, act: string) {
+  const p = t.w.people[i],
+    b = p.buzz,
+    now = t.now
+  if (!b) return true
+  if (impaired(p, now)) return false
+  const prev = b.phone
+  if (prev && now - prev.at < 105) return false
+  const taps = (prev?.act === act && now - prev.at < 3200 ? prev.taps : 0) + 1
+  if (taps >= phoneTaps(p)) {
+    delete b.phone
+    return true
+  }
+  b.phone = { act, taps, at: now }
+  t.party.feed(i, 'Fumbled · tap again ×' + (phoneTaps(p) - taps))
+  return false
+}
+
 export function reply(t: Street, i: number, act: string) {
   if (!t.s.players[i].online || !active(t.s.players[i])) return
   if (inboxOwners.includes(i) && /^warn[0-5]$/.test(act)) {
@@ -33,6 +53,7 @@ export function reply(t: Street, i: number, act: string) {
       !['text', 'call'].includes(target.state)
     )
       return
+    if (!ready(t, i, act)) return
     target.forwarded = t.now
     t.party.feed(i, 'Warned ' + names[j])
     t.party.feed(j, names[i] + ' · Call ' + wifeOf(j) + ' RIGHT NOW!')
@@ -45,6 +66,7 @@ export function reply(t: Street, i: number, act: string) {
   const answering = act === 'answer'
   if (!callback && (answering !== (c.state === 'call') || (!answering && !/^text[012]$/.test(act)))) return
   if (c.last !== undefined && t.now - c.last < 10000) return
+  if (!ready(t, i, act)) return
   const p = t.w.people[i]
   if (p.noisyUntil === p.phoneNoise) p.noisyUntil = 0
   p.phoneNoise = 0

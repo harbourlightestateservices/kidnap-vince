@@ -225,6 +225,15 @@ export function prop(g: Obj, i: number) {
     for (let j = 0; j < 7; j++)
       ball(g, snow, 0.134 * Math.sin(j * 0.898), 0.144, 0.134 * Math.cos(j * 0.898), 0.029)
     ball(g, snow, 0, 0.192, 0, 0.037, 0.015, 0.037)
+  } else if (i === 35) {
+    const pill = group(g)
+    pill.rotation.z = -.78
+    for (const d of sides) {
+      const color = d < 0 ? snow : 0xe83656
+      tube(pill, color, 0, d * .052, 0, .095, .104)
+      ball(pill, color, 0, d * .104, 0, .095)
+    }
+    tube(pill, ink, 0, 0, 0, .097, .009)
   } else if (i === 33 || i === 34) {
     box(g, i === 33 ? teal : rust, 0, 0, 0, 0.34, 0.11, 0.094, 1)
     for (const x of [-0.14, 0, 0.14]) box(g, snow, x, 0, 0, 0.034, 0.116, 0.098)

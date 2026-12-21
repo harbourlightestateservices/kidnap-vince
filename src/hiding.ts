@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { disposeMs } from '../shared/incident'
 import { box, ball, tube, ring, group, batch, softMask, shade } from './art'
 import { enclosed, guarded, hideFrame, landmarks, occupant, type Spot } from '../shared/hiding'
 import { dist, pavement, type World } from '../shared/sim'
@@ -118,13 +119,22 @@ export class Scenery {
       root.visible = true
       root.rotation.y = -(c.facing || 0)
       const h = enclosed(c) ? occupant(w, c) : undefined
-      const open = h ? hideFrame(h, now).open : 0
+      const q = w.incident
+      const bin = q?.phase === 'dispose' && q.bin?.x === c.x && q.bin.z === c.z
+      const age = bin ? now - q.until + disposeMs : 0
+      const open = h
+        ? hideFrame(h, now).open
+        : bin
+          ? T.MathUtils.smoothstep(age, 0, 340) *
+            (1 - T.MathUtils.smoothstep(age, disposeMs - 250, disposeMs))
+          : 0
       for (const [i, hinge] of pivots.entries()) {
         if (c.kind === 'Closet') hinge.rotation.y = (i === 0 ? 1 : -1) * open * 1.81
         else hinge.rotation.x = c.kind === 'Recycling bin' && i === 0 ? 0 : open * 1.96
       }
       pin.visible = glow.visible =
-        !h && !!w.raid && !w.raid.pursuit && w.zone !== 3 && dist(c, cam.position) < 24 && !guarded(w, c)
+        (q?.phase === 'body' && !!q.carrying && c.kind === 'Dumpster' && dist(c, cam.position) < 42) ||
+        (!h && !!w.raid && !w.raid.pursuit && w.zone !== 3 && dist(c, cam.position) < 24 && !guarded(w, c))
       if (!pin.visible) continue
       const k = reduced ? 0 : Math.sin(now * 0.004 + c.x)
       pin.quaternion.copy(cam.quaternion)

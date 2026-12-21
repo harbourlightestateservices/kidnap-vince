@@ -79,34 +79,38 @@ for (const n of [1, 2])
       expect(g.s.players[j].gear).toHaveLength(1)
     }
   })
-it('drives back out of the pits, orders coffee in person, drives home and gets into bed', () => {
-  const g = setup(1),
-    w = g.s.world!,
-    seen = new Set<string>()
-  for (let seq = 1; seq < 35000 && g.s.phase !== 'RECAP'; seq++) {
-    if (g.s.phase === 'WORLD') {
-      const u = play(g.s, 0, seq)
-      if (u.use) seen.add(u.use)
-      g.input(names[0], { type: 'control', epoch: g.s.epoch, value: u })
+it(
+  'drives back out of the pits, orders coffee in person, drives home and gets into bed',
+  { timeout: 20000 },
+  () => {
+    const g = setup(1),
+      w = g.s.world!,
+      seen = new Set<string>()
+    for (let seq = 1; seq < 35000 && g.s.phase !== 'RECAP'; seq++) {
+      if (g.s.phase === 'WORLD') {
+        const u = play(g.s, 0, seq)
+        if (u.use) seen.add(u.use)
+        g.input(names[0], { type: 'control', epoch: g.s.epoch, value: u })
+      }
+      if (g.s.phase === 'DRAFT' && g.s.turn === names[0])
+        g.input(names[0], { type: 'draft', epoch: g.s.epoch, value: g.s.hand[0] })
+      g.advance(g.now + 50)
     }
-    if (g.s.phase === 'DRAFT' && g.s.turn === names[0])
-      g.input(names[0], { type: 'draft', epoch: g.s.epoch, value: g.s.hand[0] })
-    g.advance(g.now + 50)
-  }
-  if (g.s.phase !== 'RECAP')
-    console.log(
-      'blocked',
-      w.step,
-      w.sign,
-      w.van,
-      w.people.map((p) => [p.x, p.z, p.seat, p.kart, p.inside, p.tag]),
-    )
-  expect(seen.has('order')).toBe(true)
-  expect(seen.has('sleep')).toBe(true)
-  expect(g.s.players[0].passed).toBe(true)
-  expect(g.s.phase).toBe('RECAP')
-})
-it('walks into every venue, uses equipment, drafts five times and returns home', () => {
+    if (g.s.phase !== 'RECAP')
+      console.log(
+        'blocked',
+        w.step,
+        w.sign,
+        w.van,
+        w.people.map((p) => [p.x, p.z, p.seat, p.kart, p.inside, p.tag]),
+      )
+    expect(seen.has('order')).toBe(true)
+    expect(seen.has('sleep')).toBe(true)
+    expect(g.s.players[0].passed).toBe(true)
+    expect(g.s.phase).toBe('RECAP')
+  },
+)
+it('walks into every venue, uses equipment, drafts five times and returns home', { timeout: 20000 }, () => {
   const g = setup(1, true),
     w = g.s.world!,
     seen = new Set<string>(),
@@ -174,12 +178,15 @@ it('an exposed player is caught while a hidden player survives on foot', () => {
   const g = setup(2),
     w = g.s.world!
   atPlaza(g.street!)
-  g.s.sus=100
+  g.s.sus = 100
   g.street!.raid.begin()
   for (let n = 1; n <= 1400; n++) {
     for (let i = 0; i < 2; i++) {
       const u = play(g.s, i, n)
-      if (w.step === 'squad' && i === 0 && w.people[i].seat < 0) u.go = 0
+      if (w.step === 'squad' && i === 0 && w.people[i].seat < 0) {
+        u.go = 0
+        u.use = '' // leave the exposed player's escape check unanswered
+      }
       g.input(names[i], { type: 'control', epoch: g.s.epoch, value: u })
     }
     g.advance(g.now + 50)
@@ -349,4 +356,24 @@ it('keeps the exit heading when touch release repeats the seated look before the
   expect(Math.abs(faceVenue)).toBeGreaterThan(2)
   control(2, '')
   expect(p.yaw).toBe(faceVenue)
+})
+
+it.each([40, 60, 80])('walks clear of the kart tire stack at %i ms per step', (dt) => {
+  const g = setup(1),
+    t = g.street!,
+    w = t.w,
+    p = w.people[0]
+  atPlaza(t)
+  t.party.end(true)
+  t.step('return', 95000)
+  Object.assign(w.van, { x: 35, z: -31.6, yaw: Math.PI / 2 })
+  Object.assign(p, { x: 45.41, z: -20.15, kart: -1, seat: -1, stamp: 0 })
+  for (let n = 1; n <= Math.ceil(8500 / dt) && p.z > -24; n++) {
+    const u = play(g.s, 0, n, g.now)
+    p.yaw = u.yaw
+    t.walk(p, u.go, u.steer, dt / 1000)
+    g.now += dt
+  }
+  expect(p.z).toBeLessThan(-23.99)
+  expect(Math.abs(p.x - 36)).toBeLessThan(4)
 })

@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { imaginedRaid } from '../shared/buzz'
+import { active } from '../shared/data'
 import { arrestAge, clamp, pi, stopX, type World } from '../shared/sim'
 import { type RoomState } from '../shared/data'
 import { box, ball, ring, group, tube, line } from './art'
@@ -199,7 +201,8 @@ export class Patrol {
       this.lastPursuit = w.raid.started
       sound('pursuit')
     }
-    this.raid.update(w, now, cam, reduced, this.arresting)
+    const projected = !this.arresting && s.players[me] && active(s.players[me]) ? imaginedRaid(w, me, now) : w
+    this.raid.update(projected, now, cam, reduced, this.arresting)
     if (inShot && w.raid && !this.arresting) {
       const q = w.raid.officers.find((o) => o.alert) || w.raid.officers[0]
       this.light.position.set(q.x, 1.8 + q.y, q.z)

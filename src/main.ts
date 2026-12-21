@@ -1,3 +1,4 @@
+import { tickCheck } from './struggle'
 import { rideLabel } from '../shared/fleet'
 import { Controls } from './drive'
 import '@fontsource/barlow-condensed/latin-900.css'
@@ -773,6 +774,7 @@ document.addEventListener('click', async (e) => {
       ;($('link') as HTMLInputElement).select()
     }
   }
+  if (d.standin) send('standin', d.standin)
   if (d.claim) send('claim', d.claim)
   if (a === 'quick') send('option', a)
   if (a && ['ready', 'start', 'rematch', 'skip', 'fast'].includes(a)) send(a)
@@ -842,6 +844,8 @@ function timing() {
   requestAnimationFrame(timing)
   if ($('train')) $('train').style.left = ((performance.now() - practiceStart) % 4000) / 40 + '%'
   if (!s) return
+  const check=s.phase==='WORLD' && s.world?.people[controls.me]?.ring
+  if(check)tickCheck(check,clock())
   if ($('timer')) {
     const seconds = String(countdown())
     if ($('timer').textContent !== seconds) $('timer').textContent = seconds

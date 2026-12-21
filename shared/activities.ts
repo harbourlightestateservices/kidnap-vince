@@ -1,4 +1,5 @@
 import type { Action, Driver, World } from './sim.ts'
+import { intox } from './buzz.ts'
 
 export const axeCount = 9
 export const recipeLength = 5
@@ -8,7 +9,8 @@ export const recipes: Record<number, string[]> = {
   5: ['Vanilla', 'Blueberry', 'Vanilla', 'Blueberry', 'Cherry'],
 }
 export const baskets = ['Jam', 'Plain', 'Butter']
-export const snackMargin = (p: Driver, now: number) => ((p.boostUntil || 0) > now ? 0.18 : 0.125)
+export const snackMargin = (p: Driver, now: number) =>
+  ((p.boostUntil || 0) > now ? 0.18 : 0.125) * (1 - 0.63 * intox(p))
 
 export function activityAction(w: World, i: number): Action | undefined {
   const p = w.people[i]

@@ -1,7 +1,41 @@
 import { angle, clamp, toward, type World } from '../shared/sim.ts'
 import { roadZ, roadBlocks, stopX } from '../shared/road.ts'
+import type { Crossing } from '../shared/incident.ts'
 
 const end = stopX(9) + 32
+
+// Pedestrians on the road-facing side of the kerb, away from the normal
+// driving line. The original venue crowds are on the far side of the kerb.
+function roadside(w: World, now: number) {
+  const walkers: Crossing[] = []
+  const fleet = w.fleet || [w.van]
+  const visible = (x: number) => fleet.some((v) => Math.abs(x - v.x) < 68)
+  const phase = now * 0.001
+  if (visible(0))
+    walkers.push({
+      id: 0,
+      style: 4,
+      x: 2.96,
+      z: -9 + 7 * Math.sin(phase / 6),
+      yaw: Math.cos(phase / 6) > 0 ? Math.PI : 0,
+    })
+  for (let id = 1; id * 34 <= end; id++) {
+    const center = id * 34 - 13
+    if (!visible(center) || roadBlocks.some((q) => Math.abs(q.x - center) < 14)) continue
+    const u = (phase * 1.3 + id * 8) % 28
+    const dir = u < 14 ? 1 : -1
+    const x = center + Math.min(u, 28 - u) - 7
+    const z = roadZ(x) + (id % 2 ? -4.74 : 4.74)
+    walkers.push({
+      id,
+      style: id % 6,
+      x,
+      z,
+      yaw: toward({ x, z }, { x: x + dir, z: z + roadZ(x + dir) - roadZ(x) }),
+    })
+  }
+  w.crossings = walkers
+}
 
 // Both lanes narrow and bend around roadworks. Offset is measured across the
 // same centreline as the rendered asphalt and the player's kerb collision.
@@ -15,6 +49,9 @@ export function lane(x: number, dir: number) {
 }
 
 export function traffic(w: World, now: number, dt: number) {
+  if (w.incident) return
+  if (w.step === 'road' || w.step === 'hunt') roadside(w, now)
+  else delete w.crossings
   const driving = w.step === 'road' || w.step === 'hunt' || w.raid?.pursuit?.kind === 'road'
   const fleet = w.fleet || [w.van]
   const cars = (w.traffic ??= [])

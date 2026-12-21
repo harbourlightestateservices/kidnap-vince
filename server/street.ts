@@ -1,3 +1,7 @@
+import { Jail } from './jail.ts'
+import { Incidents } from './incident.ts'
+import { Rings } from './struggle.ts'
+import { Buzz } from './buzz.ts'
 import { takeAlley } from './roadChase.ts'
 import { checkPhones, reply } from './phone.ts'
 import { Banter } from './banter.ts'
@@ -43,7 +47,7 @@ import {
   loop,
   driver,
   boarder,
-  gate,
+  kartExitAim,
   bay,
   seatAt,
   seatChoice,
@@ -95,6 +99,10 @@ function person(i: number): Driver {
   }
 }
 export class Street {
+  rings = new Rings(this)
+  jail = new Jail(this)
+  incidents = new Incidents(this)
+  buzz = new Buzz(this)
   banter = new Banter(this)
   hunt = new Hunt(this)
   witnesses: Witnesses
@@ -255,18 +263,34 @@ export class Street {
       hold: v.hold === true,
       time: this.now,
     })
-    if (this.now >= a.stamp - 250) {
-      a.pitch = pad.pitch
-      a.yaw = pad.yaw
-    }
+    if (this.buzz.control(i, pad, v.use)) return
     if (
+      !w.jail &&
       typeof v.use === 'string' &&
       (v.use.startsWith('text') || v.use.startsWith('warn') || v.use === 'answer' || v.use === 'callback')
     ) {
       reply(this, i, v.use)
       return
     }
+    if (a.ring) {
+      pad.go = pad.steer = 0
+      pad.hold = false
+      if (typeof v.use === 'string') this.rings.tap(i, v.use, m.at)
+      return
+    }
+    if (this.now >= a.stamp - 250) {
+      a.pitch = pad.pitch
+      a.yaw = pad.yaw
+    }
+    if (!w.incident && (w.jail || (typeof v.use === 'string' && v.use.startsWith('jail')))) {
+      this.jail.input(i, v.use)
+      return
+    }
     if (typeof v.use !== 'string' || !v.use || this.now < a.stamp || this.now < (a.stumble || 0)) return
+    if (w.incident) {
+      this.incidents.use(i, v.use)
+      return
+    }
     if (w.raid && w.zone !== 3) {
       const chase = w.raid.pursuit
       if (v.use === 'ski' && chase?.kind === 'sea') {
@@ -312,7 +336,10 @@ export class Street {
       if (choice === undefined) return
       p.used = true
       p.power = choice
-      if (choice === 0) p.status = ''
+      if (choice === 0) {
+        p.status = ''
+        this.buzz.consume(i, 32)
+      }
       this.say(
         p.id +
           ' • ' +
@@ -409,8 +436,8 @@ export class Street {
     const w = this.w,
       p = w.people[i]
     const pt = { x: p.x, z: p.z - 1.08 }
-    if (canWalk(pt, w.van, w)) p.z = pt.z
-    p.yaw = toward(p, gate)
+    if (canWalk(pt, w.van, w) && !insideCover(w, pt)) p.z = pt.z
+    p.yaw = toward(p, kartExitAim(p))
     p.pitch = -0.11
     p.kart = -1
     p.speed = 0
@@ -576,7 +603,7 @@ export class Street {
           )
           return
         }
-        this.approach(p, { x: stopX(w.trip), z: -22.48 }, dt)
+        this.approach(p, w.stop ? { x: stopX(w.trip), z: -22.48 } : kartExitAim(p), dt)
         return
       }
       if (p.z > -25.7) {
@@ -654,13 +681,17 @@ export class Street {
         yaw,
       }
       if (!kart) {
-        trafficContact(to, this.s.ride, this.w.traffic, this.now)
+        const car = trafficContact(to, this.s.ride, this.w.traffic, this.now)
         const hit = roadContact(to, end, this.s.ride)
         if (hit) {
           rebound(to, hit, this.now)
           // At a corner a second face may stop the slide. Retain the
           // impulse, but never let separation push us through that face.
           if (!driveable(to, end, this.s.ride)) Object.assign(to, { x: v.x, z: v.z, yaw: v.yaw })
+        }
+        if (this.incidents.contact(to, motorist, car, !!hit)) {
+          Object.assign(v, to)
+          break
         }
       }
       Object.assign(v, to)
@@ -833,11 +864,15 @@ export class Street {
   }
   tick(dt: number) {
     if (this.w.effects?.length) this.w.effects = this.w.effects.filter((e) => e.end > this.now)
-    checkPhones(this, dt)
     this.party.movement(dt)
+    this.rings.tick()
+    this.buzz.tick(dt)
+    if (this.jail.tick(dt)) return
+    checkPhones(this, dt)
     this.witnesses.tick(dt)
     this.banter.tick()
     traffic(this.w, this.now, dt)
+    if (this.incidents.tick(dt)) return
     if (this.raid.tick(dt)) return
     if (this.w.step === 'hunt') {
       this.hunt.tick(dt)
@@ -896,6 +931,7 @@ export class Street {
             else {
               w.wheel = u.steer
               this.roll(w.van, { ...u, steer: clamp(u.steer + (p.sway || 0), -1, 1) }, dt)
+              if (w.incident) return
             }
           }
         }

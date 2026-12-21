@@ -17,7 +17,7 @@ async function connect(code?: string, key?: string) {
     m.now = u.now
   })
   r.onMessage('pong', () => {})
-  m.send = (type: string, value?: any) => r.send('act', { type, value, epoch: m.s?.epoch })
+  m.send = (type: string, value?: any) => r.send('act', { type, value, epoch: m.s?.epoch, at: m.now })
   await until(() => m.s && m.token)
   return m
 }
@@ -64,9 +64,9 @@ const timer = setInterval(
   () => {
     const w = a.s.world,
       p = w.people[0]
-    if (a.s.phase === 'WORLD') a.send('control', play(a.s, 0, ++seq))
+    if (a.s.phase === 'WORLD') a.send('control', play(a.s, 0, ++seq, a.now))
     if (a.s.phase === 'DRAFT' && a.s.turn === a.id) a.send('draft', a.s.hand[0])
-    const key = [w.stop, w.step, p.seat, p.kart, p.inside].join('/')
+    const key = [w.stop, w.step, p.seat, p.kart, p.inside, p.ring?.kind, a.s.players[0].caught].join('/')
     if (last !== key || (seq % 270 === 0 && a.s.phase === 'WORLD')) {
       console.log(
         Math.round((Date.now() - start) / 1000),
@@ -78,13 +78,14 @@ const timer = setInterval(
       last = key
     }
   },
-  Math.max(20, Math.round(58 / (Number(process.env.GAME_SPEED) || 1))),
+  // The room accepts 30 actions per real second, even at accelerated simulation speeds.
+  Math.max(38, Math.round(58 / (Number(process.env.GAME_SPEED) || 1))),
 )
 try {
   await page.fill('#nick', 'Photographer')
   await page.locator('[data-act=enter]').click()
   await page.waitForSelector('#fp')
-  while (Date.now() - start < 1400000 / (Number(process.env.GAME_SPEED) || 1)) {
+  while (Date.now() - start < 2100000 / (Number(process.env.GAME_SPEED) || 1)) {
     const w = a.s.world,
       p = w.people[0]
     const shot = ['WEDDING', 'RECAP', 'MORNING'].includes(a.s.phase)

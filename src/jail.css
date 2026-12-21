@@ -1,0 +1,36 @@
+#fp.jail :is(#checkin, #incoming, #pack, #contents, #cell, #aux, #pocket) {
+  display: none !important;
+}
+#fp.jail #journey {
+  border-left-color: #65ffdb;
+}
+#fp.jail.exposed #journey {
+  border-left-color: #ff6446;
+  background: #592726f2;
+}
+#fp.jail.exposed #goal {
+  color: #ffce84;
+}
+#fp.jail #map {
+  border-color: #77d0ba;
+}
+#fp.jail.touch:not(.bedroom) #map {
+  right: var(--gap);
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  #fp.jail.touch #map {
+    width: min(42vw, 157px);
+    height: auto;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #fp.jail.touch #map {
+    width: 120px;
+    height: 80px;
+  }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  #fp.jail.touch #notice {
+    top: calc(var(--top) + 177px);
+  }
+}

@@ -73,6 +73,7 @@ export class Party {
                 : [31, 28, 23, 12, 7, 34][this.t.game.pick(6)]
       w.loot.push({ x, z, id, who: -1, ground: true })
     })
+    this.t.buzz.scatter()
   }
   bonus(p: Driver, seconds: number) {
     p.boostUntil = Math.max(p.boostUntil || 0, this.now + seconds * 1000)
@@ -137,15 +138,13 @@ export class Party {
     const party = this.w.people.filter((_, k) => active(this.t.s.players[k]))
     switch (family(id)) {
       case 'beer':
-      case 'party':
-        for (const q of party) this.bonus(q, id === 30 ? 14 : 10)
-        if (id === 30) p.wobbleUntil = this.now + 12000
-        sus = id === 30 ? 6 : 4
-        break
       case 'shroom':
-        this.bonus(p, 16)
-        this.mask(p, 8)
-        p.veilUntil = this.now + 16000
+      case 'water':
+      case 'pill':
+        sus = this.t.buzz.consume(i, id)
+        break
+      case 'party':
+        for (const q of party) this.bonus(q, 10)
         sus = 4
         break
       case 'hide':
@@ -157,12 +156,6 @@ export class Party {
         this.mask(p, 8)
         if (this.w.raid) this.w.raid.exposure[i] = 0
         sus = 3
-        break
-      case 'water':
-        pl.status = ''
-        p.wobbleUntil = p.veilUntil = 0
-        pl.noise = Math.max(0, pl.noise - 30)
-        sus = -4
         break
       case 'scout':
         sus = -8
@@ -244,12 +237,6 @@ export class Party {
       }
       return true
     }
-    if (c && use === 'struggle' && i === 5 && c.holder >= 0 && this.now - c.lastTap >= 145) {
-      c.lastTap = this.now
-      c.grip -= 0.113 + 0.007 * Math.min(6, p.escapes || 0)
-      if (c.grip <= 0) this.escape()
-      return true
-    }
     return false
   }
   grab(i: number) {
@@ -261,15 +248,28 @@ export class Party {
       if (!canWalk({ x: v.x + (p.x - v.x) * u, z: v.z + (p.z - v.z) * u }, this.w.van, this.w)) return
     }
     c.holder = i
+    c.attempts = (c.attempts || 0) + 1
+    this.t.rings.start(5, 'vince', 0.08 + 0.14 * (c.attempts - 1))
     c.grip = 0.36
+    c.lastTap = this.now
     c.lastTry = this.now
     p.stance = v.stance = undefined
     this.t.say(names[i] + ' grabbed Vince! Hold on!')
+  }
+  // A phone report can interrupt the chase in between a tap and the next tick.
+  settleGrab() {
+    if (!this.w.chase || this.w.chase.holder < 0) return false
+    const outcome = this.t.rings.result(5, 'vince')
+    if (outcome === undefined) return false
+    if (outcome) this.escape()
+    else this.end(true)
+    return true
   }
   escape() {
     const w = this.w,
       c = w.chase!,
       v = w.people[5]
+    this.t.rings.cancel(5)
     c.holder = -1
     c.immune = this.now + 2000
     c.grip = 0
@@ -283,6 +283,7 @@ export class Party {
   }
   end(won: boolean) {
     const w = this.w
+    this.t.rings.cancel(5)
     w.chase = undefined
     w.join = true
     w.warning = 'banner'
@@ -300,7 +301,6 @@ export class Party {
         const u = clamp((this.now - p.jumpAt) / 660, 0, 1)
         p.lift = 2.36 * u * (1 - u)
       }
-      p.sway = (p.wobbleUntil || 0) > this.now ? Math.sin(this.now * 0.004) * 0.21 : 0
     }
   }
   tick(dt: number) {
@@ -331,7 +331,6 @@ export class Party {
       if (!active(a) || this.now < (p.stumble || 0)) continue
       if (i === 5 && c.holder >= 0) {
         p.speed = 0
-        if (!a.online && elapsed < 2100) c.grip -= dt * (0.061 + s.skill * 0.018)
         continue
       }
       if (i !== 5 && c.holder === i) {
@@ -380,7 +379,7 @@ export class Party {
       p = w.people[h],
       pad = this.t.pads[h]
     if (!active(a)) {
-      c.holder = -1
+      this.escape()
       return
     }
     const gap = dist(p, v)
@@ -390,8 +389,12 @@ export class Party {
     const next = local(p, 0, -move)
     if (canWalk(next, w.van, w)) Object.assign(p, next)
     const firm = !a.online || (this.now - pad.time < 410 && pad.hold)
-    c.grip += dt * (firm ? 0.226 + Math.min(2, helpers.length) * 0.105 : -0.55)
-    if (c.grip <= 0 || dist(p, v) > 2.9) this.escape()
-    else if (c.grip >= 1) this.end(true)
+    if (firm || helpers.length) c.lastTap = this.now
+    if (!firm && helpers.length) c.holder = helpers.shift()!
+    this.t.rings.assist(5, helpers.length)
+    const ring = v.ring
+    if (this.now - c.lastTap > 640 || dist(p, v) > 2.9) this.escape()
+    else if (!this.settleGrab() && ring)
+      c.grip = clamp(0.5 + ring.misses * 0.23 - ring.hits * 0.23, 0.04, 0.96)
   }
 }

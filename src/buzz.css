@@ -1,0 +1,64 @@
+/* The third gauge shares the same footprint as the other two plus the map gap. */
+#fp #stats:has(#buzz:not([hidden])) {
+  gap: 3px;
+  padding-block: 6px;
+}
+#fp #stats:has(#buzz:not([hidden])) [role='meter'] {
+  gap: 1px 4px;
+  white-space: nowrap;
+}
+#fp #stats:has(#buzz:not([hidden])) [role='meter'] i {
+  height: 4px;
+}
+#stats #buzz i {
+  background: repeating-linear-gradient(
+    90deg,
+    #ffffff35 0 calc(16.667% - 2px),
+    transparent calc(16.667% - 2px) 16.667%
+  );
+}
+@media (max-width: 920px), (max-height: 500px) {
+  #fp #stats:has(#buzz:not([hidden])) {
+    gap: 2px;
+    padding-block: 4px;
+  }
+  #fp #stats:has(#buzz:not([hidden])) [role='meter'] i {
+    height: 3px;
+  }
+  #stats #buzz {
+    letter-spacing: 0;
+  }
+}
+body:has(#fp.impaired:not(.arrest)) #world {
+  filter: var(--buzzFilter);
+}
+#fp.impaired::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: var(--buzz);
+  background: radial-gradient(ellipse at center, transparent 42%, #37162494 84%, #150418e8);
+}
+#fp.blackout::before {
+  background: radial-gradient(ellipse at center, #19051738 16%, #0c0716f5 77%);
+}
+#fp #buzzAlert {
+  left: 50%;
+  top: 26%;
+  max-width: 62%;
+  transform: translateX(-50%);
+  text-align: center;
+  font:
+    800 clamp(14px, 2vw, 22px)/1.08 'Barlow Condensed',
+    sans-serif;
+  border-radius: 9px;
+  padding: 7px 12px;
+  text-transform: uppercase;
+  background: #802747f2;
+  color: #fffbe9;
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  #fp #buzzAlert {
+    top: 31%;
+  }
+}

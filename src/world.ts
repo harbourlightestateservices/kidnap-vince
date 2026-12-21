@@ -1,3 +1,5 @@
+import { JailView } from './jail'
+import { IncidentView } from './incident'
 import { skiHeight } from './hiding'
 import { bullFrame, castFrame } from './activityMotion'
 import { drivewayHeight } from '../shared/getaway'
@@ -36,6 +38,9 @@ import { plate, vanAsset, streets, metal, amber, cream, red } from './town'
 export class Simulator {
   scene = new T.Scene()
   cam = new T.PerspectiveCamera(71, 1, 0.027, 170)
+  jail = new JailView(this.scene)
+  incident = new IncidentView(this.scene, this.cam)
+  inJail = false
   sun = new T.DirectionalLight(0xffebcd, 2.33)
   ambient = new T.HemisphereLight(0xe4f4ff, 0xe4d7cf, 1.78)
   traffic = new TrafficView(this.scene)
@@ -229,9 +234,10 @@ export class Simulator {
     cam.aspect = innerWidth / innerHeight
     cam.fov = cam.aspect < 0.84 ? 88 : 71
     cam.updateProjectionMatrix()
-    const mode = [subject, !!ski, mount, p.seat, p.kart, p.inside, w.step === 'squad'].join()
+    const mode = [subject, !!w.jail, !!ski, mount, p.seat, p.kart, p.inside, w.step === 'squad'].join()
     if (mode !== this.mode) {
-      this.switchAt = this.mode ? ts : ts - 1000
+      this.switchAt = this.mode && this.inJail === !!w.jail ? ts : ts - 1000
+      this.inJail = !!w.jail
       this.mode = mode
       this.from.copy(cam.position)
       this.previous = cam.rotation.y
@@ -278,7 +284,7 @@ export class Simulator {
         vehicle = modelFor(q.seat)
       const hide = w.raid?.hiding?.[i]
       g.visible =
-        active(s.players[i]) &&
+        (active(s.players[i]) || !!w.jail?.prisoners.includes(i)) &&
         (!!hide ||
           (i === subject
             ? !!tail || !!ski || pullback > 0.24
@@ -298,7 +304,7 @@ export class Simulator {
       const jet = marine?.boarded[i] ? marine.craft[i] : undefined
       const elev = jet
         ? skiHeight(i, now, stage.reduced) - 0.16
-        : marine && !w.raid!.escaped?.[i]
+        : marine && (!w.raid!.escaped?.[i] || w.people[i].ring?.kind === 'swat')
           ? 0.55
           : sitting
             ? seatHeight[ride] - 1.416
@@ -311,7 +317,15 @@ export class Simulator {
                   : pavement(q)
                     ? 0.14
                     : 0.025
-      const body = jet ? jet.yaw : sitting ? vehicleOf(w, q.seat).yaw + chair.yaw : driving ? q.angle : bull ? pi : q.yaw
+      const body = jet
+        ? jet.yaw
+        : sitting
+          ? vehicleOf(w, q.seat).yaw + chair.yaw
+          : driving
+            ? q.angle
+            : bull
+              ? pi
+              : q.yaw
       if (sitting) {
         g.position.set(chair.x, elev, chair.z).applyQuaternion(vehicle.quaternion).add(vehicle.position)
       } else if (jet) {
@@ -406,7 +420,7 @@ export class Simulator {
     if (ski) {
       cam.position.set(ski.x - Math.sin(ski.yaw) * 4.3, 2.85, ski.z + Math.cos(ski.yaw) * 4.3)
       cam.rotation.set((own ? c.pitch : p.pitch) - 0.16, -ski.yaw - (own ? c.yaw : p.yaw), 0, 'YXZ')
-    } else if (marine && !w.raid!.escaped?.[subject]) {
+    } else if (marine && (!w.raid!.escaped?.[subject] || w.people[subject].ring?.kind === 'swat')) {
       cam.position.set(p.x, 2.1, p.z)
       cam.rotation.set(-0.25, Math.PI - (own ? c.yaw : p.yaw), 0, 'YXZ')
     }
@@ -427,7 +441,7 @@ export class Simulator {
         cam.rotation.z += Math.sin(age * 0.056) * v * 0.06
         cam.position.y += 0.082 * v * Math.sin(age * 0.042)
       }
-      cam.rotation.z += (p.sway || 0) * 0.19
+      if (own) cam.rotation.z += (p.sway || 0) * 0.19
       if (
         w.step === 'meet' &&
         w.chase &&
@@ -484,8 +498,11 @@ export class Simulator {
       subject,
       this.people,
       now,
-      this.response.arresting || (w.step === 'house' && p.inside),
+      this.response.arresting || !!w.incident || !!w.jail || (w.step === 'house' && p.inside),
+      own,
     )
+    this.jail.update(w, now)
+    this.incident.update(w, subject, now, stage.reduced, this.people, stage.actors)
     for (let j = 0; j < 6; j++) {
       const actor = this.people[j]
       if (this.response.arresting || w.people[j].arrestedAt !== undefined) {

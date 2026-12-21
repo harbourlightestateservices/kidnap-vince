@@ -1,0 +1,11 @@
+#fp.phoneShot > * {
+  display: none !important;
+}
+#fp.phoneShot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-block: 7dvh solid #0b1824;
+  box-shadow: inset 0 0 12vmax #101e3044;
+  pointer-events: none;
+}

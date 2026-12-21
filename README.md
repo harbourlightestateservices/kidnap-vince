@@ -57,7 +57,7 @@ The chosen ride affects top speed, turning, initial Group Sus and visibility whi
 
 1. **Find Vince.** Start in the chosen ride. Follow the marker, turn left at the lights and pull into the plaza. Hold E for steering help while accelerating, or hold Go and Steer assist on a phone. Slow to 30 km/h or below when the guard warns you. The last turn into the parking space is automatic. Get out to begin the chase.
 
-   **Catch Vince.** Face him and hold E within two metres. A second player can hold E nearby to help. As Vince, run, punch or tap E to break the grip. Each escape makes Vince faster, gives him another rush charge and adds one visibility point to everyone else, plus five Sus. After 65 seconds Vince wins the chase and joins the ride voluntarily.
+   **Catch Vince.** Face him and hold E within two metres. A second player can hold E nearby to help. As Vince, run or punch to avoid a grab. Once caught, time two hits on the escape ring. Each new attempt and each extra pair of hands narrows your target. Each escape makes Vince faster, gives him another rush charge and adds one visibility point to everyone else, plus five Sus. After 65 seconds Vince wins the chase and joins the ride voluntarily.
 2. **Board.** The van has an opening driver door on the left, a passenger door on the right and a sliding door at the back right. In the other rides, aim directly at a seat. Look for Drive or Ride and the vehicle number. Six mopeds, two sedans, three golf carts or three tandem bikes seat the whole group. The other six choices each carry six people. NPCs can drive. You can still stow a pickup in the van and take it from a seat.
 3. **Drive.** Turn right at the traffic lights, then follow the gold route. Brake in your marked bay and interact to park. In a convoy, each vehicle has its own bay. If someone gets stuck after the first arrival, the crew regroups after 45 seconds and gains four Sus. The later roads bend around the waterfront and include lane closures. Avoid the barriers and other drivers.
 4. **Compete.** After each event the winner gets first pick from the Bag of Shame. Each player has five seconds to choose from the pictured gear. The timer picks a random remaining item if you miss your turn. The queue shows who chooses next. Gear raises visibility by the amount shown, up to eight points from gear alone. Leave the venue and board again for the next leg.
@@ -73,7 +73,7 @@ The chosen ride affects top speed, turning, initial Group Sus and visibility whi
 
 ## Phone controls
 
-Start a drag anywhere in the lower left to move. Small slips are filtered out. Swipe on the right to look while moving. Hold Grab to track Vince and approach with the left thumb. Keep holding through the struggle. Vince can tap to break free. Nearby pickups stay separate during the chase.
+Start a drag anywhere in the lower left to move. Small slips are filtered out. Swipe on the right to look while moving. Hold Grab to track Vince and approach with the left thumb. Keep holding through the struggle. Vince taps the dial as the needle enters the green zone. Nearby pickups stay separate during the chase.
 
 Hold Aim while walking toward the objective. The host can follow the opening route around the van to its driver door. Walking and interacting are still manual. Jump is always available when exploring. Open Moves to punch or change stance. During raids, crouch and lie down are directly available.
 
@@ -83,17 +83,40 @@ In vehicles, steer by sliding horizontally or pressing either end of the steerin
 
 Brew coffee by releasing at the mark, time the fries, steer and place the scoops and sort pastries into three baskets. Each stop has five steps. Getting 60% right as a team removes up to five Sus. A messy order adds four. A perfect order grants a 30-second boost. Missing the sundae target can cause Brain Freeze and slow your next fishing bites.
 
-Look for teal rings at the start and beside the venues. Keep one item in your pocket. The label explains the effect before you spend it. Drop it to share with a friend. Beer boosts the group but adds six Sus and makes the user wobble. Mushrooms grant speed, temporary concealment and a colour effect for four Sus. Water clears wobble and Brain Freeze. A disguise lowers visibility. Confetti and fog conceal nearby friends. Some props share effects.
+Look for teal rings at the start and beside the venues. Keep one item in your pocket. The label explains the effect before you spend it. Drop it to share with a friend. The intoxication meter tells you how many bottles of water you need to sober up. Water also clears Brain Freeze. A disguise lowers visibility. Confetti and fog conceal nearby friends. Some props share effects.
+
+### Intoxication
+
+- **Beer** removes up to 20 Group Sus. Each beer takes two waters to clear. Every full minute that an active human player spends sober adds two Group Sus.
+- **Mushrooms** take six waters each. You might clear Sus, lower everyone’s visibility and end a raid, or get an event advantage. You might also call SWAT, freeze or get an event handicap. Only the affected player sees the false patrol, injured pedestrian or disguised items. Friends can see you trying to resuscitate thin air.
+- **Sober pills** clear everything at once. Hide in a closet or dumpster during a search with your pocket empty for a chance to find one. Each location gets one roll per game.
+- **Blackout** starts at 12 waters’ worth of intoxication. You lose control for 14 seconds and Group Sus hits 100. Waking up leaves you impaired. Walking, driving, contests, snack orders, phone replies and timed hits get harder as the meter fills.
+
+## Timing ring
+
+Tap the dial or press **E** or **Space** as the yellow pointer crosses the green zone. The pointer changes direction after each attempt. You can miss once. As Vince, break free with two hits. Wrestling a driver and resuscitating a pedestrian also take two hits. Slipping the cuffs takes three.
+
+## Roadside encounters
+
+Hitting a barrier adds four Group Sus. If you hit a pedestrian, get out and **start CPR within ten seconds** or SWAT comes immediately. Each pedestrian you hit makes later attempts harder. Success halves Group Sus and the rescuer’s visibility. A failed check adds 12 Sus. Carry the body to any dumpster before a witness spots it. Everyone has maximum visibility while it’s being carried.
+
+If you hit a car, get out and **start wrestling within five seconds** of the driver getting out. The first person to engage plays the ring. Teammates can stand nearby and hold **E** or **Hold to help** to widen the target. Winning breaks that driver’s phone. Missing the deadline or losing the struggle brings SWAT.
 
 ## Street calls and SWAT
 
 A person making a report may keep glancing at you. Face them and interact to knock the phone away. Interrupt an innocent caller and you add 14 Sus and draw nearby witnesses. Cameras also report disturbances. Loud props, high speed and open displays of suspicious items attract attention.
 
-Reports and rising Sus can trigger repeated searches during the chase, driving, racing, food service, activities and bedtime. Full detection leads to arrest and spectator mode. Survivors resume the interrupted activity with its clock and scores intact.
+Reports and rising Sus can trigger repeated searches during the chase, driving, racing, food service, activities and bedtime. At full detection you get a chance to slip the cuffs. Each arrest makes the next escape harder. Success adds 12 Group Sus and two points of personal visibility. Getting caught in jail or waking the family bypasses this chance. Survivors resume the interrupted activity with its clock and scores intact.
 
 - **On foot** watch the minimap and the green glow at existing bushes, dumpsters, recycling bins, closets, tire stacks and laser-tag bunkers. Move close and crouch, lie down or use Hide. Run to break sight if an officer sees you enter. A smoke grenade blocks sight for four seconds from the supply kit or seven seconds from a pickup.
-- **On the road** keep driving your selected vehicle. Open a 27 m gap for just over three seconds or reach the destination. Hold Steer assist to follow the road. Passengers can duck to slow detection.
+- **On the road** keep driving your selected vehicle. Build a gap and stay out of sight until the escape meter fills. You can also take a marked alley and stay quiet while SWAT searches. Revving the engine or letting the phone ring can give you away. Hold Steer assist to follow the road. Passengers can duck to slow detection.
 - **At sea** board a jet ski when the patrol boats arrive. Use the same driving controls and hold a 32 m lead for just over three seconds. After you escape, fishing picks up where you left it.
+
+### Getting the crew back
+
+After an arrest, you can spectate or choose **Play as an NPC** if a free computer-controlled character remains. You take over that character’s score and inventory. Your previous character stays in custody and can return as a teammate after a rescue. Disconnected friends keep their seats.
+
+Follow **Jail** on the minimap during a drive. Stop at the marker and choose **Break into jail**. You have **55 seconds** and one attempt per driving leg. Use the intercom to turn the guards away for seven seconds while someone takes the key from the marked rack. You can do both jobs alone. The key holder unlocks the cell and leads the prisoners back to the exit. Use the cabinets for cover and watch the guards’ beams. If spotted, you can end up in custody too.
 
 ## Phone check-ins
 
@@ -127,6 +150,7 @@ Create a private room on desktop. Use **Invite** or enter its six-character code
 
 ```powershell
 npm.cmd test
+npm.cmd run test:days
 npm.cmd run test:assets
 npm.cmd run build
 # Separate terminal, isolated loopback server at normal speed
@@ -143,7 +167,7 @@ npm.cmd run test:scenes
 npm.cmd run test:http
 ```
 
-Run the rate-limit test last. The browser tests use installed Chrome on Windows. Set `CHROME` to another executable if needed. `test:rooms` uses two live SDK clients and a spectator to drive the kart route. `test:witnesses` checks two clients see the same call, phone drop, crowd reaction and dispatch. `test:e2e` opens desktop and touch-emulated Chrome contexts, checks boarding and reconnect, and catches Vince and drives solo by touch. `test:scenes` takes several minutes. It pilots a full day over the network with normal inputs while a Chrome spectator saves in-game images to `.tmp/QA`. The pilot never sets positions, phase or scores. Older standalone test scripts for the original timing game are historical. Use the npm targets above. Several original rule tests explicitly use the legacy fixture. See [acceptance and limitations](ACCEPTANCE.md) for the distinction.
+Run the rate-limit test last. The 12 seeded routes in `test:days` cover all ten rides, one and two human input streams, ten stops, five results screens and the recap. For a focused browser pass, start `npm.cmd run test:encounter-server` in another terminal after building. Run `npm.cmd run test:encounters` against that loopback fixture on port 4464. It stages the situations and uses touch or keyboard input for each check. The browser tests use installed Chrome on Windows. Set `CHROME` to another executable if needed. `test:rooms` uses two live SDK clients and a spectator to drive the kart route. `test:witnesses` checks two clients see the same call, phone drop, crowd reaction and dispatch. `test:e2e` opens desktop and touch-emulated Chrome contexts, checks boarding and reconnect, and catches Vince and drives solo by touch. `test:scenes` takes several minutes. It pilots a full day over the network with normal inputs while a Chrome spectator saves in-game images to `.tmp/QA`. The pilot never sets positions, phase or scores. Older standalone test scripts for the original timing game are historical. Use the npm targets above. Several original rule tests explicitly use the legacy fixture. See [acceptance and limitations](ACCEPTANCE.md) for the distinction.
 
 `/?lab` on the dev server selects a seeded starting scenario for the next room. `/?wardrobe` inspects character fittings. Both controls are excluded from production. Read [the asset inventory](ASSETS.md) for the source audit and replacement process.
 

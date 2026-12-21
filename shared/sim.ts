@@ -1,3 +1,7 @@
+import { jailAction } from './jail.ts'
+import { incidentAction } from './incident.ts'
+import { perceivedProp, phantomAction } from './buzz.ts'
+import { ringInput } from './struggle.ts'
 import { nearbyEntrance } from './getaway.ts'
 import { enclosed, guarded, nearbySpot, occupant } from './hiding.ts'
 import { atWheel, rideOf, vehicleIndex, mountPoint, dockable } from './fleet.ts'
@@ -16,6 +20,9 @@ export type Body = Point & {
   bump?: number
 }
 export type Driver = Body & {
+  ring?: import('./struggle.ts').Ring
+  buzz?: import('./buzz.ts').BuzzState
+  arrests?: number
   stance?: 'crouch' | 'prone'
   boostUntil?: number
   hiddenUntil?: number
@@ -76,6 +83,10 @@ export type Step =
   | 'morning'
 export type Motorist = Body & { id: number; dir: number; yieldUntil?: number }
 export type World = {
+  jail?: import('./jail.ts').JailState
+  jailVisited?: number
+  incident?: import('./incident.ts').Incident
+  crossings?: import('./incident.ts').Crossing[]
   traffic?: Motorist[]
   effects?: (Point & { id: number; start: number; end: number; owner: number })[]
   hunt?: import('./hunt.ts').Hunt
@@ -92,6 +103,7 @@ export type World = {
     immune: number
     holder: number
     grip: number
+    attempts?: number
     lastTap: number
     lastTry: number
   }
@@ -240,6 +252,12 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
   const p = w.people[i],
     v = w.van
   if (!p || !s.players[i] || s.players[i].caught || s.players[i].passed) return
+  if (p.ring) return {id:ringInput(p.ring),label:'Time the hit',x:p.x,y:1,z:p.z,range:0}
+  if (w.incident) return incidentAction(w,i)
+  const rescue=jailAction(w,i,s)
+  if (w.jail || rescue) return rescue
+  const illusion=phantomAction(w,i)
+  if(illusion) return illusion
   const list: Action[] = []
   function add(id: string, label: string, b: Point, y = 1.2, range = 2.86) {
     list.push({ id, label, x: b.x, z: b.z, y, range })
@@ -278,7 +296,7 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
   }
   if (w.step === 'meet' && w.chase) {
     const c = w.chase
-    if (c.holder >= 0 && i === 5) return direct('struggle', 'Break free · tap')
+    if (c.holder >= 0 && i === 5) return
     if (c.holder === i) return direct('grab', 'Keep holding')
     if (i !== 5 && c.holder < 0) add('grab', 'Hold to grab Vince', w.people[5], 1.42, 2.04)
     if (i !== 5 && c.holder >= 0) add('help', 'Help hold Vince', w.people[5], 1.4, 2.42)
@@ -328,7 +346,7 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
   }
   if (p.held < 0 && !p.inside && !w.goal && w.step !== 'race')
     w.loot.forEach((l, k) => {
-      if (l.who === -1) add('pick' + k, 'Take ' + props[l.id], l, l.ground ? 0.65 : 1, 2.45)
+      if (l.who === -1) add('pick' + k, 'Take ' + props[perceivedProp(p,l.id)], l, l.ground ? 0.65 : 1, 2.45)
     })
   if (w.stop && ['house', 'activity', 'park'].includes(w.step)) {
     const q = station(w, i)
@@ -364,7 +382,7 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
             seat = seatChoice(w, j)
           if ((j === 0 ? q.x > -0.76 : q.x < 0.76) || Math.abs(q.z - z) > 1.94) continue
           if (!w.doors[j]) add('open' + j, j === 2 ? 'Slide door open' : 'Open door', point, 1.34)
-          else if (p.held >= 0 && j === 2) add('store', 'Stow ' + props[p.held], point, 1.2)
+          else if (p.held >= 0 && j === 2) add('store', 'Stow ' + props[perceivedProp(p,p.held)], point, 1.2)
           else if (seat >= 0)
             add(
               'seat' + seat,
@@ -453,6 +471,10 @@ export const safePad = (w: World, i: number) =>
         x: stopX(w.trip) + (((w.pattern + i) % 3) - 1) * 3.37,
         z: -26.57,
       }
+// From the pit lane, a straight line to the gate cuts across the tire stack
+// at (44, -19.77) and the outer track wall. Stay on the open side until clear.
+export const kartExitAim = (p: Point): Point =>
+  p.x > 42.15 && p.z < -12 ? { x: 40.8, z: -17.65 } : { x: gate.x, z: -22.46 }
 export const entrance = (w: World) => ({ x: stopX(w.trip), z: -23 })
 export const station = (w: World, i = 0) => {
   const x = stopX(w.trip)

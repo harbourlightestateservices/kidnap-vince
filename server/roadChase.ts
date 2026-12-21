@@ -259,7 +259,7 @@ export function roadPursuit(t: Street, r: RaidState, dt: number) {
         if (player.power === 2) {
           player.power = -1
           r.exposure[i] = 0
-        } else t.outing.lose(i, 'Road pursuit')
+        } else t.raid.capture(i, 'Road pursuit')
         done[i] = true
       }
     }

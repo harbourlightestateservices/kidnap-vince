@@ -79,7 +79,7 @@ while (a.s.world?.step !== 'return' && Date.now() - start < 175000) {
   racing ||= w.people[0].gate > 3 && z.people[0].gate > 3
   seq++
   for (const [i, u] of [a, b].entries()) {
-    if (u.s.phase === 'WORLD') u.send('control', play(u.s, i, seq))
+    if (u.s.phase === 'WORLD') u.send('control', play(u.s, i, seq, u.now))
     if (u.s.phase === 'DRAFT' && u.s.turn === u.id) u.send('draft', u.s.hand[0])
   }
   await delay(56)

@@ -57,16 +57,18 @@ export function trafficContact(v: Body, ride: number, cars: World['traffic'], no
   for (const car of cars || []) {
     const hit = overlap(v, car, rideHandling[ride], { halfWidth: 0.94, halfLength: 2.13 }, car.yaw)
     if (!hit) continue
-    const closing = along(car, hit) - along(v, hit)
+    const approach = -along(v, hit)
+    const closing = along(car, hit) + approach
     rebound(v, hit, now)
     if (closing > 0) {
       const forward = hit.x * Math.sin(car.yaw) - hit.z * Math.cos(car.yaw)
       car.speed = Math.max(0, car.speed - closing * 0.65 * forward)
       if (forward > 0) car.yieldUntil = now + 580
     }
-    return true
+    // Distinguish the crew hitting another car from a stationary vehicle
+    // being nudged by passing traffic.
+    return closing > 1 && approach > 0.4 ? car : undefined
   }
-  return false
 }
 
 type Bounds = { halfWidth: number; halfLength: number }

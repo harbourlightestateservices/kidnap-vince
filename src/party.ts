@@ -1,4 +1,6 @@
 import { PropEffects } from './propEffects'
+import { Visions } from './buzz'
+import { perceivedProp } from '../shared/buzz'
 import * as T from 'three'
 import { box, ball, line, tube, group, ring } from './art'
 import { prop } from './venues'
@@ -15,7 +17,12 @@ export function posture(a: Actor, g: T.Group, q: Driver, i: number, w: World, no
   if (!b.head || q.seat >= 0 || q.kart >= 0 || (q.inside && w.stop !== 2)) return
   const crawl = Math.sin(now * 0.009) * Math.min(1, q.speed)
   const punch = cycle(q, now)
-  if (q.stance === 'prone') {
+  const revive = q.ring?.kind === 'phantom'
+  if (revive) {
+    a.model.position.y -= 0.54
+    b.chest.rotation.x = 0.81 + 0.09 * Math.sin(now * 0.011)
+    b.head.rotation.x = 0.23
+  } else if (q.stance === 'prone') {
     g.rotation.x = pi / 2
     g.position.y += 0.255
     g.translateY(-0.75)
@@ -31,7 +38,12 @@ export function posture(a: Actor, g: T.Group, q: Driver, i: number, w: World, no
   ] as const) {
     const arm = b['upper_arm' + side],
       fore = b['forearm' + side]
-    if (q.stance === 'prone') {
+    if (revive) {
+      b['thigh' + side].rotation.x = -1.18
+      b['shin' + side].rotation.x = 1.62
+      arm.rotation.set(-0.52 + 0.12 * Math.sin(now * 0.011), 0, -d * 0.19)
+      fore.rotation.x = -0.21
+    } else if (q.stance === 'prone') {
       arm.rotation.set(-2.28 + 0.34 * crawl * d, 0, 0.35 * d)
       fore.rotation.x = -1.13
       b['thigh' + side].rotation.x = 0.29 * d * crawl
@@ -60,7 +72,8 @@ export function posture(a: Actor, g: T.Group, q: Driver, i: number, w: World, no
 }
 
 export class PartyView {
-  effects=new PropEffects()
+  visions: Visions
+  effects = new PropEffects()
   fists: T.Group[] = []
   cache = new Map<number, T.Group[]>()
   pool: T.Group[] = []
@@ -68,6 +81,7 @@ export class PartyView {
     public scene: T.Scene,
     public camera: T.Camera,
   ) {
+    this.visions = new Visions(scene, camera)
     for (const d of [-1, 1]) {
       const g = group(camera)
       const skin = 0xc48760
@@ -80,8 +94,9 @@ export class PartyView {
       this.fists.push(g)
     }
   }
-  update(w: World, subject: number, people: T.Group[], now: number, arrest: boolean) {
-    this.effects.update(this.scene,w,now)
+  update(w: World, subject: number, people: T.Group[], now: number, arrest: boolean, own: boolean) {
+    this.visions.update(w, own && !arrest ? subject : -1, now)
+    this.effects.update(this.scene, w, now)
     const p = w.people[subject],
       grab =
         w.step === 'meet' && w.chase && w.chase.holder >= 0 && (subject === 5 || w.chase.holder === subject)
@@ -89,6 +104,12 @@ export class PartyView {
     this.fists.forEach((g, j) => {
       const d = j ? 1 : -1,
         u = j ? punch : 0
+      if (own && !arrest && p.ring?.kind === 'phantom') {
+        g.visible = true
+        g.position.set(d * 0.035, -0.21 + 0.04 * Math.sin(now * 0.011), -0.49)
+        g.rotation.set(0.9, 0, d * 1.42)
+        return
+      }
       g.visible = !arrest && (!!grab || u > 0.01)
       g.position.set(
         d * (0.211 - u * 0.15),
@@ -103,7 +124,7 @@ export class PartyView {
     const counts = new Map<number, number>()
     for (const item of w.loot) {
       if (item.who < -1) continue
-      const id = item.id,
+      const id = own ? perceivedProp(p, item.id) : item.id,
         k = counts.get(id) || 0
       counts.set(id, k + 1)
       let bucket = this.cache.get(id)

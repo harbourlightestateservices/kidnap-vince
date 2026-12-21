@@ -208,10 +208,49 @@ export class Raid {
     return this.street.now
   }
 
+  private pending = new Map<number, string>()
+  capture(i: number, where: string) {
+    const { s, w, rings } = this.street,
+      p = w.people[i]
+    if (!w.raid || !active(s.players[i]) || this.pending.has(i)) return
+    this.release(i, w.raid)
+    p.speed = 0
+    p.arrests = (p.arrests || 0) + 1
+    rings.start(i, 'swat', 0.64 + 0.145 * (p.arrests - 1))
+    this.pending.set(i, where)
+  }
+  private resolveArrests(r: RaidState) {
+    const { w, game, rings, outing } = this.street
+    for (const [i, where] of this.pending) {
+      const escaped = rings.result(i, 'swat')
+      if (escaped === undefined) continue
+      this.pending.delete(i)
+      const p = w.people[i]
+      if (escaped) {
+        r.exposure[i] = 0
+        p.visibility = (p.visibility || 0) + 2
+        p.hiddenUntil = Math.max(p.hiddenUntil || 0, this.now + 5500)
+        game.log(game.s.players[i].id + ' slipped the cuffs', 12)
+        this.street.say(game.s.players[i].id + ' broke free! +12 group Sus · +2 visibility')
+      } else {
+        outing.lose(i, where)
+        // Keep the driver slot until the pursuit restores seats. Removing it
+        // here strands the passengers before their own search resolves.
+        if (r.pursuit?.kind !== 'road') p.seat = -1
+        const item = w.loot.find((l) => l.who === i)
+        if (item) Object.assign(item, point(p), { who: -1, ground: true })
+        p.held = -1
+      }
+    }
+  }
+
   begin() {
     const { game, s, w, witnesses } = this.street,
       now = this.now
-    if (w.raid || !playable(w) || !game.live.length || w.people.some((p) => arrestAge(p, now) >= 0)) return
+    if (w.jail || w.raid || !playable(w) || !game.live.length || w.people.some((p) => arrestAge(p, now) >= 0))
+      return
+    const carrying = this.street.incidents.interrupt()
+    this.street.party.settleGrab()
     this.pause = {
       people: w.people.map((p) => ({ ...p })),
       speeds: (w.fleet || [w.van]).map((v) => v.speed),
@@ -221,6 +260,7 @@ export class Raid {
       goal: w.goal,
       connected: s.players.map((p) => p.online),
     }
+    if (w.chase && w.people[5].ring?.kind === 'vince') this.street.rings.cancel(5)
     const indices = s.players
       .flatMap((a, i) => (active(a) ? [i] : []))
       .sort((a, b) => +s.players[b].online - +s.players[a].online)
@@ -243,6 +283,7 @@ export class Raid {
       exposure: w.people.map(() => 0),
       hidden: w.people.map(() => false),
     }
+    if (carrying) r.body = true
     this.previous = r.mode
     witnesses.begin()
     w.raid = r
@@ -401,7 +442,7 @@ export class Raid {
     for (const [i, p] of w.people.entries()) {
       const player = s.players[i]
       const hide = r.hiding?.[i]
-      if (!active(player) || p.stamp > now || hide?.inside) continue
+      if (this.pending.has(i) || !active(player) || p.stamp > now || hide?.inside) continue
       if (
         hide &&
         (!p.stance ||
@@ -515,7 +556,7 @@ export class Raid {
     const { s, w, outing } = this.street,
       p = w.people[i],
       player = s.players[i]
-    if (!active(player)) return
+    if (!active(player) || this.pending.has(i)) return
     r.hidden[i] =
       (p.hiddenUntil || 0) > this.now ||
       (!visible && (this.now >= r.searchAt || (!!p.stance && r.cover.some((c) => dist(p, c) < 2))))
@@ -561,12 +602,7 @@ export class Raid {
       r.exposure[i] = 0
       return
     }
-    this.release(i, r)
-    outing.lose(i, w.openingAlert ? 'Morning surprise' : w.sign)
-    p.speed = 0
-    const item = w.loot.find((l) => l.who === i)
-    if (item) Object.assign(item, point(p), { who: -1, ground: true })
-    p.held = -1
+    this.capture(i, w.openingAlert ? 'Morning surprise' : w.sign)
   }
 
   private resume(r: RaidState) {
@@ -603,6 +639,12 @@ export class Raid {
       c.lastTap = shift(c.lastTap)
       c.lastTry = shift(c.lastTry)
       if (c.holder >= 0 && !active(s.players[c.holder])) c.holder = -1
+      const prior = saved.people[5].ring
+      if (c.holder >= 0 && active(s.players[5]) && prior?.kind === 'vince') {
+        const shiftBy = elapsed + 550
+        w.people[5].ring = { ...prior, start: prior.start + shiftBy, center: prior.center + shiftBy }
+        c.lastTap = this.now + 650
+      }
     }
     for (const [i, p] of w.people.entries()) {
       const a = s.players[i],
@@ -678,9 +720,10 @@ export class Raid {
       if (now >= w.limit) this.resume(r)
       return true
     }
+    this.resolveArrests(r)
     if (now >= r.searchAt) w.zone = 2
     if (r.pursuit) {
-      if (pursue(this.street, r, dt) || !game.live.length) this.finish()
+      if (pursue(this.street, r, dt) || !game.live.length) this.finish(false)
       return true
     }
     if (Math.floor((now - r.started) / 1000) !== Math.floor((now - r.started - dt * 1000) / 1000))
@@ -690,10 +733,14 @@ export class Raid {
     this.inspect(r, seen)
     r.officers.forEach((o, i) => this.search(o, this.party[i], i, dt, r, seen))
     seen.forEach((visible, i) => this.detection(i, r, visible, dt))
-    if (now >= r.until || !game.live.length) this.finish()
+    if (now >= r.until || !game.live.length) this.finish(false)
     return true
   }
-  private finish() {
+  finish(force = true) {
+    if (!this.w.raid || this.w.zone === 3) return
+    if (this.pending.size && !force) return
+    for (const i of this.pending.keys()) this.street.rings.cancel(i)
+    this.pending.clear()
     const { w, s, game } = this.street,
       now = this.now
     for (const key of Object.keys(w.raid?.hiding || {})) this.release(Number(key), w.raid!)

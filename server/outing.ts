@@ -1,4 +1,5 @@
 import type { Street } from './street.ts'
+import { intox } from '../shared/buzz.ts'
 import { names, active } from '../shared/data.ts'
 import { openBedrooms, sneak, useBedroom } from './bedrooms.ts'
 import {
@@ -170,7 +171,7 @@ export class Outing {
     }
     if (id === 'fire' && w.stop === 2) {
       p.firedAt = this.now
-      p.until = this.now + 350
+      p.until = this.now + 350 + 520 * intox(p)
       p.tries++
       p.tag = 'Miss'
       const candidates = w.people
@@ -207,7 +208,7 @@ export class Outing {
       p.throws.push({ dx, dy, height, flight, landing, points })
       p.tries++
       p.firedAt = this.now
-      p.until = this.now + (p.tries < 3 ? 1240 : 2900)
+      p.until = this.now + (p.tries < 3 ? 1240 : 2900) + 1450 * intox(p)
       p.tag = ''
     }
     if (id === 'cast' && w.stop === 6 && !p.work && voyage(w, this.now).fishing) {
@@ -229,7 +230,7 @@ export class Outing {
   private ingredient(i: number) {
     const w = this.w,
       p = w.people[i]
-    p.until = this.now + 850
+    p.until = this.now + 850 + 1200 * intox(p)
     // Coffee fills from empty, chips turn gold on a moving dial, scoops start
     // opposite the cone. For the bakery the three stops are discrete baskets.
     if (w.stop === 7) {
@@ -256,19 +257,20 @@ export class Outing {
       p = w.people[i],
       wait = (this.now - p.until) / 1000
     if (p.tries >= recipeLength || wait < 0) return
+    const speed = 1 + 0.54 * intox(p)
     const error = Math.sin(4 * i + p.tries * 2.4 + w.stop) * (0.19 - 0.04 * this.s.skill)
     const mark = p.extra + error
     if (w.stop === 1) {
       if (bot ? p.energy < mark : u.hold) {
-        p.energy = Math.min(1, p.energy + dt * (0.38 + p.tries * 0.039))
+        p.energy = Math.min(1, p.energy + speed * dt * (0.38 + p.tries * 0.039))
         if (p.energy >= 1) this.serve(i, false)
       } else if (p.energy > 0) this.serve(i, Math.abs(p.energy - p.extra) <= snackMargin(p, this.now))
     } else if (w.stop === 3) {
-      p.energy = 0.5 - 0.5 * Math.cos(wait * (1.75 + p.tries * 0.25))
+      p.energy = 0.5 - 0.5 * Math.cos(wait * speed * (1.75 + p.tries * 0.25))
       if (bot && p.energy >= mark) this.use(i, 'prepare')
     } else if (w.stop === 5) {
       const steer = bot ? Math.sign(mark - p.energy) : u.steer
-      p.energy = clamp(p.energy + dt * (steer * 0.68 + Math.sin(wait * 5) * 0.16), 0, 1)
+      p.energy = clamp(p.energy + dt * (steer * 0.68 + Math.sin(wait * 5) * 0.16 * speed), 0, 1)
       if (bot && Math.abs(p.energy - mark) < 0.045) this.use(i, 'prepare')
     } else if (bot) {
       if (wait > 0.65 + i * 0.12) this.serve(i, Math.abs(error) < 0.15)
@@ -389,7 +391,7 @@ export class Outing {
       }
       if (p.work && this.now > p.until) {
         const reel = bot ? p.energy < 0.53 + Math.sin(t * 2 + i) * (0.41 - 0.08 * skill) : !!u.hold
-        const pull = 0.39 + p.extra * 0.022 + 0.23 * Math.sin(t * 4)
+        const pull = (0.39 + p.extra * 0.022 + 0.23 * Math.sin(t * 4)) * (1 + 0.64 * intox(p))
         p.energy = clamp(p.energy + dt * (reel ? pull * (boosted ? 0.75 : 1) : -0.64), 0, 1)
         if (reel) p.work += dt * (p.energy >= 0.3 && p.energy <= 0.78 ? 1 : 0.55)
         if (p.tag === 'Watch the float') p.tag = 'Bite • ' + species(p.extra)
@@ -425,7 +427,7 @@ export class Outing {
       const lean = bot ? p.work : u.steer
       const grip = (bot ? Math.abs(p.energy) > 0.7 && Math.sin(t * 0.8 + i) > 0.6 : u.hold) && p.extra > 0
       p.extra = clamp(p.extra + dt * (grip ? -0.42 : u.hold ? 0 : 0.15), 0, 1)
-      p.angle = force * (grip ? 0.35 : boosted ? 0.8 : 1)
+      p.angle = force * (grip ? 0.35 : boosted ? 0.8 : 1) * (1 + 0.38 * intox(p))
       p.energy += dt * (p.angle + lean * 1.88 + p.energy * (grip ? -1.65 : 0.16))
       p.progress += dt
       me.score = Math.floor(p.progress * 10)
@@ -465,6 +467,7 @@ export class Outing {
         if (w.stop === 2) p.stamp = w.goal
         p.tag = ''
         if (w.stop % 2) this.ingredient(i)
+        else this.street.buzz.contest(i)
       }
       this.street.say((w.stop === 2 ? 'Ready' : w.stop === 6 ? 'All aboard' : 'Go') + ' • ' + w.sign)
       return

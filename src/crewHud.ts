@@ -119,7 +119,7 @@ export function crewHUD(s: RoomState, w: World, i: number, now: number, touch: b
     perk = outfitStats[s.outfit]
   meter('suspicion', s.sus, 100)
   meter('personal', visibility(s, i), visibilityMax)
-  $('pack').hidden = !active || w.zone === 3 || w.step === 'places' || w.step === 'prizes'
+  $('pack').hidden = !active || !!w.incident || !!w.jail || !!p.ring || w.zone === 3 || w.step === 'places' || w.step === 'prizes'
   if ($('pack').hidden) togglePack(false)
   label('pack', 'Pack ' + (2 - Number(!!me.kitUsed) - Number(!!me.outfitUsed)))
   const title = $('kitName')

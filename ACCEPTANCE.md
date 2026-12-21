@@ -34,6 +34,10 @@ Evidence comes from the current Vitest suite, asset decoding, an instrumented SD
 | Fishing | verified in automated test | Boarding, sail out, cast range, fish weight, tension, SWAT interruption and sail back |
 | Bull | verified in automated test | Grip, lean, escalating force and remount |
 | Four food stops | verified in automated test | Separate five-step actions, Sus adjustments, boost and Brain Freeze |
+| Timed struggles | verified in automated test | Grab helpers, repeated attempts, duplicate inputs, intoxication, SWAT escape, interrupted check and simultaneous phone report |
+| Roadside collisions | verified in automated test | Object penalty, ten-second CPR deadline, visibility reduction, witnesses, dumpsters, driver exit, held assists, broken phone and repeat collisions |
+| Intoxication | verified in automated test | Water, pills, blackout, phone fumbles, timed challenges, mushroom outcomes and private hallucination state |
+| Jail and NPC takeover | verified in automated test | Guard sight, randomized key racks, escort, lockdown, seat restoration, competing claims and reconnect |
 | SWAT searches | verified in automated test | Searchers, line of sight, exposure, cover, repeat dispatch, detection and arrest. Transport motion checked in automated tests. Helicopter approach also seen in Chrome |
 | Personal calls, reports, phone drops and bystander alerts | verified in automated test | Two independent network clients agreed on call timing, rejection at a distance, the phone drop, reaction, Sus and arrival. Intent stays on the server |
 | Camera detection and random street populations | verified in automated test | Seeded per room and location. Reports from a camera are independent of phone calls. Repeats are possible |

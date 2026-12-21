@@ -163,6 +163,7 @@ export class Hunt {
       }
       if (k === 0) w.wheel = u.steer
       t.roll(v, u, dt, false, i)
+      if (w.incident) return
       this.stalled[k] = Math.abs(v.speed) < 0.16 ? (this.stalled[k] || 0) + dt : 0
       if (bot && this.stalled[k] > 3) this.reset(k)
     }

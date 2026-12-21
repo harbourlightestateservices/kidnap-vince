@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server/index.ts --dev",
-    "test": "vitest run tests",
+    "test": "vitest run tests --exclude \"**/.tmp/**\"",
     "build": "tsc --noEmit && vite build --outDir dist/current",
     "start": "tsx server/index.ts",
     "test:e2e": "node tests/road-browser.mjs",
@@ -13,6 +13,9 @@
     "test:witnesses": "tsx tests/witness-room.ts",
     "assets": "node tools/assets.mjs",
     "test:assets": "node tests/assets.mjs",
+    "test:days": "tsx tests/full-day.ts",
+    "test:encounters": "node tests/pressure-browser.mjs",
+    "test:encounter-server": "tsx tests/pressure-server.ts",
     "test:scenes": "tsx tests/day.ts",
     "build:vercel": "tsc --noEmit && node tools/vercel-build.mjs",
     "build:online": "tsc --noEmit && vite build --outDir dist/online",

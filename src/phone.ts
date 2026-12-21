@@ -1,4 +1,5 @@
 import { names } from '../shared/data'
+import { phoneTaps } from '../shared/buzz'
 import {
   wifeOf,
   inboxOwners,
@@ -21,9 +22,11 @@ export class PhoneView {
   private flash = 0
   private clock = 0
   private mutedUntil = 0
+  private remaining = (_act: string) => 1
   constructor(private send: (id: string) => void) {}
   answer() {
     this.send('answer')
+    if (this.remaining('answer') > 1) return
     this.open = false
     this.mutedUntil = this.clock + 500
     byId('cell').hidden = true
@@ -62,7 +65,11 @@ export class PhoneView {
       if (alert.textContent !== text) alert.textContent = text
     }
     if (!this.open) return
-    const signature = 'inbox' + queue.map((q) => [q.i, q.phone.alerted, q.phone.forwarded].join('/')).join()
+    const signature =
+      'inbox' +
+      queue
+        .map((q) => [q.i, q.phone.alerted, q.phone.forwarded, this.remaining('warn' + q.i)].join('/'))
+        .join()
     if (signature !== this.last) {
       this.last = signature
       cell.innerHTML = `<div class="contact"><i>✉</i><div><strong>${names[owner]}’s inbox</strong><small>${first ? 'Missing person warnings' : 'No new messages'}</small></div><button data-phone="close" aria-label="Close phone">×</button></div>
@@ -73,7 +80,7 @@ export class PhoneView {
                ({ i, phone }) => `
      <p><strong>${wifeOf(i)}</strong> · <span data-clock="${i}"></span></p>
      <div class="bubble">If ${names[i]} doesn’t call me <strong>RIGHT NOW</strong>, I’m reporting him missing!</div>
-     <button data-phone="warn${i}" ${phone.forwarded !== undefined ? 'disabled' : ''}>${phone.forwarded !== undefined ? 'Warning sent' : 'Warn ' + names[i]}</button>`,
+     <button data-phone="warn${i}" ${phone.forwarded !== undefined ? 'disabled' : ''}>${phone.forwarded !== undefined ? 'Warning sent' : 'Warn ' + names[i] + this.count('warn' + i)}</button>`,
              )
              .join('')
          : '<p>The guys’ wives will text you before they report anyone missing. Warn the right friend so he can call home.</p>'
@@ -81,6 +88,9 @@ export class PhoneView {
     }
     for (const q of queue)
       cell.querySelector('[data-clock="' + q.i + '"]')!.textContent = left(q.deadline) + ' until report'
+  }
+  private count(act: string) {
+    return this.remaining(act) > 1 ? ' ×' + this.remaining(act) : ''
   }
   update(w: World, i: number, now: number, live: boolean) {
     this.clock = now
@@ -110,16 +120,24 @@ export class PhoneView {
           this.answer()
           return
         }
-        if (id !== 'close') this.send(id)
+        if (id !== 'close') {
+          this.send(id)
+          if (this.remaining(id) > 1) return
+        }
         this.toggle()
       }
     }
     const p = w.people[i],
       c = p?.phone
+    this.remaining = (act) => {
+      const f = p?.buzz?.phone
+      if (!p) return 1
+      return phoneTaps(p) - (f?.act === act && now - f.at < 3200 ? f.taps : 0)
+    }
     const btn = byId('checkin'),
       alert = byId('incoming'),
       cell = byId('cell')
-    const paused = !live || ['places', 'prizes', 'morning', 'house'].includes(w.step) || w.zone === 3
+    const paused = !live || !!w.jail || ['places', 'prizes', 'morning', 'house'].includes(w.step) || w.zone === 3
     for (const [j, q] of w.people.entries()) {
       const ph = q.phone
       const time = ph?.sound ?? q.inboxAt
@@ -170,6 +188,7 @@ export class PhoneView {
         wife +
         ' · ' +
         (fp.classList.contains('touch') ? 'Answer' : 'P to answer') +
+        this.count('answer') +
         ' · ' +
         seconds +
         's'
@@ -180,19 +199,25 @@ export class PhoneView {
           : 'Text from ' + wife + ' · ' + seconds + 's'
     if (alert.textContent !== text) alert.textContent = text
     if (!this.open) return
-    const id = key + !!cooldown + w.step + urgent + !!c.forwarded
+    const id =
+      key +
+      !!cooldown +
+      w.step +
+      urgent +
+      !!c.forwarded +
+      ['answer', 'callback', 'text0', 'text1', 'text2'].map((act) => this.remaining(act)).join()
     if (id !== this.last) {
       this.last = id
       cell.innerHTML = `<div class="contact"><i>♥</i><div><strong>${wife}</strong><small id="phoneTime"></small></div><button data-phone="close" aria-label="Close phone">×</button></div>
      <div class="conversation">
      <div class="bubble">${ring ? 'Incoming call…' : reported ? 'I called the police. I thought you were missing!' : message ? questions[c.message] : cooldown ? 'Thanks for checking in ❤️' : 'Let me know how it’s going ❤️'}</div>
      <p>${reported ? 'The crew has been reported.' : ring ? 'SWAT can hear your ringtone.' : message ? 'Reply before she calls. You’ll have 3 seconds to answer.' : 'Send an update before she gets worried.'}</p>
-     ${urgent ? '<button data-phone="callback">☎ Call home now</button>' : ''}
+     ${urgent ? '<button data-phone="callback">☎ Call home now' + this.count('callback') + '</button>' : ''}
      ${
        reported
          ? ''
          : ring
-           ? '<button data-phone="answer">☎ Answer call</button>'
+           ? '<button data-phone="answer">☎ Answer call' + this.count('answer') + '</button>'
            : replies(w)
                .map(
                  (r, j) =>
@@ -202,6 +227,7 @@ export class PhoneView {
                    (cooldown ? 'disabled' : '') +
                    '>' +
                    r +
+                   this.count('text' + j) +
                    '</button>',
                )
                .join('')

@@ -5,6 +5,7 @@ import {
   safePad,
   station,
   entrance,
+  kartExitAim,
   doorAt,
   action,
   angle,
@@ -23,11 +24,27 @@ import {
 import { arrival, atWheel, vehicleIndex, vehicleOf } from '../shared/fleet.ts'
 import type { RoomState } from '../shared/data.ts'
 // Test driver. Uses regular public movement and contextual actions only.
-export function play(s: RoomState, i: number, seq: number): Input {
+export function play(s: RoomState, i: number, seq: number, now = (seq - 1) * 50): Input {
   const w = s.world!,
     p = w.people[i],
     v = w.van
   const u: Input = { seq, go: 0, steer: 0, pitch: p.pitch, yaw: p.yaw }
+  if (p.ring) {
+    if (Math.abs(now - p.ring.center) <= p.ring.half * 0.8) u.use = 'ring:' + p.ring.id + ':' + p.ring.turn
+    return u
+  }
+  if (w.incident) {
+    const incident = w.incident
+    const a = action(w, i, s)
+    if (a) {
+      u.use = a.id
+      u.hold = a.id === 'assist'
+    } else if (p.seat < 0 && incident.lead !== i) {
+      u.yaw = toward(p, incident)
+      u.go = 1
+    }
+    return u
+  }
   if (p.phone?.state === 'text' || p.phone?.state === 'call') {
     u.use = p.phone.state === 'text' ? 'text0' : 'answer'
     return u
@@ -110,11 +127,21 @@ export function play(s: RoomState, i: number, seq: number): Input {
       return u
     }
     if (p.kart >= 0) interact()
-    else if (p.z > -22.2) walk({ x: entrance(w).x, z: -22.46 })
+    else if (p.z > -22.2) walk(w.stop ? { x: entrance(w).x, z: -22.46 } : kartExitAim(p))
     else if (p.z > -25.9) walk({ x: entrance(w).x, z: -26.4 })
     else {
       const r = rel(v, p)
-      if (r.x > 1.42 && r.z > -3.35) walk(local(v, 1.97, -3.72))
+      if (i === 1 && !w.ride) {
+        // A second player needs the passenger door once the driver is seated.
+        const q = local(v, 1.91, -1.01)
+        if (r.x < 1.52 && Math.abs(r.z) < 3.35) walk(local(v, r.x, -3.72))
+        else if (r.x < 1.55) walk(local(v, 1.99, -3.65))
+        else if (dist(q, p) > 0.46) walk(q)
+        else {
+          aim(local(v, 1.1, -1))
+          interact()
+        }
+      } else if (r.x > 1.42 && r.z > -3.35) walk(local(v, 1.97, -3.72))
       else if (r.x > -1.63) walk(local(v, -1.98, -3.66))
       else {
         const q = local(v, -1.91, -1.01)
