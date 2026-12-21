@@ -49,7 +49,7 @@ it('beer relieves group suspicion while making snacks progressively harder, at t
   const margin = () => snackMargin(p, g.now)
   const clean = margin()
   drink(30)
-  expect(g.s.sus).toBeLessThanOrEqual(50)
+  expect(g.s.sus).toBe(61)
   const first = margin()
   expect(first).toBeLessThan(clean)
   drink(30)
@@ -64,28 +64,27 @@ it('beer relieves group suspicion while making snacks progressively harder, at t
   expect(margin()).toBe(clean)
 })
 
-it('each sober human raises group suspicion only after a continuous minute of play', () => {
+it('one active human adds one per second, drinks slow the clock and water restores full speed', () => {
   const { g, t, drink } = start()
   for (const id of names.slice(1)) g.drop(id)
-  function seconds(n: number) {
-    for (let frame = 0; frame < 10 * n; frame++) {
+  const tick = (seconds: number) => {
+    for (let n = 0; n < seconds * 10; n++) {
       g.now += 100
       t.buzz.tick(0.1)
     }
   }
-  seconds(59)
-  expect(g.s.sus).toBe(0)
+  tick(20)
+  expect(g.s.sus).toBe(20)
   drink(30)
-  seconds(2)
+  expect(g.s.sus).toBe(16)
+  tick(10)
+  const slowed = g.s.sus - 16
+  expect(slowed).toBeGreaterThan(0)
+  expect(slowed).toBeLessThan(10)
   drink(32)
   drink(32)
-  seconds(59)
-  expect(g.s.sus).toBe(0)
-  seconds(1)
-  const minute = g.s.sus
-  expect(minute).toBeGreaterThan(0)
-  seconds(60)
-  expect(g.s.sus).toBe(minute * 2)
+  tick(20)
+  expect(g.s.sus).toBe(36 + slowed)
 })
 
 it('a blackout sabotages movement, rejects commands, and repeatedly caps group suspicion', () => {
@@ -157,7 +156,7 @@ it('shrooms roll real group outcomes separately from the local prop disguise', (
   const { g, p, w, mushroom } = start()
   g.s.sus = 83
   mushroom(0, 2)
-  expect(g.s.sus).toBe(0)
+  expect(g.s.sus).toBe(58)
   expect(perceivedProp(p, 30)).not.toBe(30)
   expect(perceivedProp(w.people[1], 30)).toBe(30)
   expect(w.loot.some((l) => l.id === 30)).toBe(true)

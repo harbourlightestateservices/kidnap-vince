@@ -132,6 +132,29 @@ Game.prototype.open = function () {
     if (mode === 'Crash') w.traffic = [{ id: 2, x: 27.08, z: -34, dir: -1, yaw: -Math.PI / 2, speed: 5 }]
     else w.crossings = [{ id: 1, style: 0, x: 25.12, z: -34, yaw: Math.PI }]
     afterLoad(() => t.roll(w.van, { seq: 1, yaw: 0, pitch: 0, go: 1, steer: 0 }, 0.06))
+  } else if (mode === 'Scout') {
+    t.party.end(true)
+    const p = w.people[who]
+    afterLoad(() => {
+      const q = w.watch!.crowd[0]
+      Object.assign(q, { x: p.x, z: p.z - 4 })
+      p.yaw = 0
+      p.stamp = 0
+      p.held = 16
+      w.loot.push({ x: p.x, z: p.z, id: p.held, who })
+      t.witnesses.tip(q, p)
+    })
+  } else if (mode === 'Heat' || mode === 'Hero') {
+    t.party.end(true)
+    t.s.outfit = t.s.ride = 0
+    t.s.sus = 45
+    const p = w.people[who]
+    afterLoad(() => {
+      p.stamp = 0
+      p.held = mode === 'Hero' ? 31 : 30
+      if (mode === 'Hero') p.buzz = { units: 12, spores: 12, doses: 2, vision: 'props' }
+      w.loot.push({ x: p.x, z: p.z, id: p.held, who })
+    })
   } else if (mode === 'Trip') {
     t.party.end(true)
     t.buzz.consume(who, 31)

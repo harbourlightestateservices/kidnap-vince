@@ -94,6 +94,7 @@ describe('counter service', () => {
 describe('live games', () => {
   it.each([2, 4, 6, 8])('keeps stop %i playable for a minute and records one result', (stop) => {
     const { w, run, s, me } = visit(stop)
+    s.sus = 0 // Time an uninterrupted round, starting with a clean meter.
     run(58000)
     expect(w.step).toBe('activity')
     run(25000)
@@ -194,6 +195,7 @@ describe('live games', () => {
   })
   it('carries all anglers offshore before casting and back to the pier before results', () => {
     const { p, w, run, input, g } = visit(6, 6)
+    g.s.sus = 0
     const boat = buildCharter(new Group())
     const dock = p.z
     run(3500, () => ({ use: 'cast' }))
@@ -263,7 +265,8 @@ describe('live games', () => {
     expect(land(0.23, false)).toEqual([0, 0])
   })
   it('makes an early wrong lean matter and leaves enough control for a clean ride', () => {
-    const idle = visit(8), active = visit(8)
+    const idle = visit(8),
+      active = visit(8)
     idle.run(60000)
     active.run(60000, () => ({ steer: Math.min(1, Math.max(-1, -active.p.angle - active.p.energy * 3)) }))
     expect(idle.p.tries).toBeGreaterThanOrEqual(8)

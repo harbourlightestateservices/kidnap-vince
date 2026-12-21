@@ -106,7 +106,8 @@ it('lets a passenger start just before the deadline and halves Sus and only thei
   engage(1, 'revive')
   solve(1)
   expect(w.raid).toBeUndefined()
-  expect(g.s.sus).toBe(16)
+  // The rescue halves the live total, including the seconds spent on CPR.
+  expect(g.s.sus).toBe((32 + Math.floor((g.now - 1000) / 1000)) / 2)
   expect(visibility(g.s, 1)).toBe(before / 2)
   expect(visibility(g.s, 0)).toBe(other)
   advance(2000)

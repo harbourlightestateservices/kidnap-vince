@@ -18,9 +18,10 @@ function emitter(parent: T.Scene) {
     bubbles = group(root),
     decoy = group(root)
   const palette = [0xffb11c, 0x36d9cd, 0xff6272, 0xacc9ff, 0xfffdda]
+  // Animate a wrapper so scaling the burst never overwrites the mesh dimensions.
   for (let n = 0; n < 16; n++) {
-    box(bits, palette[n % 5], 0, 0, 0, 0.07, 0.15, 0.027)
-    ring(bubbles, palette[(n + 1) % 5], 0, 0, 0, 0.09, 0.012)
+    box(group(bits), palette[n % 5], 0, 0, 0, 0.07, 0.15, 0.027)
+    ring(group(bubbles), palette[(n + 1) % 5], 0, 0, 0, 0.09, 0.012)
   }
   const can = group(root)
   prop(can, 28)
@@ -31,7 +32,8 @@ function emitter(parent: T.Scene) {
 }
 export class PropEffects {
   private pool: ReturnType<typeof emitter>[] = []
-  update(scene: T.Scene, w: World, now: number) {
+  private eye = new T.Vector3()
+  update(scene: T.Scene, w: World, now: number, camera: T.Camera) {
     for (const e of this.pool) e.root.visible = false
     w.effects?.forEach((fx, i) => {
       const { root, mist, bits, bubbles, can, decoy, pulse } = (this.pool[i] ??= emitter(scene))
@@ -41,6 +43,7 @@ export class PropEffects {
       const type = family(fx.id),
         smoke = fx.id === 28
       root.position.set(fx.x, w.stop === 6 && fx.z > -14 ? 0.65 : 0.08, fx.z)
+      this.eye.subVectors(camera.position, root.position)
       const t = (now - fx.start) * 0.001
       can.visible = smoke
       can.position.y = 0.14
@@ -71,7 +74,8 @@ export class PropEffects {
             Math.sin(a) * r,
           )
           q.rotation.set(n + t * 3, n + t * 1.5, n + 0.4)
-          q.scale.setScalar(scale)
+          // Keep the celebration from blocking the first-person camera.
+          q.scale.setScalar(scale * T.MathUtils.smoothstep(q.position.distanceTo(this.eye), 0.34, 0.8))
         })
       mist.forEach((q, n) => {
         q.visible = smoke && (!prefs.low || n < 12)

@@ -73,8 +73,25 @@ for (const n of [1, 2])
         w.van,
         w.people.map((p) => [p.x, p.z, p.seat, p.kart, p.gate, p.finish]),
       )
-    expect([...steps]).toEqual(['hunt', 'meet', 'road', 'park', 'grid', 'race', 'places', 'prizes', 'return'])
+    expect([...steps].filter((step) => step !== 'squad')).toEqual([
+      'hunt',
+      'meet',
+      'road',
+      'park',
+      'grid',
+      'race',
+      'places',
+      'prizes',
+      'return',
+    ])
     for (let j = 0; j < 6; j++) {
+      // A pedestrian can now call SWAT before check-in. Captured bots
+      // cannot enter a kart or take a prize from the finishers.
+      if (j >= n && g.s.players[j].caught && w.people[j].gate === -1) {
+        expect(g.s.players[j].gear).toHaveLength(0)
+        expect(g.s.players[j].history).toHaveLength(0)
+        continue
+      }
       expect(w.people[j].gate).toBe(30)
       expect(g.s.players[j].gear).toHaveLength(1)
     }

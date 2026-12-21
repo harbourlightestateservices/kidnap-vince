@@ -1,5 +1,5 @@
 import { atPlaza } from './plaza'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { Game } from '../server/game'
 import { names } from '../shared/data'
 import { destination, gates, laps, loop, rank, station, stopX, track, type Input } from '../shared/sim'
@@ -53,7 +53,7 @@ function setup(humans = 6, seed = 12) {
 it.each(['before', 'during', 'after'])('a relief driver can reach the bay %s the turn', (when) => {
   const { game, w, s, input, advance } = setup(2)
   for (let n = 1; n < 900; n++) {
-    for (let i = 0; i < 2; i++) input(play(s, i, n), i)
+    for (let i = 0; i < 2; i++) input(play(s, i, n, game.now), i)
     advance()
     if (
       w.step === 'road' &&
@@ -94,7 +94,10 @@ it('rejects parking across the road, then accepts the painted bay', () => {
 })
 
 it.each([0, 1, 2, 6])('resolves empty entry at stop %i without giving out points', (k) => {
-  const { arrive, advance, w, s } = setup()
+  const { arrive, advance, w, s, street } = setup()
+  // These deadlines are measured in uninterrupted activity time. A witness
+  // dispatch at the curb would pause the clock and move the players.
+  vi.spyOn(street.raid, 'tick').mockReturnValue(false)
   arrive(k)
   advance(91000)
   expect(['return', 'road']).toContain(w.step)
@@ -103,6 +106,7 @@ it.each([0, 1, 2, 6])('resolves empty entry at stop %i without giving out points
 
 it('excludes unseated players from race results and the draft', () => {
   const { w, s, arrive, advance, street, p } = setup()
+  vi.spyOn(street.raid, 'tick').mockReturnValue(false)
   arrive(0)
   street.leave(0)
   street.mount(0, 0)
@@ -220,10 +224,11 @@ it('moves on after a solo player misses coffee while bots are ready', () => {
 
 it('closes check-in when the activity starts and scores only entrants', () => {
   const { w, arrive, advance, street, p, s, input } = setup()
+  vi.spyOn(street.raid, 'tick').mockReturnValue(false)
   arrive(4)
   Object.assign(p, { inside: true, seat: -1 })
   advance(91000)
-  w.people.forEach((_,i)=>input({use:'text1'},i))
+  w.people.forEach((_, i) => input({ use: 'text1' }, i))
   expect(w.goal).toBeGreaterThan(0)
   street.outing.use(1, 'order')
   expect(w.people[1].inside).toBe(false)
@@ -422,7 +427,7 @@ it('keeps the full day playable after a driver handover and a steered race', () 
     }
     for (let i = 0; i < 2; i++) {
       if (!s.players[i].online) continue
-      if (s.phase === 'WORLD') input(play(s, i, n), i)
+      if (s.phase === 'WORLD') input(play(s, i, n, game.now), i)
       if (s.phase === 'DRAFT' && s.turn === names[i])
         game.input(names[i], { type: 'draft', epoch: s.epoch, value: s.hand[0] })
     }

@@ -26,6 +26,7 @@ try {
   for (const [k, id] of [0, 1, 0].entries()) {
     await page.tap('#poll-' + k + '-' + id)
     assert.ok(Number(await page.innerText('#timer')) > 0)
+    if (k < 2) assert.match(await page.innerText('#poll-' + k + '-' + id), /Drink effect/i)
     await shot('pick' + k)
     await page.tap('[data-act=lock]')
     await page.waitForSelector('.tally .voter')
@@ -33,18 +34,23 @@ try {
     await shot('result' + k)
   }
   await page.waitForSelector('#fp.hunting.driving')
-  await page.waitForTimeout(700)
-  assert.equal(await page.innerText('#suspicionLevel'), '9/100')
+  const sus = () => page.locator('#suspicion').evaluate((el) => Number(el.getAttribute('aria-valuenow')))
+  const initial = await sus()
+  assert.ok(initial >= 9 && initial < 13)
+  assert.equal(await page.textContent('#suspicionRate'), '+1/1s')
   await page.tap('#pack')
   await shot('picked-pack')
   await page.tap('#contents [data-role=kit]')
   await page.waitForFunction(() => document.getElementById('pack')?.textContent === 'Pack 1')
-  assert.equal(await page.innerText('#suspicionLevel'), '6/100')
+  assert.ok((await sus()) <= 1)
+  await page.waitForFunction(
+    () => Number(document.querySelector('#suspicion').getAttribute('aria-valuenow')) >= 2,
+  )
   await page.tap('#pack')
   assert.ok(await page.isDisabled('#contents [data-role=kit]'))
   await page.tap('#contents [data-role=outfit]')
   await page.waitForFunction(() => document.getElementById('pack')?.textContent === 'Pack 0')
-  assert.equal(await page.innerText('#suspicionLevel'), '2/100')
+  assert.ok((await sus()) <= 1)
   assert.deepEqual(errors, [])
   console.log('Mobile votes, reveal timers, Group Sus and one-use Pack passed', new URL(base).origin)
 } catch (e) {

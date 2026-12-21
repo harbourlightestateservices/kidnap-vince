@@ -1,7 +1,7 @@
-import {kitIcon} from './propIcon'
+import { kitIcon } from './propIcon'
 import { cfg, colors, costumes, costumeIcons, names, rides, wear, type RoomState } from '../shared/data'
 import { rideLabel } from '../shared/fleet'
-import { visibility, visibilityMax, kits, outfitStats, vehicleStats } from '../shared/loadout'
+import { normalVisibility, visibilityMax, kits, outfitStats, vehicleStats } from '../shared/loadout'
 import { prizeArt } from './prizeArt'
 import './ballot.css'
 
@@ -42,10 +42,10 @@ const label = (round: number, id: number) =>
   round === 0 ? rideLabel(id) : round === 1 ? costumes[id] : kits[id].name
 const art = (round: number, id: number) =>
   round === 0 ? rideIcon(id) : round === 1 ? costumeIcons[id] : kitIcon(id)
-const signed = (amount: number) =>
-  `<b class="${amount > 0 ? 'loud' : amount < 0 ? 'quiet' : ''}">${amount > 0 ? '+' + amount : amount}</b>`
-function risk(stats: { sus: number; visibility: number }) {
-  return `<span class="risk"><span>Group Sus ${signed(stats.sus)}</span><span>Visibility ${signed(stats.visibility)}</span></span>`
+const signed = (amount: number, benefit = false) =>
+  `<b class="${!amount ? '' : amount > 0 === benefit ? 'quiet' : 'loud'}">${amount > 0 ? '+' + amount : amount}</b>`
+function risk(stats: { sus: number; visibility: number; delay: number }) {
+  return `<span class="risk"><span>Start Sus ${signed(stats.sus)}</span><span>Visibility ${signed(stats.visibility)}</span><span>Drink effect ${signed(stats.delay, true)}%</span></span>`
 }
 function performanceStats(id: number) {
   const { speed, turn } = vehicleStats[id]
@@ -108,8 +108,8 @@ export function ballot(s: RoomState, me: string, picked: number | undefined, sec
   const locked = watching || s.locked.includes(me) || s.votesDone
   const voters = s.players.filter((p) => p.id !== 'Vince' && p.nick).length
   const help = [
-    'Higher handling turns faster. Visibility affects you while riding.',
-    'Visibility affects you all day. Use your ability once from the Pack.',
+    'Higher handling turns faster. A stronger drink effect slows Sus more while aboard.',
+    'Drink effect and visibility apply all day. Use your ability once from the Pack.',
     'One kit for everyone. Each player gets one use from the Pack, separate from pocket loot.',
   ][r]
   const footer = s.votesDone
@@ -142,15 +142,16 @@ export function draft(
   const index = s.order.indexOf(s.turn)
   const mine = s.turn === me
   const mineIndex = s.players.findIndex((p) => p.id === me)
-  const current = visibility(s, mineIndex)
-  const extra = (id: number) => (mineIndex < 0 ? wear[id].rating : visibility(s, mineIndex, id) - current)
+  const current = normalVisibility(s, mineIndex)
+  const extra = (id: number) =>
+    mineIndex < 0 ? wear[id].rating : normalVisibility(s, mineIndex, id) - current
   const message = mine ? 'Your pick!' : `${s.turn} is choosing`
   const next = s.order[index + 1] === me ? 'You’re next! ' : ''
   const last = s.order[index - 1]
   const recent = s.draftPicks?.[last]
   const summary =
     recent == null
-      ? 'Visibility affects SWAT searches and bedtime.'
+      ? 'Visibility raises detection and bedroom noise.'
       : s.draftTimeouts?.includes(last)
         ? `Time up · ${last === me ? 'You' : last} got ${wear[recent].name}`
         : `${last} picked ${wear[recent].name}`

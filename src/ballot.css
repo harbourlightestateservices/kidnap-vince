@@ -93,7 +93,8 @@
 }
 .risk {
   justify-content: flex-start;
-  gap: 14px;
+  gap: 3px 10px;
+  flex-wrap: wrap;
   white-space: nowrap;
 }
 .risk b {

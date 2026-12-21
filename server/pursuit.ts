@@ -5,7 +5,7 @@ import { vehicleIndex, vehicleOf } from '../shared/fleet.ts'
 import { dispatch, roadPursuit } from './roadChase.ts'
 import { introMs, rollout } from '../shared/getaway.ts'
 import { angle, clamp, dist, local, stopX, toward, type Body } from '../shared/sim.ts'
-import { visibility } from '../shared/loadout.ts'
+import { detectionFactor } from '../shared/loadout.ts'
 
 export function startPursuit(t: Street, r: RaidState, indices: number[], goal: number) {
   const w = t.w
@@ -151,7 +151,8 @@ export function pursue(t: Street, r: RaidState, dt: number) {
       if (now < r.searchAt) continue
       const danger = gap < 12 || !moving
       const rate =
-        (21 + visibility(s, i) * 1.1) *
+        23 *
+        detectionFactor(s, i) *
         (talk ? 1.4 : 1) *
         (p.stance ? 0.6 : 1) *
         (s.players[i].power === 1 ? 0.55 : 1)

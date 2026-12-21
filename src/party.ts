@@ -96,7 +96,7 @@ export class PartyView {
   }
   update(w: World, subject: number, people: T.Group[], now: number, arrest: boolean, own: boolean) {
     this.visions.update(w, own && !arrest ? subject : -1, now)
-    this.effects.update(this.scene, w, now)
+    this.effects.update(this.scene, w, now, this.camera)
     const p = w.people[subject],
       grab =
         w.step === 'meet' && w.chase && w.chase.holder >= 0 && (subject === 5 || w.chase.holder === subject)

@@ -75,8 +75,9 @@ describe('New day', () => {
     act('outfit', 2)
     expect(s.players[0].kitUsed).toBe(true)
     expect(s.players[0].outfitUsed).toBe(true)
-    const sus = s.sus
+    expect(s.sus).toBe(60 - 12 + 1 - 10)
     advance(g, 1000)
+    const sus = s.sus
     act('kit', 3)
     act('outfit', 4)
     expect(s.sus).toBe(sus)
@@ -185,7 +186,7 @@ it('restores the convoy after an interrupted approach', () => {
   expect(w.raid?.interrupted).toBe('hunt')
   expect(w.openingAlert).toBe(true)
   expect(w.raid?.pursuit?.kind).toBe('road')
-  for(let i=0;i<500 && w.raid;i++)advance(g,50)
+  for (let i = 0; i < 500 && w.raid; i++) advance(g, 50)
   expect(w.step).toBe('hunt')
   expect(w.people.map((p) => p.seat)).toEqual(seats)
   expect(w.limit - g.now).toBeGreaterThan(timeLeft - 6000)

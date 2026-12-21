@@ -25,16 +25,30 @@ export function buzzHUD(w: World, i: number, now: number) {
   const k = p ? intox(p) : 0,
     value = Math.round(k * 100)
   const stunned = b?.blackout || b?.frozen || 0
+  const heroLeft = (b?.heroUntil || 0) - now
+  const hero = heroLeft > 0
   const title =
-    stunned > now ? (b?.blackout ? 'Blackout' : 'Frozen') : b?.spores ? 'Tripping' : k ? 'Buzz' : 'Sober'
+    stunned > now
+      ? b?.blackout
+        ? 'Blackout'
+        : 'Frozen'
+      : hero
+        ? 'Hero Trip'
+        : b?.spores
+          ? 'Trip ' + (b.doses || 0) + '/3'
+          : k
+            ? 'Buzz'
+            : 'Sober'
   const count =
     stunned > now
       ? Math.ceil((stunned - now) / 1000) + 's'
-      : b
-        ? b.units + '💧 · ' + value + '%'
-        : '+2 Sus/min'
-  if (meter.dataset.state !== title + count) {
-    meter.dataset.state = title + count
+      : hero
+        ? Math.ceil(heroLeft / 1000) + 's · MAX'
+        : b
+          ? b.units + '💧 · ' + value + '%'
+          : '0%'
+  if (meter.dataset.state !== title + count + b?.units) {
+    meter.dataset.state = title + count + b?.units
     meter.setAttribute('aria-valuenow', String(value))
     meter.setAttribute(
       'aria-valuetext',
@@ -49,6 +63,7 @@ export function buzzHUD(w: World, i: number, now: number) {
     meter.style.setProperty('--fill', value + '%')
     const canvas = byId('world')
     fp.classList.toggle('spores', !!b?.spores)
+    fp.classList.toggle('heroTrip', hero)
     fp.classList.toggle('blackout', !!b?.blackout)
     fp.classList.toggle('impaired', !!k)
     fp.style.setProperty('--buzz', String(k))
@@ -56,7 +71,7 @@ export function buzzHUD(w: World, i: number, now: number) {
       '--buzzFilter',
       (b?.spores ? 'hue-rotate(' + Math.min(12, b.spores) * 14 + 'deg) ' : 'sepia(' + k * 0.46 + ') ') +
         'saturate(' +
-        (1 + k * (b?.spores ? 2 : 0.68)) +
+        (1 + k * (hero ? 2.6 : b?.spores ? 2 : 0.68)) +
         ') brightness(' +
         (1 - k * k * 0.29) +
         ') blur(' +
@@ -126,13 +141,13 @@ export class Visions {
       }
     }
     this.spores.visible = true
-    const time = prefs.motion ? 0 : now * 0.00043
+    const time = prefs.motion ? 0 : now * (b.heroUntil ? 0.00088 : 0.00043)
     this.spores.children.forEach((o, n) => {
       const phase = (time * 0.21 + n / 6) % 1,
         wave = Math.sin(pi * phase)
       o.position.set((n % 2 ? 1 : -1) * (0.49 + 0.18 * Math.sin(n + time)), phase * 1.3 - 0.65, -1.05)
       o.rotation.set(0.19 * Math.sin(time + n), time + n, 0.52 * Math.sin(n - time))
-      o.scale.setScalar(wave * (0.07 + 0.012 * Math.min(12, b.spores)))
+      o.scale.setScalar(wave * (b.heroUntil ? 1.45 : 1) * (0.07 + 0.012 * Math.min(12, b.spores)))
     })
     const q = b.phantom
     if (!q || !canImagine(w, p)) return

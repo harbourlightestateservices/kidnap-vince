@@ -1,7 +1,7 @@
 import type { Street } from './street.ts'
 import { active } from '../shared/data.ts'
 import { atWheel, vehicleIndex, capacity } from '../shared/fleet.ts'
-import { visibility } from '../shared/loadout.ts'
+import { detectionFactor } from '../shared/loadout.ts'
 import { huntAim } from '../shared/hunt.ts'
 import { angle, clamp, dist, roadAim, roadZ, toward, separateFleet, type Body } from '../shared/sim.ts'
 import type { RaidState } from '../shared/raid.ts'
@@ -254,7 +254,8 @@ export function roadPursuit(t: Street, r: RaidState, dt: number) {
       const close = gap < 11.5 && !h
       const danger = (close || (stopped && (noise || revving))) && !masked && !smoke
       const rate =
-        (14 + visibility(s, i) * 0.8) *
+        15.5 *
+        detectionFactor(s, i) *
         (noise ? 1.45 : 1) *
         (p.stance ? 0.66 : 1) *
         (player.power === 1 ? 0.55 : 1)

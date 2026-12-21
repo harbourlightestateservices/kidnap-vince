@@ -12,7 +12,7 @@ import {
   searchDoorMs,
 } from '../shared/hiding.ts'
 import { startPursuit, pursue } from './pursuit.ts'
-import { visibility } from '../shared/loadout.ts'
+import { detectionFactor } from '../shared/loadout.ts'
 import { active } from '../shared/data.ts'
 import { atWheel, rideSpot, vehicleIndex } from '../shared/fleet.ts'
 import {
@@ -201,6 +201,10 @@ export class Raid {
   private cooldown = 0
   private pressure = 0
   private threshold = 0
+  // Hero Trip only clears the gradual hazard. Confirmed reports and actual raids stay live.
+  clearPressure() {
+    this.pressure = 0
+  }
   private previous?: Arrival
   constructor(private street: Street) {}
   private get w() {
@@ -636,7 +640,7 @@ export class Raid {
       (!visible && (this.now >= r.searchAt || (!!p.stance && r.cover.some((c) => dist(p, c) < 2))))
     if (this.now < r.searchAt) return
     const noise = (p.noisyUntil || 0) > this.now || p.speed > 2.8
-    const attention = 1 + 0.045 * (visibility(s, i) - 2) + (noise ? 0.35 : 0)
+    const attention = detectionFactor(s, i) + (noise ? 0.35 : 0)
     const closeToCover = r.cover.some((c) => dist(c, p) < 2)
     const stance =
       p.stance === 'prone'
@@ -683,7 +687,7 @@ export class Raid {
     const { w, s, game } = this.street,
       saved = this.pause!,
       elapsed = this.now - r.started
-    this.cooldown = this.now + 55000 - s.sus * 210
+    this.cooldown = this.now + 50000 + Math.min(35000, Math.max(0, s.interrupts - 1) * 10000)
     delete w.raid
     w.zone = 0
     w.openingAlert = false
@@ -798,9 +802,10 @@ export class Raid {
       if (!playable(w) || now < this.cooldown || !game.live.length) return false
       // A seeded hazard clock integrates pressure across stops. High Sus is
       // guaranteed a response, while a quiet crew needs a concrete report.
-      if (s.sus > 0) {
+      if (s.sus < 65) this.pressure = Math.max(0, this.pressure - dt * 0.2)
+      if (s.sus > 65) {
         if (!this.threshold) this.threshold = 4 + game.random() * 4
-        this.pressure += dt * (s.sus / 100) ** 2
+        this.pressure += dt * ((s.sus - 65) / 35) ** 3
       }
       if (witnesses.pending() || (this.threshold && this.pressure >= this.threshold)) this.begin()
       return !!w.raid
@@ -829,10 +834,21 @@ export class Raid {
   finish(force = true) {
     if (!this.w.raid || this.w.zone === 3) return
     if (this.pending.size && !force) return
+    // Reward an earned getaway once, not a mushroom dismissal or forced transition.
+    const { game, s, w } = this.street
+    const clean =
+      !force &&
+      s.players.some((a) => a.online && active(a)) &&
+      !w.people.some((p, i) => s.players[i].online && (p.arrestedAt ?? -1) >= w.raid!.started)
+    if (clean && s.sus >= 2 && !w.people.some((p) => p.buzz?.blackout)) {
+      const relief = Math.floor(s.sus * 0.65)
+      game.log('Clean getaway', -relief)
+      for (const [i, a] of s.players.entries())
+        if (a.online && active(a)) this.street.party.feed(i, 'Clean getaway · −' + relief + ' group Sus')
+    }
     for (const i of this.pending.keys()) this.street.rings.cancel(i)
     this.pending.clear()
-    const { w, s, game } = this.street,
-      now = this.now
+    const now = this.now
     for (const key of Object.keys(w.raid?.hiding || {})) this.release(Number(key), w.raid!)
     w.zone = 3
     const last = Math.max(0, ...w.people.map((p) => p.arrestedAt || 0))

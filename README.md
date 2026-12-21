@@ -53,7 +53,13 @@ Verify a release in PowerShell with `$env:BASE='https://kidnap-vince.vercel.app'
 
 Every session includes all five events. Quick start lets the host choose a ride and skips the polls. With Quick start off, the crew votes on the ride, outfit and one supply kit. Each 60-second vote ends early when everyone locks in. The game shows the votes for 4.5 seconds, including skipped votes. Ties draw from the tied leaders. If nobody votes, the whole list is eligible. Vince chooses the scene, season and two shared rescue options. Each person can use one rescue during the day.
 
-The chosen ride affects top speed, turning, initial Group Sus and visibility while riding. Outfits affect starting Group Sus and personal visibility all day. Each player gets one use of an outfit ability and one use of the shared kit in **Pack**. Pickups use a separate pocket. Group Sus runs from 0 to 100. Your visibility runs from 0 to 12 and affects SWAT searches and bedroom noise.
+The ride sets top speed and turning. Each player gets one use of an outfit ability and one use of the shared kit in **Pack**. Pickups use a separate pocket.
+
+### Reading the meters
+
+- **Group Sus** is shared. A sober crew gains one point per second up to 100. Each connected, active human contributes an equal share. Intoxication slows only that player’s share. With neutral gear, one beer each makes it +1 every 1.6 seconds, two each every 2.2 seconds. If only one of two players has one beer, it takes about 1.23 seconds. The timer pauses for results, prize picks and the end of the day.
+- **Visibility** is personal. It runs from 0 to 12. The multiplier beside it shows how fast SWAT and jail guards spot you, from ×0.80 to ×1.76. Higher visibility also makes street disturbances easier to notice and raises bedroom noise. Hiding, stance and line of sight still matter.
+- **Start Sus** on the ballot applies once. **Drink effect** changes how much extra time intoxication buys you. A +25% bonus makes a beer add 0.75 seconds instead of 0.6 to that player’s interval. Outfit bonuses apply all day. Vehicle bonuses and vehicle visibility apply while riding. Open **Pack** for live stats and progress toward blackout or a Hero Trip.
 
 1. **Find Vince.** Start in the chosen ride. Follow the marker, turn left at the lights and pull into the plaza. Hold E for steering help while accelerating, or hold Go and Steer assist on a phone. Slow to 30 km/h or below when the guard warns you. The last turn into the parking space is automatic. Get out to begin the chase.
 
@@ -81,16 +87,19 @@ In vehicles, steer by sliding horizontally or pressing either end of the steerin
 
 ## Snacks and items
 
-Brew coffee by releasing at the mark, time the fries, steer and place the scoops and sort pastries into three baskets. Each stop has five steps. Getting 60% right as a team removes up to five Sus. A messy order adds four. A perfect order grants a 30-second boost. Missing the sundae target can cause Brain Freeze and slow your next fishing bites.
+Brew coffee by releasing at the mark, time the fries, steer and place the scoops and sort pastries into three baskets. Each stop has five steps. Getting at least 60% right as a team removes up to eight Sus. A messy order adds four. A perfect team order removes up to 15 Sus. Each player with a perfect order gets a 30-second boost. Missing the sundae target can cause Brain Freeze and slow your next fishing bites.
 
-Look for teal rings at the start and beside the venues. Keep one item in your pocket. The label explains the effect before you spend it. Drop it to share with a friend. The intoxication meter tells you how many bottles of water you need to sober up. Water also clears Brain Freeze. A disguise lowers visibility. Confetti and fog conceal nearby friends. Some props share effects.
+Look for teal rings at the start and beside the venues. Keep one item in your pocket. The label explains the effect before you spend it. Drop it to share with a friend. The intoxication meter tells you how many bottles of water you need to sober up. Water also clears Brain Freeze. Disguises give 12 seconds of cover, remove three Sus and lower your visibility by one.
+
+Binoculars, goggles and the foam finger mark genuine callers in red for 20 seconds, quiet the crew and remove eight Sus. Decoys clear your detection during a raid or remove six Sus outside a raid. Smoke and confetti give nearby friends seven seconds of cover and cut detection by 30. A crew rally clears stumbles and boosts speed for 12 seconds at a cost of three Sus.
 
 ### Intoxication
 
-- **Beer** removes up to 20 Group Sus. Each beer takes two waters to clear. Every full minute that an active human player spends sober adds two Group Sus.
-- **Mushrooms** take six waters each. You might clear Sus, lower everyone’s visibility and end a raid, or get an event advantage. You might also call SWAT, freeze or get an event handicap. Only the affected player sees the false patrol, injured pedestrian or disguised items. Friends can see you trying to resuscitate thin air.
+- **Beer** removes up to four Group Sus and slows the clock until you sober up. Each beer takes two waters to clear.
+- **Mushrooms** take six waters each. You might remove up to 25 Sus, lower everyone’s visibility and end a raid, or get an event advantage. You might also call SWAT, freeze or get an event handicap. Only the affected player sees the false patrol, injured pedestrian or disguised items. Friends can see you trying to resuscitate thin air.
+- **Hero Trip** triggers on your third active mushroom. Group Sus resets to zero. For 30 seconds you get maximum personal visibility, stronger sway and hallucinations. Existing raids and reports still count. Another Hero Trip requires three more mushrooms.
 - **Sober pills** clear everything at once. Walk up to a closet or dumpster and press **R** or tap **Search**. You can also search while hiding. Each spot has a 1-in-8 chance per game, shared by the crew. If your pocket is full, the pill stays there. Free your pocket and use **Take sober pill**, or let a friend take it.
-- **Blackout** starts at 12 waters’ worth of intoxication. You lose control for 14 seconds and Group Sus hits 100. Waking up leaves you impaired. Walking, driving, contests, snack orders, phone replies and timed hits get harder as the meter fills.
+- **Blackout** starts at six beers’ worth of alcohol. Mushrooms have their own counter. You lose control for 14 seconds and Group Sus hits 100. Waking up leaves you impaired. Walking, driving, contests, snack orders, phone replies and timed hits get harder as the meter fills.
 
 ## Timing ring
 
@@ -106,7 +115,7 @@ If you hit a car, get out and **start wrestling within five seconds** of the dri
 
 A person making a report may keep glancing at you. Face them and interact to knock the phone away. Interrupt an innocent caller and you add 14 Sus and draw nearby witnesses. Cameras also report disturbances. Loud props, high speed and open displays of suspicious items attract attention.
 
-Reports and rising Sus can trigger repeated searches during the chase, driving, racing, food service, activities and bedtime. At full detection you get a chance to slip the cuffs. Each arrest makes the next escape harder. Success adds 12 Group Sus and two points of personal visibility. Getting caught in jail or waking the family bypasses this chance. Survivors resume the interrupted activity with its clock and scores intact.
+Above 65 Sus, the chance of a raid grows rapidly. Reports can bring SWAT at any level. A clean getaway with no human arrests and nobody blacked out clears 65% of Group Sus, rounded down. Reports and rising Sus can trigger repeated searches during the chase, driving, racing, food service, activities and bedtime. At full detection you get a chance to slip the cuffs. Each arrest makes the next escape harder. Success adds 12 Group Sus and two points of personal visibility. Getting caught in jail or waking the family bypasses this chance. Survivors resume the interrupted activity with its clock and scores intact.
 
 - **On foot** watch the minimap and the green glow at existing bushes, dumpsters, recycling bins, closets, tire stacks and laser-tag bunkers. Move close and crouch, lie down or use Hide. Run to break sight if an officer sees you enter. A smoke grenade blocks sight for four seconds from the supply kit or seven seconds from a pickup.
 - **On the road** keep driving your selected vehicle. Build a gap and stay out of sight until the escape meter fills. You can also take a marked alley and stay quiet while SWAT searches. Revving the engine or letting the phone ring can give you away. Hold Steer assist to follow the road. Passengers can duck to slow detection.

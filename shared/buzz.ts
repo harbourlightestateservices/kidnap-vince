@@ -1,3 +1,5 @@
+import { active, type RoomState } from './data.ts'
+import { outfitStats, vehicleStats } from './loadout.ts'
 import {
   angle,
   clamp,
@@ -16,6 +18,8 @@ export const blackoutUnits = 12
 export type BuzzState = {
   units: number
   spores: number
+  doses?: number
+  heroUntil?: number
   blackout?: number
   frozen?: number
   gameEdge?: number
@@ -29,7 +33,7 @@ export type BuzzState = {
 }
 // Waking restores partial control. It never pays off the water needed to sober up.
 export const intox = (p: Driver) =>
-  p.buzz?.blackout ? 1 : Math.min(0.95, (p.buzz?.units || 0) / blackoutUnits)
+  p.buzz?.blackout || p.buzz?.heroUntil ? 1 : Math.min(0.95, (p.buzz?.units || 0) / blackoutUnits)
 export const impaired = (p: Driver, now: number) =>
   (p.buzz?.blackout || 0) > now || (p.buzz?.frozen || 0) > now
 export const phoneTaps = (p: Driver) => 1 + Math.ceil(intox(p) * 4)
@@ -123,4 +127,25 @@ export function imaginedRaid(w: World, i: number, now: number): World {
       karts: [],
     },
   }
+}
+
+export const beerRelief = 4
+export const heroMs = 30000
+// Average contributions, not party size. NPCs cannot choose to drink.
+// The units are also the exact water cost (two per beer, six per mushroom).
+export function susRate(s: RoomState) {
+  const w = s.world
+  if (!w || ['places', 'prizes', 'morning'].includes(w.step) || w.zone === 3) return 0
+  let sum = 0,
+    count = 0
+  for (const [i, a] of s.players.entries()) {
+    if (!a.online || !active(a)) continue
+    const p = w.people[i],
+      b = p.buzz
+    const riding = p.seat >= 0 || w.raid?.riders?.includes(i)
+    const scale = 1 + (outfitStats[s.outfit].delay + (riding ? vehicleStats[s.ride].delay : 0)) / 100
+    sum += 1 / (1 + 0.3 * Math.min(18, b?.units || 0) * scale)
+    count++
+  }
+  return count ? sum / count : 0
 }

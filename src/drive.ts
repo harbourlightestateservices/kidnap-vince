@@ -1162,6 +1162,7 @@ export class Controls {
     timed(p.boostUntil, 'Boost')
     timed(p.hiddenUntil, 'Hidden')
     timed(p.wobbleUntil, 'Wobble')
+    timed(w.scanUntil, 'Red = reporting')
     if (me.status) tags.push(me.status)
     if (i === 5 && p.escapes) tags.push(p.escapes + ' escapes')
     if (p.flairUntil && p.flairUntil > now && p.flair) tags.push(p.flair)
@@ -1179,7 +1180,7 @@ export class Controls {
                   ' ' +
                   props[perceivedProp(p, p.held)] +
                   '<small>' +
-                  effectText(perceivedProp(p, p.held)) +
+                  effectText(perceivedProp(p, p.held), p.buzz?.doses) +
                   '</small>',
               ) + (p.seat < 0 && !p.inside && p.kart < 0 ? button('drop', touch ? 'Drop' : 'V · Drop') : '')
             : '') +
@@ -1263,12 +1264,12 @@ export class Controls {
         Math.round(dist(p, t)) +
         ' m',
     )
-    if (!w.raid && !(w.step === 'house' && p.inside)) this.map(w, p, t, y)
+    if (!w.raid && !(w.step === 'house' && p.inside)) this.map(w, p, t, y, now)
     bedroomHUD(w, i, touch, y)
     raidHUD(w, i, now, y)
     jailHUD(s, i, now, y)
   }
-  map(w: World, p: Driver, t: Point, yaw: number) {
+  map(w: World, p: Driver, t: Point, yaw: number, now: number) {
     const c = ($('map') as HTMLCanvasElement).getContext('2d')!
     c.clearRect(0, 0, 300, 200)
     c.save()
@@ -1383,6 +1384,17 @@ export class Controls {
       for (const v of w.fleet!) dot(v, '#fff1da', 1.2)
       for (const l of w.loot) if (l.who === -1) dot(l, '#a4f5fd', 0.64)
       if (w.chase) dot(w.people[5], '#ffd04c', 1.72)
+    }
+    if ((w.scanUntil || 0) > now && w.watch) {
+      for (const q of w.watch.crowd) {
+        if (!q.reporting || q.until <= now) continue
+        dot(q, '#fff2d6', 2.4)
+        dot(q, '#be203f', 2.05)
+        c.fillStyle = '#ffffff'
+        c.textAlign = 'center'
+        c.font = '900 3.6px sans-serif'
+        c.fillText('!', q.x, q.z + 1.25)
+      }
     }
     if (!w.jail && p.phone && w.step !== 'race')
       for (const shop of shops) {

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { plate } from './town'
 import { imaginedRaid } from '../shared/buzz'
 import { active } from '../shared/data'
 import { arrestAge, clamp, pi, stopX, type World } from '../shared/sim'
@@ -92,6 +93,7 @@ export class Patrol {
   team = [0, 1, 2].map((i) => new StreetPerson('officer', i))
   walkers: StreetPerson[] = []
   phones: T.Group[] = []
+  private reportSigns: T.Mesh[] = []
   swatHand = reach()
   camera = observer(this.root)
   cuffs = cuffs(this.root)
@@ -112,6 +114,7 @@ export class Patrol {
     this.camera.mount.visible = seen
     for (const a of this.walkers) if (a) a.root.visible = false
     for (const q of this.phones) if (q) q.visible = false
+    for (const sign of this.reportSigns) if (sign) sign.visible = false
     if (!state || !seen) return
     const eye = state.lens,
       alarm = state.flash > now
@@ -127,6 +130,22 @@ export class Patrol {
     for (const q of state.crowd) {
       const d = Math.hypot(q.x - cam.position.x, q.z - cam.position.z)
       if (d < 0.44 || d > 46) continue
+      if (q.reporting && q.until > now && (w.scanUntil || 0) > now) {
+        const sign = (this.reportSigns[q.id] ??= plate(
+          this.root,
+          'REPORTING',
+          0,
+          0,
+          0,
+          1.38,
+          0.32,
+          0,
+          '#ad1f43',
+        ))
+        sign.visible = true
+        sign.position.set(q.x, 2.32, q.z)
+        sign.quaternion.copy(cam.quaternion)
+      }
       const actor = (this.walkers[q.id === 6 ? 6 : q.style] ??= new StreetPerson(
         'walker',
         q.id === 6 ? 6 : q.style,
@@ -225,14 +244,24 @@ export class Patrol {
     const floor = sea ? deckHeight(w, now, reduced) : 0.148
     const view = sea
       ? { x: origin, z: sea.anchor + distance, yaw: pi }
-      : w.raid ? custodyView(w, w.people[focus], distance) : undefined
+      : w.raid
+        ? custodyView(w, w.people[focus], distance)
+        : undefined
     const yaw = view?.yaw ?? 0,
       c = Math.cos(yaw),
       d = Math.sin(yaw)
     const x = sea
       ? origin - 0.24 + departing * 1.12
       : (w.raid ? w.people[focus].x : opening ? 4.65 : origin + (home ? 1 : 1.8)) - departing * 1.8 * c
-    const z = sea ? sea.anchor : w.raid ? w.people[focus].z - departing * 1.8 * d : opening ? -8.67 : home ? -17.46 : -26.68
+    const z = sea
+      ? sea.anchor
+      : w.raid
+        ? w.people[focus].z - departing * 1.8 * d
+        : opening
+          ? -8.67
+          : home
+            ? -17.46
+            : -26.68
     if (this.arresting) for (const g of players) g.visible = false
     const friend = players[focus],
       actor = actors[focus]

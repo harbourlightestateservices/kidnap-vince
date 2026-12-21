@@ -86,6 +86,8 @@ export type Step =
   | 'morning'
 export type Motorist = Body & { id: number; dir: number; yieldUntil?: number }
 export type World = {
+  scanUntil?: number
+  susProgress?: number
   jail?: import('./jail.ts').JailState
   jailVisited?: number
   incident?: import('./incident.ts').Incident

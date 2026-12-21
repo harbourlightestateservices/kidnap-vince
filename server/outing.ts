@@ -287,8 +287,12 @@ export class Outing {
       if (w.stop === 5 && p.work < 3) s.players[i].status = 'Brain Freeze'
       if (p.work === recipeLength) p.boostUntil = Math.max(p.boostUntil || 0, this.now + 30000)
     }
-    const delta = good >= served * 3 ? Math.max(-s.sus, -5) : 4
-    const result = good + '/' + served * recipeLength + ' right'
+    const delta = !served
+      ? 0
+      : good >= served * 3
+        ? Math.max(-s.sus, good === served * recipeLength ? -15 : -8)
+        : 4
+    const result = served ? good + '/' + served * recipeLength + ' right' : 'Skipped the order'
     this.game.log(w.sign + ' • ' + result, delta)
     this.street.nextLeg()
     this.street.say(result + ' • ' + (delta > 0 ? '+' : '') + delta + ' Sus • Back to the ride')

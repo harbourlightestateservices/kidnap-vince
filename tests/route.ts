@@ -33,6 +33,11 @@ export function play(s: RoomState, i: number, seq: number, now = (seq - 1) * 50)
     if (Math.abs(now - p.ring.center) <= p.ring.half * 0.8) u.use = 'ring:' + p.ring.id + ':' + p.ring.turn
     return u
   }
+  const call = p.phone?.talk?.ring
+  if (call && !p.phone?.talk?.paused && Math.abs(now - call.center) < call.half * 0.8) {
+    u.use = 'say:' + call.id + ':' + call.turn
+    return u
+  }
   if (w.incident) {
     const incident = w.incident
     const a = action(w, i, s)

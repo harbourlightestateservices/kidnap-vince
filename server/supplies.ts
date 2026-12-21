@@ -1,6 +1,6 @@
 import { active, names } from '../shared/data.ts'
 import { dist } from '../shared/sim.ts'
-import { kits, outfitStats, visibility } from '../shared/loadout.ts'
+import { kits, outfitStats, conceal } from '../shared/loadout.ts'
 import type { Street } from './street.ts'
 
 export function unpack(t: Street, i: number, slot: string) {
@@ -13,17 +13,14 @@ export function unpack(t: Street, i: number, slot: string) {
   const code = kit ? (s.kit ?? 0) : s.outfit
   const label = kit ? kits[code].name : outfitStats[code].ability
   const nearby = w.people.filter((q, j) => active(s.players[j]) && dist(q, p) <= 5)
-  const quiet = () => {
-    if (!visibility(s, i)) return false
-    me.concealment = (me.concealment || 0) + 1
-    return true
-  }
   const cannot = (msg: string) => party.feed(i, msg)
   if ((kit && code === 0) || (!kit && code === 1)) {
     if (!s.sus) return cannot('Group Sus already clear')
-    t.game.log(names[i] + ' · ' + label, kit ? -3 : -4)
+    t.game.log(names[i] + ' · ' + label, kit ? -12 : -10)
   } else if ((kit && code === 3) || (!kit && code === 8)) {
-    if (!quiet()) return cannot('Already at minimum visibility')
+    if (p.buzz?.heroUntil || w.incident?.carrying || w.raid?.body)
+      return cannot('Wait for maximum visibility to clear')
+    if (!conceal(s, i, 2)) return cannot('Already at minimum visibility')
   } else if ((kit && code === 1) || (!kit && [2, 5, 7].includes(code))) {
     if (kit) {
       party.effect(i, 28, 4000)

@@ -1,5 +1,5 @@
 import { props } from './data.ts'
-import { impaired, intox } from './buzz.ts'
+import { beerRelief, impaired, intox } from './buzz.ts'
 import type { Driver } from './sim.ts'
 export const itemEffects = [
   'Sprint',
@@ -55,21 +55,22 @@ export const family = (n: number) =>
               : [10, 24].includes(n)
                 ? 'push'
                 : 'boost'
-export const effectText = (n: number) =>
+export const effectText = (n: number, doses = 0) =>
   n === 28
-    ? 'Smoke screen · 7s'
+    ? 'Smoke · 7s cover · −30 detection'
     : {
-        beer: '−20 Sus · 2 waters to clear',
-        shroom: 'Wild gamble · 6 waters to clear',
+        beer: '−' + beerRelief + ' Sus · slower buildup · 2 waters',
+        shroom:
+          doses === 2 ? 'Hero Trip · reset Sus · max visibility 30s' : 'Gamble · 3 for Hero Trip · 6 waters',
         water: '½ beer or ⅙ mushroom · thaw',
         pill: 'Clear all intoxication',
-        hide: 'Blend in for 12s · −3 Sus',
+        hide: '12s cover · −1 visibility · −3 Sus',
         boost: 'Speed & focus for 18s',
-        decoy: 'Break detection · +3 Sus',
-        fog: 'Nearby crew hidden for 7s',
-        party: 'Crew speed for 10s · +4 Sus',
-        scout: 'Quiet crew · −8 Sus',
-        push: 'Knock rivals back · +2 Sus',
+        decoy: 'Clear detection or −6 Sus · 8s cover',
+        fog: 'Crew cover 7s · −30 detection',
+        party: 'Steady crew · 12s boost · +3 Sus',
+        scout: 'Mark reports 20s · −8 Sus',
+        push: 'Shove · 6s boost · +2 Sus',
       }[family(n)] || props[n]
 export function speedFactor(p: Driver, now: number) {
   if (impaired(p, now) && !p.buzz?.blackout) return 0

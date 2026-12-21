@@ -1,3 +1,4 @@
+import { detectionFactor } from '../shared/loadout.ts'
 import { active, names } from '../shared/data.ts'
 import { impaired } from '../shared/buzz.ts'
 import { capacity, rideOf } from '../shared/fleet.ts'
@@ -185,7 +186,7 @@ export class Jail {
       if (!active(s.players[i]) && !(j.opened && j.prisoners.includes(i) && p.z > cellDoor.z)) return
       const visible = j.guards.some((g) => inBeam(g, p))
       if (visible) seen.push(i)
-      const rate = (p.stance ? 50 : 86) + s.sus * 0.14
+      const rate = ((p.stance ? 50 : 86) + s.sus * 0.14) * detectionFactor(s, i)
       j.exposure[i] = clamp(j.exposure[i] + dt * (visible ? rate : -70), 0, 100)
     })
     if (j.exposure.some((e) => e >= 100)) {

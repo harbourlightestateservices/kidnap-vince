@@ -1,9 +1,11 @@
+import { visibility } from '../shared/loadout.ts'
+import { vehicleOf } from '../shared/fleet.ts'
 import type { Street } from './street.ts'
 import { active } from '../shared/data.ts'
 import { angle, clamp, dist, stopX, type Point } from '../shared/sim.ts'
 import { pedestrianPath, type Watch, type Witness } from '../shared/sidewalk.ts'
 
-// Only postures, public sounds and phone times go over the wire. Intent stays in this room.
+// Only a temporary crew scan reveals which active calls are genuine reports.
 export class Witnesses {
   private seed: number
   private reports = new Set<number>()
@@ -89,6 +91,16 @@ export class Witnesses {
   }
   // A camera can report a commotion inside its visible sweep. A dropped phone
   // during a real report cancels that call, not an unrelated camera alert.
+  // Use only the person involved or the occupants of this particular vehicle.
+  private attention(p: Point) {
+    const { w, s } = this.street
+    let high = -1
+    for (const [i, q] of w.people.entries()) {
+      if (!active(s.players[i])) continue
+      if (p === q || (q.seat >= 0 && vehicleOf(w, q.seat) === p)) high = Math.max(high, visibility(s, i))
+    }
+    return high < 0 ? 0 : high - 3
+  }
   observe(p: Point, loud = false) {
     const l = this.watch.lens
     if (
@@ -99,7 +111,8 @@ export class Witnesses {
       return
     this.nextCamera = this.now + 6500
     this.watch.flash = this.now + 2250
-    const alarm = loud || this.pick(100) < 18 + this.street.s.sus * 0.56
+    const alarm =
+      loud || this.pick(100) < clamp(18 + this.street.s.sus * 0.56 + this.attention(p) * 2.5, 8, 95)
     if (alarm) {
       this.street.game.log('Camera reported a disturbance', 6)
       this.say('Camera alert • report sent')
@@ -109,11 +122,15 @@ export class Witnesses {
   incident(p: Point, severe = false) {
     if (this.now < this.nextAntic || this.w.step === 'squad') return
     this.nextAntic = this.now + 4400
-    const nearby = this.watch.crowd.filter((q) => !q.dropped && !q.call && dist(q, p) < 12)
+    const attention = this.attention(p)
+    const nearby = this.watch.crowd.filter(
+      (q) => !q.dropped && !q.call && dist(q, p) < (severe ? 12 : 12 + 0.4 * attention),
+    )
     if (nearby.length) {
       const q = nearby[this.pick(nearby.length)]
       q.react = this.now + 1650
-      if (severe || this.pick(100) < 57 + this.street.s.sus * 0.35) this.tip(q, p)
+      if (severe || this.pick(100) < clamp(57 + this.street.s.sus * 0.35 + attention * 2.5, 15, 98))
+        this.tip(q, p)
     }
     this.observe(p, severe)
   }
@@ -167,7 +184,10 @@ export class Witnesses {
     this.watch.until = 0
     this.reports.clear()
     this.glances.clear()
-    for (const q of this.watch.crowd) q.call = q.until = 0
+    for (const q of this.watch.crowd) {
+      q.call = q.until = 0
+      delete q.reporting
+    }
     this.nextCall = this.now + 27000
   }
   tick(dt: number) {
@@ -196,6 +216,8 @@ export class Witnesses {
     }
     for (const q of crowd) {
       if (q.call && t >= q.until) this.finish(q)
+      if ((w.scanUntil || 0) > t && q.call && this.reports.has(q.id)) q.reporting = true
+      else delete q.reporting
       if (q.dropped && t - q.dropped > 10300) {
         q.dropped = 0
         q.by = undefined

@@ -357,7 +357,9 @@
 }
 #crewStrip strong {
   margin: 0 5px;
-  font: 800 clamp(14px, 2vw, 17px)/1 'Barlow Condensed', sans-serif;
+  font:
+    800 clamp(14px, 2vw, 17px)/1 'Barlow Condensed',
+    sans-serif;
   text-transform: uppercase;
   font-variant-numeric: tabular-nums;
 }
@@ -412,12 +414,61 @@
   padding-bottom: var(--strip-height);
 }
 @media (max-height: 500px) {
-  #fp.touch, #fp:not(.touch) {
+  #fp.touch,
+  #fp:not(.touch) {
     --strip-edge: max(3px, env(safe-area-inset-bottom));
     --face: 24px;
   }
   #fp #crewStrip {
     gap: 2px;
     padding: 2px 4px;
+  }
+}
+
+#stats em {
+  margin-left: 5px;
+  font-weight: 700;
+  font-size: 0.92em;
+  color: #bcd6ed;
+  font-style: normal;
+  letter-spacing: 0;
+  text-transform: none;
+}
+#fp #contents {
+  max-height: calc(100dvh - var(--top) - 110px);
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+#packRates {
+  color: #c9dceb;
+  font-size: 13px;
+  line-height: 1.32;
+}
+#packRates b {
+  display: block;
+  margin-bottom: 3px;
+  color: #72ebd3;
+}
+@media (max-width: 920px), (max-height: 500px) {
+  #stats em {
+    margin-left: 3px;
+  }
+  #fp #stats [role='meter'] {
+    letter-spacing: 0;
+  }
+}
+
+#drinkHelp {
+  margin-bottom: 5px;
+  color: #fff5d4;
+}
+@media (max-width: 360px) {
+  #fp #stats [role='meter'] {
+    font-size: 10px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #fp #contents {
+    max-height: calc(100dvh - var(--top) - 8px);
   }
 }

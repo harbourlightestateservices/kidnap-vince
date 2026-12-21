@@ -1,7 +1,8 @@
 import { kitIcon } from './propIcon'
 import type { RoomState } from '../shared/data'
 import { gates, laps, type World } from '../shared/sim'
-import { visibility, visibilityMax, outfitStats, kits } from '../shared/loadout'
+import { detectionFactor, visibility, visibilityMax, outfitStats, kits } from '../shared/loadout'
+import { susRate } from '../shared/buzz'
 import { prefs } from './audio'
 import './crewHud.css'
 
@@ -54,7 +55,7 @@ export function crewStrip(s: RoomState, me: number, portraits: Record<string, st
 
 function meter(id: string, n: number, max: number) {
   const el = $(id)
-  const value = Math.min(max, Math.max(0, Math.round(n))),
+  const value = Math.min(max, Math.max(0, Math.round(n * 10) / 10)),
     pct = (100 * value) / max
   if (el.getAttribute('aria-valuenow') === String(value)) return
   el.setAttribute('aria-valuenow', String(value))
@@ -74,7 +75,9 @@ const template = (id: string, name: string, max: number) =>
   max +
   '"><b>' +
   name +
-  '</b><span id="' +
+  '<em id="' +
+  id +
+  'Rate"></em></b><span id="' +
   id +
   'Level"></span><i></i></div>'
 function build() {
@@ -82,7 +85,7 @@ function build() {
     template('suspicion', 'Group Sus', 100) + template('personal', 'Visibility', visibilityMax)
   $('fp').insertAdjacentHTML(
     'beforeend',
-    '<button id="pack" aria-expanded="false" aria-controls="contents"></button><div id="contents" hidden><strong>YOUR PACK · ONE USE EACH</strong><button data-role="kit"><b id="kitName"></b><span id="kitText"></span></button><button data-role="outfit"><b id="perkName"></b><span id="perkText"></span></button></div><div id="lights" hidden><span></span><span></span><span></span><b id="startCount"></b></div><div id="lap" hidden></div>',
+    '<button id="pack" aria-expanded="false" aria-controls="contents"></button><div id="contents" hidden><strong>YOUR PACK · ONE USE EACH</strong><button data-role="kit"><b id="kitName"></b><span id="kitText"></span></button><button data-role="outfit"><b id="perkName"></b><span id="perkText"></span></button><div id="packRates"><b id="clockHelp"></b><div id="drinkHelp"></div><div id="riskHelp"></div></div></div><div id="lights" hidden><span></span><span></span><span></span><b id="startCount"></b></div><div id="lap" hidden></div>',
   )
   $('pack').onclick = () => togglePack()
 }
@@ -126,6 +129,30 @@ export function crewHUD(s: RoomState, w: World, i: number, now: number, touch: b
     perk = outfitStats[s.outfit]
   meter('suspicion', s.sus, 100)
   meter('personal', visibility(s, i), visibilityMax)
+  const rate = susRate(s),
+    interval = rate ? Math.round(10 / rate) / 10 : 0
+  const detection = detectionFactor(s, i).toFixed(2)
+  label('suspicionRate', s.sus === 100 ? 'MAX' : rate ? '+1/' + interval + 's' : 'Ⅱ')
+  label('personalRate', '×' + detection)
+  label(
+    'clockHelp',
+    s.sus === 100
+      ? 'Group Sus is full'
+      : rate
+        ? 'Group Sus rises by 1 every ' + interval + 's'
+        : 'Group Sus paused',
+  )
+  const beers = ((p.buzz?.units || 0) - (p.buzz?.spores || 0)) / 2
+  label(
+    'drinkHelp',
+    'Beer ' + beers + '/6 to blackout · Mushrooms ' + (p.buzz?.doses || 0) + '/3 to Hero Trip',
+  )
+  label(
+    'riskHelp',
+    'Your detection rate is ×' +
+      detection +
+      ' with SWAT and guards. Visibility also affects witnesses and bedroom noise.',
+  )
   $('pack').hidden =
     !active ||
     !!w.incident ||

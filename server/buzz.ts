@@ -1,5 +1,15 @@
 import { active, names } from '../shared/data.ts'
-import { blackoutUnits, canImagine, impaired, intox, phantomAction, type BuzzState } from '../shared/buzz.ts'
+import {
+  susRate,
+  beerRelief,
+  heroMs,
+  blackoutUnits,
+  canImagine,
+  impaired,
+  intox,
+  phantomAction,
+  type BuzzState,
+} from '../shared/buzz.ts'
 import { clamp, canWalk, dist, local, stopX, type Driver, type Input } from '../shared/sim.ts'
 import { insideCover } from '../shared/raid.ts'
 import { searchSpot, spotKey } from '../shared/hiding.ts'
@@ -7,7 +17,6 @@ import { reduceVisibility } from '../shared/loadout.ts'
 import type { Street } from './street.ts'
 
 export class Buzz {
-  private sober = names.map(() => 0)
   private lastRoll = names.map(() => -1)
   private lastVision = names.map(() => -1)
   private mayhem = names.map(() => 0)
@@ -80,6 +89,7 @@ export class Buzz {
       delete b.phone
       b.units = id === 35 ? 0 : Math.max(0, b.units - 1)
       b.spores = Math.max(0, b.spores - 1)
+      b.doses = Math.min(b.doses || 0, Math.ceil(b.spores / 6))
       if (!b.spores || !b.units) {
         this.cancel(i, p)
         if (!b.units) delete p.buzz
@@ -90,16 +100,31 @@ export class Buzz {
       return 0
     }
     if (id !== 30 && id !== 31) return 0
-    this.sober[i] = 0
     const b: BuzzState = (p.buzz ??= { units: 0, spores: 0 })
     b.units += id === 30 ? 2 : 6
-    let sus = -Math.min(20, s.sus)
+    let sus = -Math.min(beerRelief, s.sus)
     if (id === 31) {
       this.cancel(i, p)
       b.spores += 6
+      b.doses = (b.doses || 0) + 1
+      if (b.doses === 3) {
+        b.doses = 0
+        b.heroUntil = now + heroMs
+        delete b.frozen
+        delete b.gameEdge
+        delete b.phantom
+        delete b.origin
+        b.vision = 'patrol'
+        b.since = now
+        w.susProgress = 0
+        this.t.raid.clearPressure()
+        party.feed(i, 'Hero Trip · maximum visibility for 30s')
+        return -s.sus
+      }
       sus = this.trip(i, b)
     }
-    if (b.units >= blackoutUnits) {
+    // Alcohol alone causes blackout. Mushroom water cost remains separate.
+    if (id === 30 && b.units - b.spores >= blackoutUnits) {
       b.blackout = now + 14000
       party.feed(i, 'Blackout! Controls lost · group Sus maxed')
       return 100 - s.sus
@@ -122,11 +147,11 @@ export class Buzz {
     delete b.phantom
     const note = (text: string) => party.feed(i, text)
     if (roll === 0) {
-      note('Clean slate · group Sus cleared')
-      return -s.sus
+      note('Lucky break · up to −25 group Sus')
+      return -Math.min(25, s.sus)
     }
     if (roll === 1) {
-      for (const j of s.players.keys()) reduceVisibility(s,j,0)
+      for (const j of s.players.keys()) reduceVisibility(s, j, 0)
       if (w.raid && w.zone !== 3) {
         w.raid.exposure.fill(0)
         raid.finish()
@@ -247,8 +272,24 @@ export class Buzz {
   }
 
   tick(dt: number) {
-    const { w, now, pads, game, s, party } = this.t
+    const { w, now, pads, s, party } = this.t
+    // A captured player may return from jail. Do not leave them at max visibility.
+    for (const [i, p] of w.people.entries()) {
+      if (p.buzz?.heroUntil && now >= p.buzz.heroUntil) {
+        delete p.buzz.heroUntil
+        if (active(s.players[i]) && s.players[i].online) party.feed(i, 'Hero Trip over · visibility restored')
+      }
+    }
     if (['places', 'prizes', 'morning'].includes(w.step)) return
+    // Keep a fraction of the next point across item and seating changes.
+    // No banked overflow at 100 and no once-per-second log spam.
+    const rate = susRate(s)
+    if (rate > 0) {
+      const credit = (w.susProgress || 0) + dt * rate
+      const points = Math.floor(credit + 1e-9)
+      s.sus = Math.min(100, s.sus + points)
+      w.susProgress = s.sus === 100 ? 0 : Math.max(0, credit - points)
+    }
     for (const [i, p] of w.people.entries()) {
       const a = s.players[i]
       if (!active(a) || !a.online) {
@@ -256,15 +297,7 @@ export class Buzz {
         continue
       }
       const b = p.buzz
-      if (!b) {
-        this.sober[i] += dt * 1000
-        if (this.sober[i] >= 60000) {
-          this.sober[i] -= 60000
-          game.log(names[i] + ' · one sober minute', 2)
-          party.feed(i, 'One sober minute · +2 group Sus')
-        }
-        continue
-      }
+      if (!b) continue
       if (b.blackout && now >= b.blackout) {
         delete b.blackout
         Object.assign(pads[i], { go: 0, steer: 0, brake: true, hold: false })
@@ -272,7 +305,8 @@ export class Buzz {
       }
       if (b.frozen && now >= b.frozen) delete b.frozen
       const k = intox(p)
-      p.sway = k * (0.57 * Math.sin(now * 0.004 + i) + 0.16 * Math.sin(now * 0.009))
+      p.sway =
+        (b.heroUntil ? 1.65 : 1) * k * (0.57 * Math.sin(now * 0.004 + i) + 0.16 * Math.sin(now * 0.009))
       if (b.gameEdge && w.step === 'race') this.contest(i)
       if (b.blackout) this.loseControl(i, p)
       else if (b.frozen || b.reviving) Object.assign(pads[i], { go: 0, steer: 0, hold: false, brake: true })

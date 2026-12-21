@@ -1,3 +1,4 @@
+import { conceal } from '../shared/loadout.ts'
 import { insideCover } from '../shared/raid.ts'
 import { active, names, props } from '../shared/data.ts'
 import { angle, canWalk, clamp, dist, local, toward, stopX, type Driver, type Point } from '../shared/sim.ts'
@@ -123,11 +124,11 @@ export class Party {
   }
   consume(i: number) {
     const p = this.w.people[i],
-      id = p.held,
-      pl = this.t.s.players[i]
+      id = p.held
     if (id < 0 || this.now < (p.itemAt || 0)) return
     const l = this.w.loot.find((l) => l.who === i && l.id === id)
     if (!l) return
+    if (id === 31 && p.buzz?.heroUntil) return this.feed(i, 'Already on a Hero Trip')
     if (family(id) === 'push' && (p.seat >= 0 || p.kart >= 0 || p.inside))
       return this.feed(i, 'Use on foot near a rival')
     p.itemAt = this.now + 620
@@ -144,35 +145,55 @@ export class Party {
         sus = this.t.buzz.consume(i, id)
         break
       case 'party':
-        for (const q of party) this.bonus(q, 10)
-        sus = 4
+        for (const q of party) {
+          this.bonus(q, 12)
+          q.stumble = q.wobbleUntil = 0
+        }
+        sus = 3
         break
       case 'hide':
         this.mask(p, 12)
-        if ((pl.concealment || 0) < 3) pl.concealment = (pl.concealment || 0) + 1
+        conceal(this.t.s, i, 1)
         sus = -3
         break
       case 'decoy':
         this.mask(p, 8)
-        if (this.w.raid) this.w.raid.exposure[i] = 0
-        sus = 3
+        if (this.w.raid) {
+          this.w.raid.exposure[i] = 0
+          if (this.w.raid.spotted) this.w.raid.spotted[i] = 0
+        } else sus = -6
         break
       case 'scout':
+        this.w.scanUntil = this.now + 20000
         sus = -8
         for (const q of party) q.noisyUntil = 0
         break
       case 'push':
         if (p.seat < 0 && p.kart < 0) this.shove(i, 3.55, 2.15)
         p.punchAt = this.now
+        this.bonus(p, 6)
         sus = 2
         break
       case 'fog':
-        for (const q of party) if (dist(p, q) < 8) this.mask(q, 7)
+        for (const q of party)
+          if (dist(p, q) < 8) {
+            this.mask(q, 7)
+            const r = this.w.raid
+            if (r) {
+              const j = this.w.people.indexOf(q)
+              r.exposure[j] = Math.max(0, r.exposure[j] - 30)
+            }
+          }
         break
       default:
         this.bonus(p, 18)
     }
     if (sus > 0) p.noisyUntil = this.now + 1900
+    if (id === 31 && p.buzz?.heroUntil) {
+      this.t.game.log(names[i] + ' · Hero Trip', sus)
+      this.t.say(names[i] + ' · HERO TRIP · Group Sus reset to zero')
+      return
+    }
     this.t.game.log(names[i] + ' · ' + props[id], sus)
     this.t.say(names[i] + ' · ' + itemEffects[id] + (sus ? ' · ' + (sus > 0 ? '+' : '') + sus + ' Sus' : ''))
   }
