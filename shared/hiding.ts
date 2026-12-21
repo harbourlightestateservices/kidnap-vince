@@ -87,6 +87,46 @@ export function localSpots(p: Point) {
   return list
 }
 
+export const spotKey = (c: Point) => c.x + ',' + c.z
+const searchable = (c: Spot) => c.kind === 'Closet' || c.kind === 'Dumpster'
+
+// The same physical locations exist between raids. Never accept coordinates
+// from a client, or let a player search a teammate's hiding place.
+export function searchSpot(w: World, i: number, now: number) {
+  const p = w.people[i]
+  if (
+    !p ||
+    p.seat >= 0 ||
+    p.kart >= 0 ||
+    p.inside ||
+    p.ring ||
+    p.stamp > now ||
+    (p.stumble || 0) > now ||
+    w.jail ||
+    w.incident ||
+    w.zone === 3 ||
+    w.raid?.pursuit?.kind === 'sea' ||
+    w.chase?.holder === i ||
+    (i === 5 && w.chase && w.chase.holder >= 0) ||
+    ['places', 'prizes', 'morning'].includes(w.step)
+  )
+    return
+  const h = w.raid?.hiding?.[i]
+  if (h) {
+    if (
+      h.inside &&
+      searchable(h.spot) &&
+      now >= h.start + enterMs &&
+      h.exit === undefined &&
+      h.opened === undefined &&
+      h.officer === undefined
+    )
+      return h.spot
+    return
+  }
+  return localSpots(p).find((c) => searchable(c) && dist(p, c) < 1.98 && !occupant(w, c) && !guarded(w, c))
+}
+
 // Use the room clock for the actor, door and searcher's hand on every client.
 export function hideFrame(h: Hide, now: number) {
   const smooth = (t: number, a: number, b: number) => {

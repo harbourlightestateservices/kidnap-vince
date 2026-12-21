@@ -6,7 +6,7 @@ import { snackMargin } from '../shared/activities'
 import { action, dist, toward } from '../shared/sim'
 import { ringInput } from '../shared/struggle'
 import { imaginedRaid, perceivedProp, intox } from '../shared/buzz'
-import { enterMs, landmarks } from '../shared/hiding'
+import { doorway, enterMs, landmarks } from '../shared/hiding'
 import { visibility } from '../shared/loadout'
 import { atPlaza } from './plaza'
 
@@ -235,23 +235,121 @@ it('only the local trip sees the helicopter and deployment, never replacing a re
   expect(imaginedRaid(w, 0, 10500)).toBe(w)
 })
 
-it.each(['Closet', 'Dumpster'] as const)('a hidden pill in a %s cannot be collected twice', (kind) => {
-  const { g, t, w, p, drink } = start()
-  expect(w.loot.some((l) => l.id === 35)).toBe(false)
-  t.raid.begin()
+function searching(kind: 'Closet' | 'Dumpster') {
+  const game = start()
+  const { g, w, t } = game
   const spot = landmarks().find((c) => c.kind === kind)!
-  w.raid!.hiding = { 0: { spot, start: 0, yaw: 0, entry: spot, path: [spot], inside: true } }
+  if (kind === 'Closet') {
+    w.stop = w.trip = 1
+    t.step('activity', 45000)
+  }
+  const move = (i: number) => Object.assign(w.people[i], doorway(spot), { stamp: 0 })
+  move(0)
+  move(1)
+  g.now = 1200
   g.random = () => 0
-  g.now = enterMs - 1
-  t.buzz.tick(0.04)
+  const use = (i: number, use = 'search') =>
+    g.input(names[i], {
+      type: 'control',
+      epoch: g.s.epoch,
+      value: { seq: t.pads[i].seq + 1, go: 0, steer: 0, pitch: 0, yaw: toward(w.people[i], spot), use },
+    })
+  return { ...game, use, spot, move }
+}
+
+it.each(['Closet', 'Dumpster'] as const)(
+  'lets a player search a %s before any raid, then use the pill',
+  (kind) => {
+    const { g, w, p, drink, use } = searching(kind)
+    drink(30)
+    g.now += 700
+    expect(intox(p)).toBeGreaterThan(0)
+    expect(w.raid).toBeUndefined()
+    expect(w.loot.some((l) => l.id === 35)).toBe(false)
+    use(0)
+    expect(p.held).toBe(35)
+    expect(w.loot.filter((l) => l.id === 35 && l.who === 0)).toHaveLength(1)
+    use(0, 'item')
+    expect(intox(p)).toBe(0)
+    expect(p.held).toBe(-1)
+    use(1)
+    expect(w.people[1].held).toBe(-1)
+    expect(w.loot.filter((l) => l.id === 35)).toHaveLength(1)
+  },
+)
+
+it('keeps an empty search empty for the crew and lets a different spot contain a pill', () => {
+  const { g, w, p, use } = searching('Dumpster')
+  g.random = () => 0.125
+  use(0)
   expect(p.held).toBe(-1)
-  g.now = enterMs + 10
-  t.buzz.tick(0.04)
+  expect(p.flair ?? '').toMatch(/empty/i)
+  g.random = () => 0
+  use(1)
+  expect(w.people[1].held).toBe(-1)
+  Object.assign(p, doorway(landmarks().find((c) => c.kind === 'Closet')!))
+  use(0)
   expect(p.held).toBe(35)
-  t.party.consume(0)
-  t.buzz.tick(0.04)
-  expect(p.held).toBe(-1)
 })
+
+it('leaves the pill for another player when the searcher is carrying an item', () => {
+  const { g, w, p, use } = searching('Closet')
+  w.loot.push({ x: p.x, z: p.z, who: 0, id: 32 })
+  p.held = 32
+  use(0)
+  expect(p.held).toBe(32)
+  expect(p.flair ?? '').toMatch(/pill/i)
+  g.random = () => 0.99
+  use(1)
+  use(0, 'drop')
+  use(0)
+  expect(p.held).toBe(-1)
+  expect(w.people[1].held).toBe(35)
+  expect(w.loot.filter((l) => l.id === 35)).toHaveLength(1)
+})
+
+it('rejects searches at a distance, in a vehicle and beside a recycling bin without spending the roll', () => {
+  const { p, move, use } = searching('Dumpster')
+  p.x += 9
+  use(0)
+  expect(p.held).toBe(-1)
+  move(0)
+  p.seat = 0
+  use(0)
+  expect(p.held).toBe(-1)
+  p.seat = -1
+  Object.assign(p, doorway(landmarks().find((c) => c.kind === 'Recycling bin')!))
+  use(0)
+  expect(p.held).toBe(-1)
+  move(0)
+  use(0)
+  expect(p.held).toBe(35)
+})
+
+it.each(['Closet', 'Dumpster'] as const)(
+  'hiding in a %s does not roll loot until the occupant searches',
+  (kind) => {
+    const { g, t, w, p, use, spot, move } = searching(kind)
+    t.raid.begin()
+    move(0)
+    move(1)
+    expect(action(w, 0, g.s)?.id).toBe('shelter')
+    use(0, 'shelter')
+    expect(w.raid!.hiding?.[0]?.inside).toBe(true)
+    use(0)
+    expect(p.held).toBe(-1)
+    g.now += enterMs + 10
+    t.buzz.tick(0.04)
+    expect(p.held).toBe(-1)
+    use(1)
+    expect(w.people[1].held).toBe(-1)
+    use(0)
+    expect(p.held).toBe(35)
+    expect(w.raid!.hiding?.[0]?.spot).toEqual(spot)
+    use(0, 'shelter')
+    expect(w.raid!.hiding?.[0]?.exit).toBe(g.now)
+  },
+)
 
 it('impairment scales driving response and walking pace without affecting a sober teammate', () => {
   const { t, w, p, drink } = start()

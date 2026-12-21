@@ -2,7 +2,7 @@ import { active, names } from '../shared/data.ts'
 import { blackoutUnits, canImagine, impaired, intox, phantomAction, type BuzzState } from '../shared/buzz.ts'
 import { clamp, canWalk, dist, local, stopX, type Driver, type Input } from '../shared/sim.ts'
 import { insideCover } from '../shared/raid.ts'
-import { enterMs } from '../shared/hiding.ts'
+import { searchSpot, spotKey } from '../shared/hiding.ts'
 import { reduceVisibility } from '../shared/loadout.ts'
 import type { Street } from './street.ts'
 
@@ -10,7 +10,6 @@ export class Buzz {
   private sober = names.map(() => 0)
   private lastRoll = names.map(() => -1)
   private lastVision = names.map(() => -1)
-  private searched = new Set<string>()
   private mayhem = names.map(() => 0)
   constructor(private t: Street) {}
 
@@ -43,26 +42,23 @@ export class Buzz {
     for (const [id, x, z] of extra) w.loot.push({ id, x, z, who: -1, ground: true })
   }
 
-  private search(i: number, p: Driver) {
+  search(i: number) {
     const { w, now, game, party } = this.t
-    const h = w.raid?.hiding?.[i]
-    if (
-      !h?.inside ||
-      now - h.start < enterMs ||
-      h.exit !== undefined ||
-      h.opened !== undefined ||
-      p.held >= 0
-    )
-      return
-    const { kind, x, z } = h.spot
-    if (kind !== 'Closet' && kind !== 'Dumpster') return
-    const key = x + ',' + z
-    if (this.searched.has(key)) return
-    this.searched.add(key)
-    if (game.pick(8)) return
+    const spot = searchSpot(w, i, now)
+    if (!spot) return
+    const p = w.people[i],
+      key = spotKey(spot)
+    const searches = (w.searches ??= {})
+    // The first player rolls for the entire lobby, even if their pocket is full.
+    const result = (searches[key] ??= { at: now, state: game.pick(8) === 0 ? 'pill' : 'empty' })
+    if (result.state === 'taken') return party.feed(i, 'Sober pill already taken')
+    if (result.state === 'empty') return party.feed(i, spot.kind + ' empty')
+    if (p.held >= 0) return party.feed(i, 'Sober pill found · free your pocket to take it')
+    result.state = 'taken'
+    result.at = now
     p.held = 35
-    w.loot.push({ x, z, id: 35, who: i })
-    party.feed(i, 'Found a sober pill in the ' + kind.toLowerCase())
+    w.loot.push({ x: spot.x, z: spot.z, id: 35, who: i })
+    party.feed(i, 'Found a sober pill in the ' + spot.kind!.toLowerCase())
   }
 
   private cancel(i: number, p: Driver) {
@@ -259,7 +255,6 @@ export class Buzz {
         if (p.buzz?.reviving) this.cancel(i, p)
         continue
       }
-      if (w.raid) this.search(i, p)
       const b = p.buzz
       if (!b) {
         this.sober[i] += dt * 1000

@@ -1,6 +1,8 @@
 // Loopback-only fixture launcher. No scenarios are registered in the shipped server.
 import { Game } from '../server/game.ts'
 import { atPlaza } from './plaza.ts'
+import { landmarks, inFront } from '../shared/hiding.ts'
+import { toward } from '../shared/sim.ts'
 import { names } from '../shared/data.ts'
 
 const open = Game.prototype.open
@@ -24,7 +26,24 @@ Game.prototype.open = function () {
       tick(dt)
     }
   }
-  if (mode === 'Ring') {
+  if (['Closet', 'Dumpster', 'HideSearch', 'Empty', 'Full'].includes(mode)) {
+    t.party.end(true)
+    if (mode === 'Closet') {
+      w.stop = w.trip = 1
+      t.step('activity', 45000)
+    }
+    const spot = landmarks().find((c) => c.kind === (mode === 'Closet' ? 'Closet' : 'Dumpster'))!
+    const entry = inFront(spot, 1.85)
+    Object.assign(w.people[who], entry, { pitch: -0.37, yaw: toward(entry, spot), stamp: 0 })
+    t.buzz.consume(who, 30)
+    if (mode === 'Full') {
+      w.people[who].held = 32
+      w.loot.push({ ...entry, who, id: 32 })
+    }
+    if (mode === 'HideSearch') t.raid.begin()
+    const pick = this.pick.bind(this)
+    this.pick = (n) => (n === 8 ? (mode === 'Empty' ? 1 : 0) : pick(n))
+  } else if (mode === 'Ring') {
     const v = w.people[5]
     Object.assign(w.people[0], { x: v.x, z: v.z + 1, yaw: 0 })
     afterLoad(() => t.party.grab(0))

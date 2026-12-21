@@ -290,6 +290,10 @@ export class Street {
       return
     }
     if (typeof v.use !== 'string' || !v.use || this.now < a.stamp || this.now < (a.stumble || 0)) return
+    if (v.use === 'search') {
+      this.buzz.search(i)
+      return
+    }
     if (v.use === 'exit' || v.use.startsWith('board')) {
       const option = rideOption(w, i)
       if (!option || option.id !== v.use) return

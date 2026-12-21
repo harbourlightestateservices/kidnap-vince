@@ -391,3 +391,48 @@
     bottom: calc(var(--base) + var(--primary) + 10px);
   }
 }
+
+/* A search stays separate from Hide, the nearest seat and the pocket. */
+#fp #searchSpot {
+  right: var(--gap);
+  bottom: calc(var(--bot) + 61px);
+  background: #ffda69;
+  color: #122638;
+  border: 2px solid #ffefb1;
+  gap: 7px;
+  z-index: 4;
+  cursor: pointer;
+}
+#fp #searchSpot:enabled:hover {
+  background: #ffecad;
+}
+#fp #searchSpot:disabled {
+  opacity: 1;
+  background: var(--glass);
+  border-color: #a3d2cf87;
+  color: #c8e5e5;
+  cursor: default;
+}
+#fp #searchSpot:disabled :is(kbd, svg),
+#fp.touch #searchSpot kbd,
+#fp.touch.expanded #searchSpot {
+  display: none;
+}
+#fp:not(.touch):has(#rideToggle:not([hidden])) #searchSpot {
+  bottom: calc(var(--bot) + 118px);
+}
+#fp.touch #searchSpot {
+  right: var(--right);
+  bottom: calc(var(--base) + var(--primary) + var(--tile) + 20px);
+  max-width: var(--cluster);
+  min-height: 46px;
+  padding: 6px 10px;
+  font-size: 14px;
+  line-height: 1.2;
+}
+#fp.touch:has(#searchSpot:not([hidden])) #gauge {
+  display: none;
+}
+#fp.touch:has(#rideToggle:not([hidden])) #searchSpot {
+  bottom: calc(var(--base) + var(--primary) + var(--tile) + 74px);
+}

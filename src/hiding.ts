@@ -1,7 +1,8 @@
 import * as T from 'three'
+import { prop } from './venues'
 import { disposeMs } from '../shared/incident'
 import { box, ball, tube, ring, group, batch, softMask, shade } from './art'
-import { enclosed, guarded, hideFrame, landmarks, occupant, type Spot } from '../shared/hiding'
+import { enclosed, guarded, hideFrame, landmarks, occupant, spotKey, type Spot } from '../shared/hiding'
 import { dist, pavement, type World } from '../shared/sim'
 
 function build(kind: Spot['kind']) {
@@ -99,7 +100,8 @@ function build(kind: Spot['kind']) {
   root.add(glow)
   const pin = group(root, 0, glow.position.y + 0.42, 0)
   for (const d of [-1, 1]) box(pin, 0x72ffe2, 0.105 * d, 0, 0, 0.28, 0.087, 0.078).rotation.z = d * 0.62
-  return { root, glow, pin, pivots }
+  const pill = kind === 'Closet' || kind === 'Dumpster' ? group(root) : undefined
+  return { root, glow, pin, pivots, pill }
 }
 export class Scenery {
   private models = new Map<Spot['kind'], ReturnType<typeof build>[]>()
@@ -113,7 +115,7 @@ export class Scenery {
       counts.set(c.kind, idx + 1)
       if (!this.models.has(c.kind)) this.models.set(c.kind, [])
       const group = this.models.get(c.kind)!
-      const { root, glow, pin, pivots } = (group[idx] ??= build(c.kind))
+      const { root, glow, pin, pivots, pill } = (group[idx] ??= build(c.kind))
       if (!root.parent) this.scene.add(root)
       root.position.set(c.x, pavement(c) ? 0.145 : 0.015, c.z)
       root.visible = true
@@ -122,12 +124,27 @@ export class Scenery {
       const q = w.incident
       const bin = q?.phase === 'dispose' && q.bin?.x === c.x && q.bin.z === c.z
       const age = bin ? now - q.until + disposeMs : 0
+      const searched = pill && w.searches?.[spotKey(c)]
+      const elapsed = searched ? now - searched.at : -1
       const open = h
         ? hideFrame(h, now).open
         : bin
           ? T.MathUtils.smoothstep(age, 0, 340) *
             (1 - T.MathUtils.smoothstep(age, disposeMs - 250, disposeMs))
-          : 0
+          : elapsed >= 0 && elapsed < 1500
+            ? T.MathUtils.smoothstep(elapsed, 0, 330) * (1 - T.MathUtils.smoothstep(elapsed, 1090, 1500))
+            : 0
+      if (pill) {
+        // Reused scenery must never carry a pill over to a different stop.
+        pill.visible = !!searched && searched.state !== 'empty' && !h && !bin && open > 0
+        if (pill.visible) {
+          if (!pill.children.length) prop(pill, 35)
+          const lift = reduced ? 1 : T.MathUtils.smoothstep(elapsed, 120, 480)
+          pill.position.set(0, (c.kind === 'Closet' ? 0.86 : 1.16) + lift * 0.42, -0.18)
+          pill.rotation.y = reduced ? 0 : Math.sin(elapsed / 260) * 0.5
+          pill.scale.setScalar(open)
+        }
+      }
       for (const [i, hinge] of pivots.entries()) {
         if (c.kind === 'Closet') hinge.rotation.y = (i === 0 ? 1 : -1) * open * 1.81
         else hinge.rotation.x = c.kind === 'Recycling bin' && i === 0 ? 0 : open * 1.96

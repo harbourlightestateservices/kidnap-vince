@@ -86,6 +86,40 @@ async function scenario(mode, touch) {
       await p.waitForSelector('#ui[data-me=Dominic] #fp:not(.watch)')
       await p.reload({ waitUntil: 'domcontentloaded' })
       await p.waitForSelector('#ui[data-me=Dominic] #fp')
+    } else if (mode === 'Empty' || mode === 'Full') {
+      await tap('#searchSpot:enabled')
+      if (mode === 'Empty') {
+        await p.waitForSelector('#searchSpot:disabled:has-text("Dumpster empty")')
+        assert.equal(await p.locator('#pocket [data-role=item]').count(), 0)
+      } else {
+        await p.waitForSelector('#searchSpot:disabled:has-text("free your pocket")')
+        await tap('#pocket [data-role=drop]')
+        await tap('#searchSpot:has-text("Take sober pill")')
+        await p.waitForSelector('#pocket [data-role=item]:has-text("Sober pill")')
+      }
+      await shot(mode)
+    } else if (['Closet', 'Dumpster', 'HideSearch'].includes(mode)) {
+      const button = '#searchSpot'
+      await p.waitForSelector(
+        button + ':has-text("Search ' + (mode === 'Closet' ? 'closet' : 'dumpster') + '")',
+      )
+      if (mode === 'HideSearch') await p.waitForSelector('#use:has-text("Hide in Dumpster")')
+      if (!touch) await p.waitForSelector('#searchSpot kbd:has-text("R")')
+      assert.ok(Number(await p.getAttribute('#buzz', 'aria-valuenow')) > 0)
+      await shot(mode)
+      if (touch) await tap(button)
+      else await p.keyboard.press('r')
+      await p.waitForSelector('#pocket [data-role=item]:has-text("Sober pill")')
+      await p.waitForSelector('#searchSpot:disabled:has-text("Pill collected")')
+      await p.waitForTimeout(350)
+      await shot(mode + 'Found')
+      if (touch) await tap('#pocket [data-role=item]')
+      else await p.keyboard.press('g')
+      await p.waitForSelector('#buzz[aria-valuenow="0"]')
+      if (mode === 'HideSearch') {
+        await tap('#use:has-text("Hide in Dumpster")')
+        await p.waitForSelector('#use:has-text("Exit Dumpster")')
+      }
     } else if (mode === 'CallPC') {
       await p.waitForSelector('#checkin[data-state=call]')
       assert.match(await p.innerText('#incoming'), /P to answer/)
@@ -192,10 +226,15 @@ try {
         'Mobile',
         'JailPC',
         'JailTap',
+        'Closet',
+        'Dumpster',
+        'HideSearch',
+        'Empty',
+        'Full',
         'CallPC',
         'RoadRaid',
       ])
-    await scenario(name, !['Cuffs', 'Doors', 'JailPC', 'CallPC', 'RoadRaid'].includes(name))
+    await scenario(name, !['Cuffs', 'Closet', 'Doors', 'JailPC', 'CallPC', 'RoadRaid'].includes(name))
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()

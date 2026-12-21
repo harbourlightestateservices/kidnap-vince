@@ -89,7 +89,7 @@ Look for teal rings at the start and beside the venues. Keep one item in your po
 
 - **Beer** removes up to 20 Group Sus. Each beer takes two waters to clear. Every full minute that an active human player spends sober adds two Group Sus.
 - **Mushrooms** take six waters each. You might clear Sus, lower everyone’s visibility and end a raid, or get an event advantage. You might also call SWAT, freeze or get an event handicap. Only the affected player sees the false patrol, injured pedestrian or disguised items. Friends can see you trying to resuscitate thin air.
-- **Sober pills** clear everything at once. Hide in a closet or dumpster during a search with your pocket empty for a chance to find one. Each location gets one roll per game.
+- **Sober pills** clear everything at once. Walk up to a closet or dumpster and press **R** or tap **Search**. You can also search while hiding. Each spot has a 1-in-8 chance per game, shared by the crew. If your pocket is full, the pill stays there. Free your pocket and use **Take sober pill**, or let a friend take it.
 - **Blackout** starts at 12 waters’ worth of intoxication. You lose control for 14 seconds and Group Sus hits 100. Waking up leaves you impaired. Walking, driving, contests, snack orders, phone replies and timed hits get harder as the meter fills.
 
 ## Timing ring
@@ -138,6 +138,7 @@ With 15 seconds left on the text, the wife sends a warning to **Cameron or Grant
 | Steer, drive, reverse and brake | A/D, W, S and Space | Stick, GO, REV and Brake |
 | Leave a ride or board a free seat nearby | X | Get out, Drive or Get in |
 | Page guards, take the key, unlock the cell, get everyone out | E at each marker | Tap the named action |
+| Search a closet or dumpster on foot | R | Search closet or Search dumpster |
 | Reset a vehicle | R | Reset |
 | Call the turn or squeak | E or H as passenger | Call next turn or Squeak |
 | Tiptoe in the house | Hold Space while moving | Hold Tiptoe |

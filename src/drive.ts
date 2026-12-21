@@ -2,11 +2,11 @@ import { jailTarget } from '../shared/jail'
 import { jailHUD } from './jail'
 import { incidentTarget } from '../shared/incident'
 import { incidentHint } from './incident'
-import { perceivedProp } from '../shared/buzz'
+import { impaired, perceivedProp } from '../shared/buzz'
 import { buzzHUD } from './buzz'
 import { ringInput } from '../shared/struggle'
 import { overlayMarkup, standins, updateCheck } from './struggle'
-import { enterMs } from '../shared/hiding'
+import { enterMs, searchSpot, spotKey } from '../shared/hiding'
 import { pickupIcon } from './propIcon'
 import { PhoneView } from './phone'
 import { activityHUD } from './activities'
@@ -233,7 +233,10 @@ export class Controls {
         audio()
         this.held.add(e.code)
         if (e.code === 'KeyE') this.act()
-        if (e.code === 'KeyR') this.act('reset')
+        if (e.code === 'KeyR') {
+          if (p && (p.seat >= 0 || p.kart >= 0)) this.act('reset')
+          else if (!$('searchSpot').hidden && !$('searchSpot').matches(':disabled')) this.act('search')
+        }
         if (e.code === 'KeyH') this.act('honk')
         if (e.code === 'KeyF') this.act('power')
         if (e.code === 'KeyX') {
@@ -299,7 +302,7 @@ export class Controls {
         return
       }
       let role = el?.dataset.role
-      if (!el || !role || (e.pointerType === 'mouse' && e.button !== 0)) return
+      if (!el || !role || el.matches(':disabled') || (e.pointerType === 'mouse' && e.button !== 0)) return
       const finger = e.pointerType !== 'mouse'
       if (finger) fp.classList.add('touch')
       audio()
@@ -600,6 +603,7 @@ export class Controls {
  <div id="joystick" data-role="joy" aria-label="Movement stick"><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M45 12L50 7L55 12 M45 88L50 93L55 88"/><path d="M13 44L7 50L13 56 M87 44L93 50L87 56"/></svg><b id="stick"></b></div>
  <div id="pedals"><button data-role="KeyS" aria-label="Reverse">Rev</button><button data-role="Space">Brake</button><button data-role="KeyW">Go</button></div>
  <div id="partyActions"></div><div id="pocket"></div><div id="struggle" hidden><b></b><div><i></i></div></div>
+ <button id="searchSpot" aria-keyshortcuts="R" data-role="search" hidden><kbd>R</kbd><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span id="searchLabel"></span></button>
  <button id="rideToggle" aria-keyshortcuts="X" hidden><kbd>X</kbd><span></span></button>
  ${overlayMarkup}<div id="aux"></div><button id="use" data-role="use"></button><div id="scores"></div></section>`
     }
@@ -630,7 +634,7 @@ export class Controls {
     const touch = $('fp').classList.contains('touch')
     $('fp').classList.toggle('arrest', age >= 0)
     if (age >= 0) {
-      $('rideToggle').hidden = true
+      $('rideToggle').hidden = $('searchSpot').hidden = true
       if (document.pointerLockElement) document.exitPointerLock()
       this.held.clear()
       this.axis = [0, 0]
@@ -984,6 +988,25 @@ export class Controls {
     const canUse = !!a && !missed && !entering
     if (!canUse) this.use = ''
     set('action', canUse ? (touch ? '' : 'E   ') + a.label : '')
+    const search = $('searchSpot') as HTMLButtonElement
+    const spot = this.active() && !impaired(p, now) ? searchSpot(w, i, now) : undefined
+    search.hidden = !spot
+    if (spot) {
+      const found = w.searches?.[spotKey(spot)]
+      search.disabled = !!found && (found.state !== 'pill' || p.held >= 0)
+      set(
+        'searchLabel',
+        !found
+          ? 'Search ' + spot.kind!.toLowerCase()
+          : found.state === 'empty'
+            ? spot.kind + ' empty'
+            : found.state === 'taken'
+              ? 'Pill collected'
+              : p.held < 0
+                ? 'Take sober pill'
+                : 'Pill · free your pocket',
+      )
+    }
     const toggle = $('rideToggle')
     toggle.hidden = !ride || (touch && canUse && (a.id === 'exit' || a.id === 'dismount'))
     if (ride) {

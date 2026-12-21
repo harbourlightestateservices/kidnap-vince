@@ -119,6 +119,7 @@ export type World = {
   doors: boolean[]
   swung: number[]
   people: Driver[]
+  searches?: Record<string, { at: number; state: 'empty' | 'pill' | 'taken' }>
   loot: (Point & { id: number; who: number; ground?: boolean })[]
   parked: boolean
   join: boolean
