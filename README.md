@@ -2,11 +2,11 @@
 
 A first-person bachelor-party game for one to six friends. Vince knows about the surprise. The rest of the day depends on who can drive, who can stay on the bull and who tries to sneak past the bassinet wearing a squeaky belt.
 
-## Play online
+## [Play online](https://kidnap-vince.vercel.app/)
 
-Open [kidnap-vince.vercel.app](https://kidnap-vince.vercel.app/) on a phone or computer. Use **Play solo** or **Host game**. Share **Invite** in a private game, or choose **Public game** to appear under **Join game**. Refresh the same tab to reconnect to an active room.
+On a phone or computer, choose **Play solo** or **Host game**. Share **Invite** in a private game, or choose **Public game** to appear under **Join game**. Refresh the same tab to reconnect to an active room.
 
-The address stays the same between games. Each new room has about 35–45 minutes available, including time in the lobby. The lobby and settings show the time left. Start another room for a fresh run. The hosting PC can be off.
+The address stays the same between games. Each new room has about 35–45 minutes available, including time in the lobby. The lobby and settings show the time left. Start another room for a fresh run. To get back to this repository from the game, open **Settings → View source on GitHub**.
 
 ## Launch locally
 
@@ -39,7 +39,9 @@ To rebuild, end the online session and run `npm.cmd run build:online` before ope
 
 ## Updating the Vercel game
 
-The production branch is [main](https://github.com/harbourlightestateservices/kidnap-vince/tree/main). The Vercel project uses the repository root. `vercel.json` runs `npm run build:vercel -- --git`, publishes the client from `dist/vercel` and bundles `server/rooms.cjs` with the session function. Keep Vercel system environment variables and OIDC enabled. The client and server must ship together.
+Vercel automatically builds pushes to [main](https://github.com/harbourlightestateservices/kidnap-vince/tree/main) and publishes successful builds at [kidnap-vince.vercel.app](https://kidnap-vince.vercel.app/). Run `npm test` and `npm run build:vercel -- --git` locally to check changes before pushing.
+
+The Vercel project uses the repository root. `vercel.json` runs `npm run build:vercel -- --git`, publishes the client from `dist/vercel` and bundles `server/rooms.cjs` with the session function. Keep Vercel system environment variables and OIDC enabled. The client and server must ship together.
 
 For a standalone deployment, `npm run build:vercel` produces a complete upload in `.tmp/vercel-release`. Keep private assets, test output and local environment files out of deployments.
 
