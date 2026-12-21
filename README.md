@@ -57,9 +57,9 @@ The ride sets top speed and turning. Each player gets one use of an outfit abili
 
 ### Reading the meters
 
-- **Group Sus** is shared. A sober crew gains one point per second up to 100. Each connected, active human contributes an equal share. Intoxication slows only that player’s share. With neutral gear, one beer each makes it +1 every 1.6 seconds, two each every 2.2 seconds. If only one of two players has one beer, it takes about 1.23 seconds. The timer pauses for results, prize picks and the end of the day.
+- **Group Sus** is shared. A sober crew gains one point per second up to 100. Every active human’s drink adds time to the same clock. With neutral gear, one player’s first beer adds 0.2 seconds even if everyone else stays sober. Two players with one beer each give the group 1.4 seconds per point. One player with two gives it 1.5. Once the crew adds three extra seconds, further bonuses taper off so the interval stays under six seconds. The timer pauses for results, prize picks and the end of the day.
 - **Visibility** is personal. It runs from 0 to 12. The multiplier beside it shows how fast SWAT and jail guards spot you, from ×0.80 to ×1.76. Higher visibility also makes street disturbances easier to notice and raises bedroom noise. Hiding, stance and line of sight still matter.
-- **Start Sus** on the ballot applies once. **Drink effect** changes how much extra time intoxication buys you. A +25% bonus makes a beer add 0.75 seconds instead of 0.6 to that player’s interval. Outfit bonuses apply all day. Vehicle bonuses and vehicle visibility apply while riding. Open **Pack** for live stats and progress toward blackout or a Hero Trip.
+- **Start Sus** on the ballot applies once. **Drink effect** changes how much extra time intoxication buys you. A +25% bonus makes the first beer add 0.25 seconds instead of 0.2. Outfit bonuses apply all day. Vehicle bonuses and vehicle visibility apply while riding. Open **Pack** for live stats and Hero Trip progress.
 
 1. **Find Vince.** Start in the chosen ride. Follow the marker, turn left at the lights and pull into the plaza. Hold E for steering help while accelerating, or hold Go and Steer assist on a phone. Slow to 30 km/h or below when the guard warns you. The last turn into the parking space is automatic. Get out to begin the chase.
 
@@ -95,11 +95,12 @@ Binoculars, goggles and the foam finger mark genuine callers in red for 20 secon
 
 ### Intoxication
 
-- **Beer** removes up to four Group Sus and slows the clock until you sober up. Each beer takes two waters to clear.
+- **Beer** removes up to four Group Sus and slows the clock until you sober up. Each beer takes two waters to clear. With neutral gear, your first through sixth beers add 0.2, 0.3, 0.4, 0.5, 0.6 and 0.8 seconds respectively before the crew bonus tapers off.
+- **Hazy** begins at three beers. Your personal meter starts estimating, and the estimate drifts more as you drink. Keep your own count. The Pack, water messages and clock stop showing exact amounts until you drop below three. Group Sus itself stays accurate.
 - **Mushrooms** take six waters each. You might remove up to 25 Sus, lower everyone’s visibility and end a raid, or get an event advantage. You might also call SWAT, freeze or get an event handicap. Only the affected player sees the false patrol, injured pedestrian or disguised items. Friends can see you trying to resuscitate thin air.
 - **Hero Trip** triggers on your third active mushroom. Group Sus resets to zero. For 30 seconds you get maximum personal visibility, stronger sway and hallucinations. Existing raids and reports still count. Another Hero Trip requires three more mushrooms.
 - **Sober pills** clear everything at once. Walk up to a closet or dumpster and press **R** or tap **Search**. You can also search while hiding. Each spot has a 1-in-8 chance per game, shared by the crew. If your pocket is full, the pill stays there. Free your pocket and use **Take sober pill**, or let a friend take it.
-- **Blackout** starts at six beers’ worth of alcohol. Mushrooms have their own counter. You lose control for 14 seconds and Group Sus hits 100. Waking up leaves you impaired. Walking, driving, contests, snack orders, phone replies and timed hits get harder as the meter fills.
+- **Blackout** starts at seven beers’ worth of alcohol. Six gives the maximum beer bonus. Mushrooms have their own counter. You lose control for 14 seconds and Group Sus hits 100. Waking up leaves you impaired. Walking, driving, contests, snack orders, phone replies and timed hits get harder as the meter fills.
 
 ## Timing ring
 

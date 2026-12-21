@@ -13,8 +13,8 @@
 #stats #buzz i {
   background: repeating-linear-gradient(
     90deg,
-    #ffffff35 0 calc(16.667% - 2px),
-    transparent calc(16.667% - 2px) 16.667%
+    #ffffff35 0 calc(14.2857% - 2px),
+    transparent calc(14.2857% - 2px) 14.2857%
   );
 }
 @media (max-width: 920px), (max-height: 500px) {

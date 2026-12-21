@@ -14,7 +14,7 @@ import {
 } from './sim.ts'
 
 // One unit is exactly one bottle of water, even after mixing drinks.
-export const blackoutUnits = 12
+export const blackoutUnits = 14
 export type BuzzState = {
   units: number
   spores: number
@@ -31,9 +31,26 @@ export type BuzzState = {
   phantom?: Point & { yaw: number; revived?: number }
   reviving?: boolean
 }
-// Waking restores partial control. It never pays off the water needed to sober up.
-export const intox = (p: Driver) =>
-  p.buzz?.blackout || p.buzz?.heroUntil ? 1 : Math.min(0.95, (p.buzz?.units || 0) / blackoutUnits)
+export const beers = (p: Driver) => (p.buzz ? (p.buzz.units - p.buzz.spores) / 2 : 0)
+export const lostCount = (p: Driver) => beers(p) >= 3
+// Waking restores partial control but leaves the water cost intact. A mushroom gives 50% impairment.
+export function intox(p: Driver) {
+  const b = p.buzz
+  if (!b) return 0
+  if (b.blackout || b.heroUntil) return 1
+  return Math.min(0.95, (b.units - b.spores) / blackoutUnits + b.spores / 12)
+}
+// Only the personal gauge wanders. The room clock and controls always use real intake.
+export function buzzReading(p: Driver, now: number, i: number) {
+  const actual = Math.round(100 * intox(p))
+  if (!lostCount(p) || p.buzz?.blackout || p.buzz?.heroUntil) return actual
+  const amount = Math.min(6, beers(p)) - 3
+  const range = 4 + 4 * amount + amount * amount
+  const t = now / 1000 + i * 7.13
+  const drift = 0.74 * Math.sin(t * 1.12) + 0.26 * Math.sin(t * 2.17 + 0.6)
+  // Let the top two levels overlap, without suggesting a blackout already happened.
+  return Math.round(Math.min(actual, 97 - range) + drift * range)
+}
 export const impaired = (p: Driver, now: number) =>
   (p.buzz?.blackout || 0) > now || (p.buzz?.frozen || 0) > now
 export const phoneTaps = (p: Driver) => 1 + Math.ceil(intox(p) * 4)
@@ -131,21 +148,30 @@ export function imaginedRaid(w: World, i: number, now: number): World {
 
 export const beerRelief = 4
 export const heroMs = 30000
-// Average contributions, not party size. NPCs cannot choose to drink.
-// The units are also the exact water cost (two per beer, six per mushroom).
+// Extra seconds per point, indexed by the number of full beers still active.
+// Interpolate half steps when a player drinks water.
+const beerDelay = [0, 0.2, 0.5, 0.9, 1.4, 2, 2.8]
+function delay(p: Driver) {
+  const n = Math.min(beerDelay.length - 1, beers(p))
+  const beer = (beerDelay[Math.floor(n)] + beerDelay[Math.ceil(n)]) / 2
+  return beer + Math.min(18, p.buzz?.spores || 0) * 0.3
+}
 export function susRate(s: RoomState) {
   const w = s.world
   if (!w || ['places', 'prizes', 'morning'].includes(w.step) || w.zone === 3) return 0
-  let sum = 0,
-    count = 0
+  let extra = 0,
+    playing = false
   for (const [i, a] of s.players.entries()) {
     if (!a.online || !active(a)) continue
-    const p = w.people[i],
-      b = p.buzz
+    playing = true
+    const p = w.people[i]
+    if (!p.buzz) continue
     const riding = p.seat >= 0 || w.raid?.riders?.includes(i)
     const scale = 1 + (outfitStats[s.outfit].delay + (riding ? vehicleStats[s.ride].delay : 0)) / 100
-    sum += 1 / (1 + 0.3 * Math.min(18, b?.units || 0) * scale)
-    count++
+    extra += delay(p) * scale
   }
-  return count ? sum / count : 0
+  // Stack the first three bonus seconds in full. Every further drink still helps,
+  // but even a whole crew at six beers stays under six seconds per point.
+  if (extra > 3) extra = 3 + (2 * (extra - 3)) / (2 + (extra - 3))
+  return playing ? 1 / (1 + extra) : 0
 }

@@ -32,7 +32,7 @@ export const itemEffects = [
   'Double Vince',
   'Smoke screen',
   'Blend in',
-  'Toast',
+  'Beer',
   'Mushroom gamble',
   'Clear head',
   'Fresh breath',
@@ -59,7 +59,7 @@ export const effectText = (n: number, doses = 0) =>
   n === 28
     ? 'Smoke · 7s cover · −30 detection'
     : {
-        beer: '−' + beerRelief + ' Sus · slower buildup · 2 waters',
+        beer: '−' + beerRelief + ' Sus · slows clock · 7 = blackout',
         shroom:
           doses === 2 ? 'Hero Trip · reset Sus · max visibility 30s' : 'Gamble · 3 for Hero Trip · 6 waters',
         water: '½ beer or ⅙ mushroom · thaw',

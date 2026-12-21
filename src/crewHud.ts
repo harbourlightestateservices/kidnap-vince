@@ -2,7 +2,7 @@ import { kitIcon } from './propIcon'
 import type { RoomState } from '../shared/data'
 import { gates, laps, type World } from '../shared/sim'
 import { detectionFactor, visibility, visibilityMax, outfitStats, kits } from '../shared/loadout'
-import { susRate } from '../shared/buzz'
+import { susRate, lostCount, beers, blackoutUnits } from '../shared/buzz'
 import { prefs } from './audio'
 import './crewHud.css'
 
@@ -129,23 +129,31 @@ export function crewHUD(s: RoomState, w: World, i: number, now: number, touch: b
     perk = outfitStats[s.outfit]
   meter('suspicion', s.sus, 100)
   meter('personal', visibility(s, i), visibilityMax)
+  const hazy = lostCount(p)
   const rate = susRate(s),
     interval = rate ? Math.round(10 / rate) / 10 : 0
   const detection = detectionFactor(s, i).toFixed(2)
-  label('suspicionRate', s.sus === 100 ? 'MAX' : rate ? '+1/' + interval + 's' : 'Ⅱ')
+  label('suspicionRate', s.sus === 100 ? 'MAX' : rate ? (hazy ? 'Slow' : '+1/' + interval + 's') : 'Ⅱ')
   label('personalRate', '×' + detection)
   label(
     'clockHelp',
     s.sus === 100
       ? 'Group Sus is full'
       : rate
-        ? 'Group Sus rises by 1 every ' + interval + 's'
+        ? hazy
+          ? 'Group Sus is rising more slowly'
+          : 'Group Sus rises by 1 every ' + interval + 's'
         : 'Group Sus paused',
   )
-  const beers = ((p.buzz?.units || 0) - (p.buzz?.spores || 0)) / 2
+  const count = hazy ? 'Lost count' : beers(p) + (beers(p) === 1 ? ' beer' : ' beers')
   label(
     'drinkHelp',
-    'Beer ' + beers + '/6 to blackout · Mushrooms ' + (p.buzz?.doses || 0) + '/3 to Hero Trip',
+    count +
+      ' · Blackout at ' +
+      blackoutUnits / 2 +
+      ' · Mushrooms ' +
+      (p.buzz?.doses || 0) +
+      '/3 to Hero Trip',
   )
   label(
     'riskHelp',

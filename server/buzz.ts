@@ -1,6 +1,7 @@
 import { active, names } from '../shared/data.ts'
 import {
   susRate,
+  lostCount,
   beerRelief,
   heroMs,
   blackoutUnits,
@@ -96,7 +97,14 @@ export class Buzz {
         else p.buzz = { units: b.units, spores: 0 }
       }
       if (!p.buzz) p.sway = 0
-      party.feed(i, b.units ? b.units + ' waters to sober up' : 'Clear head')
+      party.feed(
+        i,
+        lostCount(p)
+          ? 'Feeling clearer · still lost count'
+          : b.units
+            ? b.units + ' waters to sober up'
+            : 'Clear head',
+      )
       return 0
     }
     if (id !== 30 && id !== 31) return 0

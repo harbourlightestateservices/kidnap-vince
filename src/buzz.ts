@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { imaginedRaid, intox, canImagine } from '../shared/buzz'
+import { imaginedRaid, intox, canImagine, lostCount, buzzReading } from '../shared/buzz'
 import { clamp, pavement, pi, type World } from '../shared/sim'
 import { prefs } from './audio'
 import { group, box, ball } from './art'
@@ -23,7 +23,8 @@ export function buzzHUD(w: World, i: number, now: number) {
   }
   meter.hidden = !p
   const k = p ? intox(p) : 0,
-    value = Math.round(k * 100)
+    value = p ? buzzReading(p, now, i) : 0,
+    hazy = p && lostCount(p) && !b?.blackout && !b?.heroUntil
   const stunned = b?.blackout || b?.frozen || 0
   const heroLeft = (b?.heroUntil || 0) - now
   const hero = heroLeft > 0
@@ -37,28 +38,37 @@ export function buzzHUD(w: World, i: number, now: number) {
         : b?.spores
           ? 'Trip ' + (b.doses || 0) + '/3'
           : k
-            ? 'Buzz'
+            ? hazy
+              ? 'Hazy'
+              : 'Buzz'
             : 'Sober'
   const count =
     stunned > now
       ? Math.ceil((stunned - now) / 1000) + 's'
       : hero
         ? Math.ceil(heroLeft / 1000) + 's · MAX'
-        : b
-          ? b.units + '💧 · ' + value + '%'
-          : '0%'
-  if (meter.dataset.state !== title + count + b?.units) {
-    meter.dataset.state = title + count + b?.units
+        : hazy
+          ? '≈ ' + value + '%'
+          : b
+            ? b.units + '💧 · ' + value + '%'
+            : '0%'
+  const state = title + count + value + (b?.spores ? 'trip' : '')
+  if (meter.dataset.state !== state) {
+    meter.dataset.state = state
     meter.setAttribute('aria-valuenow', String(value))
     meter.setAttribute(
       'aria-valuetext',
-      title + ' · ' + value + '% · ' + (b?.units || 0) + ' waters to sober up',
+      hazy
+        ? title + ' · unreliable estimate around ' + value + '%'
+        : stunned > now || hero
+          ? title + ' · ' + count
+          : title + ' · ' + value + '% · ' + (b?.units || 0) + ' waters to sober up',
     )
     meter.querySelector('b')!.textContent = title
     meter.querySelector('span')!.textContent = count
     meter.style.setProperty(
       '--tint',
-      stunned > now || k >= 0.8 ? '#ff8274' : b?.spores ? '#dfacff' : k ? '#ffcf63' : '#74e9cf',
+      stunned > now || value >= 80 ? '#ff8274' : b?.spores ? '#dfacff' : k ? '#ffcf63' : '#74e9cf',
     )
     meter.style.setProperty('--fill', value + '%')
     const canvas = byId('world')

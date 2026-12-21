@@ -144,13 +144,15 @@ Game.prototype.open = function () {
       w.loot.push({ x: p.x, z: p.z, id: p.held, who })
       t.witnesses.tip(q, p)
     })
-  } else if (mode === 'Heat' || mode === 'Hero') {
+  } else if (['Heat', 'Hero', 'Hazy', 'Seventh'].includes(mode)) {
     t.party.end(true)
     t.s.outfit = t.s.ride = 0
     t.s.sus = 45
     const p = w.people[who]
     afterLoad(() => {
       p.stamp = 0
+      const drinks = mode === 'Hazy' ? 2 : mode === 'Seventh' ? 6 : 0
+      for (let j = 0; j < drinks; j++) t.buzz.consume(who, 30)
       p.held = mode === 'Hero' ? 31 : 30
       if (mode === 'Hero') p.buzz = { units: 12, spores: 12, doses: 2, vision: 'props' }
       w.loot.push({ x: p.x, z: p.z, id: p.held, who })

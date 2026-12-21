@@ -250,6 +250,36 @@ async function scenario(mode, touch) {
       await p.waitForSelector('#pocket:has-text("Red = reporting")')
       await p.waitForTimeout(520)
       await shot(mode)
+    } else if (mode === 'Hazy' || mode === 'Seventh') {
+      await p.waitForSelector('#pocket [data-role=item]')
+      if (mode === 'Hazy') {
+        await p.waitForSelector('#suspicionRate:has-text("+1/1.5s")')
+        await tap('#pocket [data-role=item]')
+      }
+      await p.waitForSelector('#buzz:has-text("Hazy")')
+      assert.match(await p.innerText('#buzz'), /≈/)
+      assert.doesNotMatch(await p.innerText('#buzz'), /💧/)
+      assert.match(await p.getAttribute('#buzz', 'aria-valuetext'), /unreliable/)
+      const first = await p.getAttribute('#buzz', 'aria-valuenow')
+      await p.waitForFunction(
+        (prev) => document.querySelector('#buzz').getAttribute('aria-valuenow') !== prev,
+        first,
+        { timeout: 3000 },
+      )
+      await tap('#pack')
+      await p.waitForSelector('#drinkHelp:has-text("Lost count")')
+      assert.doesNotMatch(await p.innerText('#clockHelp'), /\d/)
+      assert.match(await p.innerText('#drinkHelp'), /Blackout at 7/i)
+      assert.doesNotMatch(await p.textContent('#suspicionRate'), /\d/)
+      await shot(mode)
+      if (mode === 'Seventh') {
+        await tap('#pack')
+        await p.keyboard.press('g')
+        await p.waitForSelector('#fp.blackout #buzz:has-text("Blackout")')
+        assert.equal(await p.getAttribute('#suspicion', 'aria-valuenow'), '100')
+        await p.waitForSelector('#notice:has-text("blacked out")')
+        await shot('Blackout')
+      }
     } else if (mode === 'Heat' || mode === 'Hero') {
       const hero = mode === 'Hero'
       await p.waitForSelector('#pocket [data-role=item]')
@@ -258,7 +288,7 @@ async function scenario(mode, touch) {
       if (touch) await tap('#pocket [data-role=item]')
       else await p.keyboard.press('g')
       await p.waitForSelector(
-        hero ? '#fp.heroTrip #buzz:has-text("Hero Trip")' : '#suspicionRate:has-text("+1/1.6s")',
+        hero ? '#fp.heroTrip #buzz:has-text("Hero Trip")' : '#suspicionRate:has-text("+1/1.2s")',
       )
       const sus = Number(await p.getAttribute('#suspicion', 'aria-valuenow'))
       if (hero) {
@@ -268,7 +298,7 @@ async function scenario(mode, touch) {
       } else {
         assert(sus < 45)
         await tap('#pack')
-        await p.waitForSelector('#clockHelp:has-text("1.6s")')
+        await p.waitForSelector('#clockHelp:has-text("1.2s")')
       }
       await shot(mode)
     } else if (mode === 'Trip') {
@@ -311,6 +341,8 @@ try {
         'Hero',
         'Scout',
         'Heat',
+        'Hazy',
+        'Seventh',
         'CPR',
         'Crash',
         'Doors',
@@ -334,9 +366,18 @@ try {
       ])
     await scenario(
       name,
-      !['Heat', 'Cuffs', 'Closet', 'Doors', 'JailPC', 'CallPC', 'Choc', 'PhonePose', 'RoadRaid'].includes(
-        name,
-      ),
+      ![
+        'Seventh',
+        'Heat',
+        'Cuffs',
+        'Closet',
+        'Doors',
+        'JailPC',
+        'CallPC',
+        'Choc',
+        'PhonePose',
+        'RoadRaid',
+      ].includes(name),
     )
   assert.deepEqual(errors, [])
 } finally {

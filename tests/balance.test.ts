@@ -3,7 +3,7 @@ import { unpack } from '../server/supplies'
 import { Game } from '../server/game'
 import { names } from '../shared/data'
 import { visibility, visibilityMax, detectionFactor } from '../shared/loadout'
-import { susRate } from '../shared/buzz'
+import { susRate, intox, buzzReading } from '../shared/buzz'
 import { atPlaza } from './plaza'
 
 function room(n = 1) {
@@ -51,28 +51,96 @@ it.each([1, 2, 6])('adds exactly one per second sober with %i humans and no log 
   tick(900)
   expect(s.sus).toBe(92)
 })
-it('averages the active crew, excludes spectators, bots and disconnects and carries fractions through rate changes', () => {
+it.each([1, 2, 6])(
+  'one drinker gets progressively larger jumps through six beers in a %i-person lobby',
+  (n) => {
+    const { s, p, item } = room(n)
+    const expected = [1, 1.2, 1.5, 1.9, 2.4, 3, 3.8]
+    for (let i = 1; i <= 6; i++) {
+      item(0, 30)
+      expect(p.buzz?.blackout).toBeUndefined()
+      expect(1 / susRate(s)).toBeCloseTo(expected[i], 9)
+      expect(intox(p)).toBeCloseTo(i / 7)
+    }
+    item(0, 30)
+    expect(p.buzz?.blackout).toBeDefined()
+    expect(s.sus).toBe(100)
+    expect(s.world?.message).toContain('blacked out')
+  },
+)
+it('stacks active drinkers without diluting them with sober players or charging bots', () => {
   const { s, w, p, item, tick, g } = room(3)
   tick(800)
   item(0, 30)
-  const one = susRate(s)
-  expect(one).toBeLessThan(1)
-  tick(400)
+  tick(240)
   expect(s.sus).toBe(1)
   item(1, 30)
-  const two = susRate(s)
-  expect(two).toBeLessThan(one)
+  expect(1 / susRate(s)).toBeCloseTo(1.4)
   item(0, 30)
-  expect(susRate(s)).toBeLessThan(two)
+  expect(1 / susRate(s)).toBeCloseTo(1.7)
   g.drop(names[2])
-  const pair = susRate(s)
-  expect(pair).toBeLessThan(two)
+  expect(1 / susRate(s)).toBeCloseTo(1.7)
   s.players[1].caught = 'Jail'
-  expect(susRate(s)).toBeLessThan(pair)
+  expect(1 / susRate(s)).toBeCloseTo(1.5)
+  s.players[1].caught = ''
+  g.drop(names[1])
+  expect(1 / susRate(s)).toBeCloseTo(1.5)
   p.buzz = undefined
-  expect(susRate(s)).toBe(1)
   w.people[3].buzz = { units: 8, spores: 0 }
   expect(susRate(s)).toBe(1)
+})
+it('keeps all six drinkers useful with diminishing team returns near six seconds', () => {
+  const { s, item } = room(6)
+  let last = 1
+  for (let i = 0; i < 6; i++) {
+    for (let j = 0; j < 6; j++) {
+      item(i, 30)
+      const interval = 1 / susRate(s)
+      expect(interval).toBeGreaterThan(last)
+      expect(interval).toBeLessThan(6)
+      last = interval
+    }
+  }
+  expect(last).toBeGreaterThan(5)
+})
+it('water removes half a beer of the current bonus without leaking a late beer count', () => {
+  const { s, item, p } = room()
+  for (let i = 0; i < 6; i++) item(0, 30)
+  item(0, 32)
+  expect(1 / susRate(s)).toBeCloseTo(3.4)
+  expect(p.flair).not.toMatch(/\d/)
+  item(0, 32)
+  expect(1 / susRate(s)).toBeCloseTo(3)
+  item(0, 30)
+  expect(p.buzz?.blackout).toBeUndefined()
+  item(0, 35)
+  expect(susRate(s)).toBe(1)
+})
+it('the personal estimate drifts with overlapping ranges while true impairment stays stable', () => {
+  const { item, p, s } = room()
+  const spreads: number[] = []
+  for (let i = 1; i <= 6; i++) {
+    item(0, 30)
+    const before = susRate(s)
+    const readings = Array.from({ length: 120 }, (_, k) => buzzReading(p, k * 250, 0))
+    const low = Math.min(...readings),
+      high = Math.max(...readings)
+    if (i < 3) expect(low).toBe(high)
+    else {
+      expect(low).toBeLessThan((100 * i) / 7)
+      expect(high).toBeGreaterThan((100 * i) / 7)
+      if (i >= 5) expect(low).toBeLessThan((100 * (i - 1)) / 7)
+      expect(high).toBeLessThan(100)
+      expect(high - low).toBeGreaterThan(spreads.at(-1)!)
+    }
+    spreads.push(high - low)
+    expect(susRate(s)).toBe(before)
+    expect(intox(p)).toBeCloseTo(i / 7)
+  }
+  item(0, 30)
+  expect(buzzReading(p, 1000, 0)).toBe(100)
+  item(0, 35)
+  expect(buzzReading(p, 1250, 0)).toBe(0)
 })
 it('uses outfit all day and ride only while aboard, always positive even just before blackout', () => {
   const { s, p, item } = room()
@@ -269,10 +337,10 @@ it('a fog prop protects nearby friends, and a decoy clears only its owner during
   expect(r.exposure.slice(0, 3)).toEqual([50, 0, 80])
   expect(s.sus).toBe(50)
 })
-it('makes ordinary stacked mushrooms compatible with alcohol but six beers still cause blackout', () => {
+it('makes ordinary stacked mushrooms compatible with alcohol but seven beers still cause blackout', () => {
   const { p, s, item } = room()
   item(0, 31)
-  for (let i = 0; i < 5; i++) item(0, 30)
+  for (let i = 0; i < 6; i++) item(0, 30)
   expect(p.buzz?.blackout).toBeUndefined()
   item(0, 30)
   expect(p.buzz?.blackout).toBeGreaterThan(0)

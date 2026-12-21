@@ -189,6 +189,11 @@ export class Party {
         this.bonus(p, 18)
     }
     if (sus > 0) p.noisyUntil = this.now + 1900
+    if (id === 30 && p.buzz?.blackout) {
+      this.t.game.log(names[i] + ' · Blackout', sus)
+      this.t.say(names[i] + ' blacked out · Group Sus maxed')
+      return
+    }
     if (id === 31 && p.buzz?.heroUntil) {
       this.t.game.log(names[i] + ' · Hero Trip', sus)
       this.t.say(names[i] + ' · HERO TRIP · Group Sus reset to zero')

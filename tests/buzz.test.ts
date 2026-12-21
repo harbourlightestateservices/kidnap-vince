@@ -89,7 +89,7 @@ it('one active human adds one per second, drinks slow the clock and water restor
 
 it('a blackout sabotages movement, rejects commands, and repeatedly caps group suspicion', () => {
   const { g, w, p, t, drink, advance } = start()
-  for (let j = 0; j < 6; j++) drink(30)
+  for (let j = 0; j < 7; j++) drink(30)
   const from = { ...p }
   expect(g.s.sus).toBe(100)
   t.control(g.s.players[0], {
@@ -106,7 +106,7 @@ it('a blackout sabotages movement, rejects commands, and repeatedly caps group s
   g.now += 15000
   t.buzz.tick(0.04)
   expect(intox(p)).toBeLessThan(1)
-  for (let j = 0; j < 11; j++) drink(32)
+  for (let j = 0; j < 13; j++) drink(32)
   expect(intox(p)).toBeGreaterThan(0)
   drink(32)
   expect(intox(p)).toBe(0)
@@ -398,7 +398,7 @@ it('mixed intake does not erase gear bonuses or another active struggle', () => 
   advance(40)
   expect(p.ring?.kind).toBe('swat')
   for (let j = 0; j < 6; j++) drink(32)
-  expect(intox(p)).toBeCloseTo(1 / 6)
+  expect(intox(p)).toBeCloseTo(1 / 7)
   expect(p.buzz?.vision).toBeUndefined()
   expect(p.ring?.kind).toBe('swat')
   expect(p.boostUntil).toBeGreaterThan(g.now)
