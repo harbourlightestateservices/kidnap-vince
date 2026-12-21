@@ -1,0 +1,499 @@
+import { skiHeight } from './hiding'
+import { bullFrame, castFrame } from './activityMotion'
+import { drivewayHeight } from '../shared/getaway'
+import { TrafficView, serviceAlleys, pursuitCamera } from './getaway'
+import { enterShelter, hideCamera } from './hideScene'
+import { MotorPool } from './fleet'
+import { chairAt, seatHeight, vehicleIndex, vehicleOf } from '../shared/fleet'
+import { PartyView, posture } from './party'
+import { Patrol, wheelGrip } from './patrol'
+import { updateLighting } from './lighting'
+import { voyage } from '../shared/activities'
+import { deckHeight } from './charter'
+import * as T from 'three'
+import type { Stage } from './stage'
+import type { Controls } from './drive'
+import { active, colors, marks, names, scenes, rides, type RoomState } from '../shared/data'
+import {
+  arrestAge,
+  dist,
+  pads,
+  stopX,
+  angle,
+  clamp,
+  pavement,
+  local,
+  seatAt,
+  eye,
+  grid,
+  pi,
+  bell,
+  type World,
+} from '../shared/sim'
+import { group, box, ball, tube, shade, ring } from './art'
+import { plate, vanAsset, streets, metal, amber, cream, red } from './town'
+
+export class Simulator {
+  scene = new T.Scene()
+  cam = new T.PerspectiveCamera(71, 1, 0.027, 170)
+  sun = new T.DirectionalLight(0xffebcd, 2.33)
+  ambient = new T.HemisphereLight(0xe4f4ff, 0xe4d7cf, 1.78)
+  traffic = new TrafficView(this.scene)
+  town = group(this.scene)
+  kartHall = group(this.scene)
+  startingLights?: T.MeshBasicMaterial
+  vehicle = group(this.scene)
+  motorPool = new MotorPool(this.scene)
+  partyView = new PartyView(this.scene, this.cam)
+  banner = group(this.scene)
+  van?: Awaited<ReturnType<typeof vanAsset>>
+  karts: T.Group[] = []
+  outside = group(this.scene)
+  response = new Patrol(this.scene)
+  grip?: T.Group
+  people = names.map(() => group(this.scene))
+  labels = names.map((name, j) =>
+    plate(this.scene, marks[j] + '   ' + name, 0, 0, 0, 0.81, 0.205, 0, '#152836', colors[j]),
+  )
+  shade = names.map(() => {
+    const a = group(this.scene)
+    shade(a, 0, 0, 0.38, 0.28, 0.02)
+    return a
+  })
+  equipment?: import('./equipment').Equipment
+  loading = false
+  active = false
+  loaded = false
+  key = ''
+  mode = ''
+  last = 0
+  switchAt = 0
+  from = new T.Vector3()
+  position = new T.Vector3()
+  azimuth = 0
+  previous = 0
+  arrivals = new T.Vector3()
+  constructor(public stage: Stage) {
+    const s = this.scene
+    s.background = new T.Color(0xa5d6f5)
+    s.fog = new T.Fog(0xd8e5ea, 54, 147)
+    s.add(this.ambient, this.sun, this.sun.target, this.cam)
+    plate(this.banner, 'SURPRISE, VINCE!', 0, 3.1, 0, 5.99, 0.98, 0, '#7f3328')
+    for (const d of [-1, 1]) tube(this.banner, metal, d * 3, 1.529, 0, 0.041, 3.058)
+    this.banner.position.z = -7.55
+    this.sun.castShadow = true
+    Object.assign(this.sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 0.1, far: 95 })
+    this.sun.shadow.camera.updateProjectionMatrix()
+    this.sun.shadow.mapSize.set(1536, 1536)
+    this.sun.shadow.normalBias = 0.018
+    this.sun.shadow.bias = -0.00031
+    vanAsset(this.vehicle)
+      .then((a) => (this.van = a))
+      .catch(() => {
+        box(this.vehicle, cream, 0, 0.37, 0, 2, 0.4, 5.2)
+        plate(this.vehicle, 'VAN • ASSET MISSING', 0, 1, 2.62, 1.9, 0.43)
+      })
+  }
+  enter(s: RoomState) {
+    const w = s.world!,
+      code = [s.scene, s.season, s.ride, ...s.props].join()
+    if (this.equipment && this.equipment.full !== s.full) {
+      this.equipment.release()
+      this.equipment = undefined
+      this.loading = false
+    }
+    this.active = true
+    this.stage.actors.forEach((a, i) => {
+      this.people[i].add(a.root)
+      a.root.visible = true
+      a.root.position.set(0, 0, 0)
+      a.root.scale.setScalar(1)
+      a.root.rotation.set(0, 0, 0)
+      this.people[i].position.set(w.people[i].x, 0, w.people[i].z)
+    })
+    this.stage.canvas.style.background = 'none'
+    if (code !== this.key) {
+      this.key = code
+      this.town.clear()
+      this.outside.clear()
+      streets(this.town, s.season)
+      serviceAlleys(this.town)
+      plate(this.outside, scenes[s.scene].toUpperCase(), 6.05, 2.41, -4.85, 3.52, 0.519, -pi / 2)
+      const stall = group(this.outside, 5.44, 0.145, -3.93)
+      if (s.scene === 0) {
+        for (let l = 0; l < 24; l++)
+          box(stall, l % 2 ? 0x8a6448 : 0xa3835e, 0, 0.018, 2.5 - l * 0.29, 3.7, 0.032, 0.277)
+      }
+      if (s.scene === 2 || s.scene === 3) {
+        tube(stall, s.scene === 2 ? 0x296965 : 0xb64533, 0, 2.967, 0, 2.419, 0.956, 0.16)
+        for (const x of [-1.6, 1.6])
+          for (const z of [-1.6, 1.6]) tube(stall, cream, x, 1.251, z, 0.058, 2.526)
+      }
+      if (s.scene === 4) {
+        box(stall, 0xd0e4eb, 0, 0.007, 0, 3.672, 0.011, 7)
+        box(stall, red, 0, 0.023, 0, 3.672, 0.009, 0.076)
+      }
+
+      if (s.props.length) {
+        const table = group(this.outside, 4.36, 0.14, 1.01 + 0.43 * (s.props.length - 1))
+        box(table, 0xa37452, 0, 0.718, 0, 0.82, 0.082, 0.86 * s.props.length)
+        for (const d of [-1, 1])
+          box(table, metal, 0, 0.34, d * (s.props.length * 0.43 - 0.16), 0.7, 0.7, 0.067)
+      }
+    }
+  }
+  exit() {
+    if (!this.active) return
+    this.active = false
+    this.mode = ''
+    this.stage.gl.shadowMap.enabled = false
+    for (const a of this.stage.actors) this.stage.scene.add(a.root)
+    this.people.forEach((p) => (p.rotation.x = 0))
+    this.stage.key = ''
+    this.stage.painted = ''
+  }
+  frame(s: RoomState, c: Controls, ts: number) {
+    const w = s.world!,
+      v = w.van,
+      stage = this.stage,
+      cam = this.cam
+    if (!this.active) this.enter(s)
+    const dt = clamp(ts - this.last, 1, 110),
+      f = 1 - Math.exp(-dt / 57)
+    this.last = ts
+    const subject =
+        s.players[c.me] && active(s.players[c.me]) ? c.me : Math.max(0, s.players.findIndex(active)),
+      p = w.people[subject]
+    const own = subject === c.me
+    const hiding = w.raid?.hiding?.[subject]
+    const now = c.clock(),
+      ride = w.ride || 0
+    this.vehicle.visible = !ride
+    this.motorPool.root.visible = !!ride
+    if (ride) this.motorPool.update(w, dt, f, stage.low)
+    const modelFor = (seat: number) => (ride ? this.motorPool.models[vehicleIndex(w, seat)] : this.vehicle)
+    const seated = p.seat >= 0,
+      kart = p.kart >= 0
+    this.banner.visible = w.join && w.step === 'meet'
+    const dusk = w.stop === 9
+    ;(this.scene.background as T.Color).setHex(dusk ? 0xd69b84 : 0xa5d6f5)
+    this.sun.color.setHex(dusk ? 0xfea473 : 0xffebcd)
+    const room = p.x > 81 && p.z > -24.6
+    const indoor = (p.x > 14.4 && p.x < 81 && p.z > -24.6) || (room && w.stop !== 6)
+    if (!this.loading && (w.step !== 'meet' || p.x > 32)) {
+      this.loading = true
+      import('./equipment').then((m) => {
+        this.equipment = new m.Equipment(this.scene, cam, s.full)
+      })
+    }
+
+    const mount = p.inside && w.step === 'activity' && w.stop === 8 && !p.finish
+    const saddle = bullFrame(w, p, now)
+    const charter = w.stop === 6 ? voyage(w, now) : undefined
+    const pursuit = w.raid?.pursuit
+    const tail = p.seat >= 0 && pursuit?.roads?.[vehicleIndex(w, p.seat)]
+    const marine = w.raid?.pursuit?.kind === 'sea' ? w.raid.pursuit : undefined
+    const ski = marine?.boarded[subject] ? marine.craft[subject] : undefined
+    const fishing = p.inside && !!charter
+    const deck = charter ? deckHeight(w, now, stage.reduced) : 0
+    const pullback = fishing && !stage.reduced ? charter!.wake ** 2 : 0
+    const heading = ski ? ski.yaw : seated ? vehicleOf(w, p.seat).yaw : kart ? p.angle : 0
+    if (!this.loaded && (w.step !== 'meet' || v.z < -12 || p.x > 10)) {
+      this.loaded = true
+      import('./circuit').then((mod) => {
+        this.startingLights = mod.circuit(this.kartHall)
+        this.karts = names.map((_, k) => mod.kart(this.kartHall, k))
+      })
+    }
+    this.kartHall.visible = p.x < 110
+    this.startingLights?.color.setHex(
+      w.step === 'race'
+        ? 0x35ff89
+        : w.step === 'grid' && w.trackStart
+          ? w.trackStart - now > 1000
+            ? 0xff3025
+            : 0xffbd00
+          : 0x353c44,
+    )
+    stage.gl.shadowMap.enabled = !stage.software && !stage.low && !indoor
+    this.sun.position.set(p.x - 21, 36, p.z - 17)
+    this.sun.target.position.set(p.x, 0, p.z)
+    this.sun.intensity = indoor ? 0.54 : dusk ? 1.36 : 2.38
+    this.ambient.intensity = indoor ? 2.26 : dusk ? 1.12 : 1.76
+    if (room && w.stop === 9) {
+      this.sun.intensity = 0.26
+      this.ambient.intensity = 0.96
+      this.ambient.color.setHex(0xffc68e)
+    } else this.ambient.color.setHex(0xe4f4ff)
+    if (room && w.stop === 2) this.ambient.intensity = 1.25
+    cam.aspect = innerWidth / innerHeight
+    cam.fov = cam.aspect < 0.84 ? 88 : 71
+    cam.updateProjectionMatrix()
+    const mode = [subject, !!ski, mount, p.seat, p.kart, p.inside, w.step === 'squad'].join()
+    if (mode !== this.mode) {
+      this.switchAt = this.mode ? ts : ts - 1000
+      this.mode = mode
+      this.from.copy(cam.position)
+      this.previous = cam.rotation.y
+      this.azimuth = heading
+    }
+    const u = clamp((ts - this.switchAt) / (stage.reduced ? 104 : 658), 0, 1),
+      e = u * u * (3 - 2 * u)
+    this.vehicle.position.lerp(
+      this.arrivals.set(v.x, w.raid?.pursuit?.roads?.[0]?.hide ? drivewayHeight(v.z) : 0.008, v.z),
+      f,
+    )
+    this.vehicle.rotation.y += angle(-v.yaw - this.vehicle.rotation.y) * f
+    if (this.van) {
+      const { hinges, slide, wheels, steering } = this.van
+      if (steering) {
+        this.grip ??= wheelGrip(steering)
+        this.grip.visible = p.seat === 0 && !this.response.arresting && !tail
+        steering.rotation.z +=
+          (-0.89 * (w.step === 'road' || w.step === 'hunt' ? w.wheel || 0 : 0) - steering.rotation.z) * f
+      }
+      hinges.forEach((h, j) => {
+        const d = (j ? 1 : -1) * (w.doors[j] ? 1.21 : 0)
+        h.rotation.y += clamp(d - h.rotation.y, -dt * 0.0036, dt * 0.0036)
+      })
+      slide.position.z += clamp((w.doors[2] ? 1.92 : 0) - slide.position.z, -dt * 0.0035, dt * 0.0035)
+      slide.position.x = Math.min(1, slide.position.z * 7) * 0.184
+      for (const tire of wheels) tire.rotation.x -= v.speed * dt * 0.0027
+    }
+    this.karts.forEach((obj, k) => {
+      const q = w.people.find((a) => a.kart === k) || w.raid?.karts.find((a) => a.kart === k)
+      const to = q || grid(k)
+      obj.visible = !!q || (!w.stop && w.step !== 'return')
+      if (!q || obj.position.x === 0) obj.position.set(to.x, 0.022, to.z)
+      else obj.position.lerp(this.arrivals.set(to.x, 0.022, to.z), f)
+      obj.rotation.y += angle(-(q ? q.angle : pi / 2) - obj.rotation.y) * (q ? f : 1)
+    })
+    for (let i = 0; i < 6; i++) {
+      const a = stage.actors[i],
+        q = w.people[i],
+        g = this.people[i],
+        sitting = q.seat >= 0,
+        driving = q.kart >= 0,
+        chair = chairAt(ride, Math.max(0, q.seat)),
+        vehicle = modelFor(q.seat)
+      const hide = w.raid?.hiding?.[i]
+      g.visible =
+        active(s.players[i]) &&
+        (!!hide ||
+          (i === subject
+            ? !!tail || !!ski || pullback > 0.24
+            : dist(p, q) > (seated ? 0.39 : kart ? 1.7 : 0.79)))
+      if (w.step === 'house' && (p.inside || q.inside)) g.visible = false
+      if (
+        g.visible &&
+        Math.hypot(g.position.x - cam.position.x, g.position.z - cam.position.z) < 0.54 &&
+        !seated &&
+        !kart
+      )
+        g.position.set(q.x, 0.13, q.z)
+      const pad = this.shade[i]
+      pad.visible = g.visible && !sitting && !driving
+      if (!g.visible) continue
+      const bull = w.step === 'activity' && w.stop === 8 && q.inside && !q.finish
+      const jet = marine?.boarded[i] ? marine.craft[i] : undefined
+      const elev = jet
+        ? skiHeight(i, now, stage.reduced) - 0.16
+        : marine && !w.raid!.escaped?.[i]
+          ? 0.55
+          : sitting
+            ? seatHeight[ride] - 1.416
+            : driving
+              ? -0.227
+              : bull
+                ? 0.994
+                : w.stop === 6 && q.inside
+                  ? deck
+                  : pavement(q)
+                    ? 0.14
+                    : 0.025
+      const body = jet ? jet.yaw : sitting ? vehicleOf(w, q.seat).yaw + chair.yaw : driving ? q.angle : bull ? pi : q.yaw
+      if (sitting) {
+        g.position.set(chair.x, elev, chair.z).applyQuaternion(vehicle.quaternion).add(vehicle.position)
+      } else if (jet) {
+        // Attach the rider and camera to the same craft transform, including at full throttle.
+        g.position.set(jet.x, elev, jet.z)
+        g.rotation.y = pi - jet.yaw
+      } else if (charter && q.inside) g.position.set(q.x, deck, charter.z)
+      else if (w.stop === 8 && q.inside && q.finish)
+        g.position.lerp(this.arrivals.set(q.x + 1.1, 0.65, q.z), f)
+      else g.position.lerp(this.arrivals.set(q.x, elev + (q.lift || 0), q.z), f)
+      g.rotation.y += angle(pi - body - g.rotation.y) * f
+      pad.position.copy(g.position)
+      a.fit(s.players[i].gear, i === 5 && !w.join ? -1 : s.outfit)
+      const playing = w.step === 'activity' && q.inside
+      a.animate(
+        stage.reduced ? 0 : ts / 1000 + i * 1.721,
+        bull
+          ? 'bull'
+          : playing && w.stop === 2
+            ? 'tag'
+            : playing && w.stop === 4
+              ? 'throw'
+              : playing && w.stop === 6 && q.carry === 6
+                ? 'fish'
+                : sitting || driving
+                  ? 'sit'
+                  : q.speed > 0.1
+                    ? 'jog'
+                    : w.step === 'places' && s.order[0] === names[i]
+                      ? 'cheer'
+                      : 'idle',
+        bull && !stage.reduced ? -q.energy : 0,
+      )
+      if (hide?.inside) {
+        enterShelter(a, g, hide, q, now)
+        pad.visible = g.visible
+        pad.position.set(g.position.x, elev, g.position.z)
+      } else posture(a, g, q, i, w, now)
+      if (jet && a.j.head) {
+        a.j.chest.rotation.x = 0.24
+        for (const d of ['L', 'R']) {
+          a.j['thigh' + d].rotation.x = -1.34
+          a.j['shin' + d].rotation.x = 1.58
+          a.j['upper_arm' + d].rotation.x = -0.92
+          a.j['forearm' + d].rotation.x = -0.46
+        }
+      }
+      g.rotation.z = 0
+      if (bull && !stage.reduced) {
+        const motion = bullFrame(w, q, now)
+        g.rotation.x = motion.pitch * 0.72
+        g.rotation.z = motion.roll * 0.58
+      }
+      if (playing && w.stop === 6 && q.work && a.j.handL && !stage.reduced) {
+        const swing = castFrame(q, now).swing
+        a.j.upper_armL.rotation.x -= swing * 0.85
+        a.j.forearmL.rotation.x -= swing * 0.55
+      }
+    }
+    if (seated) {
+      const chair = chairAt(ride, p.seat),
+        vehicle = modelFor(p.seat)
+      this.position
+        .set(chair.x, seatHeight[ride], chair.z + 0.058)
+        .applyQuaternion(vehicle.quaternion)
+        .add(vehicle.position)
+      this.azimuth = -vehicle.rotation.y
+    } else if (kart && this.karts[p.kart]) {
+      const k = this.karts[p.kart]
+      this.position.set(0, eye(p, subject), 0.19).applyQuaternion(k.quaternion).add(k.position)
+      this.azimuth = -k.rotation.y
+    } else {
+      this.position.lerp(
+        this.arrivals.set(
+          p.x + (w.stop === 8 && p.inside && p.finish ? 1.1 : 0),
+          eye(p, subject) + (mount ? 0.52 : fishing ? deck - 0.14 : 0),
+          fishing ? charter!.z : p.z,
+        ),
+        fishing || u === 0 || ts - this.switchAt === 1000 ? 1 : f,
+      )
+      this.azimuth = heading
+    }
+    cam.position.lerpVectors(this.from, this.position, e)
+    if (!stage.reduced) cam.position.y += 0.057 * Math.sin(pi * e)
+    const yaw = -(own ? c.yaw : p.yaw) - this.azimuth
+    cam.rotation.set(
+      (own ? c.pitch : p.pitch) + (mount && !stage.reduced ? saddle.pitch * 0.42 : 0),
+      this.previous + angle(yaw - this.previous) * e,
+      mount && !stage.reduced ? -0.37 * saddle.roll - 0.082 * p.energy : 0,
+      'YXZ',
+    )
+    if (ski) {
+      cam.position.set(ski.x - Math.sin(ski.yaw) * 4.3, 2.85, ski.z + Math.cos(ski.yaw) * 4.3)
+      cam.rotation.set((own ? c.pitch : p.pitch) - 0.16, -ski.yaw - (own ? c.yaw : p.yaw), 0, 'YXZ')
+    } else if (marine && !w.raid!.escaped?.[subject]) {
+      cam.position.set(p.x, 2.1, p.z)
+      cam.rotation.set(-0.25, Math.PI - (own ? c.yaw : p.yaw), 0, 'YXZ')
+    }
+    if (pullback > 0) {
+      // Rise past the wheelhouse before pulling back to show the full crew.
+      const side = charter!.returning ? -1 : 1
+      cam.position.x += (stopX(w.trip) + side * 5.5 - p.x) * pullback
+      cam.position.y += 4.4 * Math.sqrt(pullback)
+      cam.position.z -= 9.8 * pullback
+      cam.rotation.y += angle(pi - side * 0.46 - cam.rotation.y) * pullback
+      cam.rotation.x += (-0.43 - cam.rotation.x) * pullback
+    }
+    if (!stage.reduced) {
+      const body = kart ? p : vehicleOf(w, p.seat),
+        age = now - (body.bumpAt ?? -10000)
+      if ((kart || seated) && age >= 0 && age < 390) {
+        const v = (body.bump || 0) * Math.pow(1 - age / 390, 2)
+        cam.rotation.z += Math.sin(age * 0.056) * v * 0.06
+        cam.position.y += 0.082 * v * Math.sin(age * 0.042)
+      }
+      cam.rotation.z += (p.sway || 0) * 0.19
+      if (
+        w.step === 'meet' &&
+        w.chase &&
+        w.chase.holder >= 0 &&
+        (subject === 5 || w.chase.holder === subject)
+      )
+        cam.rotation.z += Math.sin(now * 0.017) * 0.024
+    }
+    if (tail) pursuitCamera(cam, w, subject, now, own ? c.yaw : p.yaw, stage.reduced)
+    this.traffic.update(w, cam, f)
+    if (hiding) {
+      hideCamera(cam, w, hiding, p, now, own ? c.yaw : p.yaw, own ? c.pitch : p.pitch, stage.reduced)
+      if (hiding.inside) this.position.set(hiding.entry.x, 1.62, hiding.entry.z)
+    }
+    this.people.forEach((g) => {
+      if (
+        g.visible &&
+        Math.hypot(g.position.x - cam.position.x, g.position.z - cam.position.z) <
+          (kart ? 1.51 : seated ? 0.42 : 0.82)
+      )
+        g.visible = false
+    })
+    this.labels.forEach((tag, i) => {
+      const g = this.people[i],
+        p = w.people[i]
+      tag.visible =
+        g.visible &&
+        i !== subject &&
+        !w.raid?.hiding?.[i]?.inside &&
+        pullback < 0.1 &&
+        p.seat < 0 &&
+        g.position.distanceTo(cam.position) > 2.42 &&
+        g.position.distanceTo(cam.position) < 15
+      if (tag.visible) {
+        tag.position.copy(g.position)
+        tag.position.y +=
+          p.kart >= 0 ? 1.71 : p.stance === 'prone' ? 0.76 : p.stance === 'crouch' ? 1.58 : 2.244
+        tag.quaternion.copy(cam.quaternion)
+      }
+    })
+    const roomOwner = w.step === 'house' && arrestAge(w.people[c.me], now) >= 0 ? c.me : subject
+    this.equipment?.update(w, roomOwner, now)
+    this.equipment?.otherPlayers(w, stage.actors, this.people, c.clock())
+    this.response.update(s, c.clock(), c.me, cam, this.people, stage.actors, stage.reduced)
+    if (this.response.arresting) {
+      for (const tag of this.labels) tag.visible = false
+      if (this.equipment) {
+        this.equipment.hand.visible = false
+        this.equipment.laser.visible = false
+      }
+    }
+    this.partyView.update(
+      w,
+      subject,
+      this.people,
+      now,
+      this.response.arresting || (w.step === 'house' && p.inside),
+    )
+    for (let j = 0; j < 6; j++) {
+      const actor = this.people[j]
+      if (this.response.arresting || w.people[j].arrestedAt !== undefined) {
+        this.shade[j].visible = actor.visible
+        this.shade[j].position.copy(actor.position)
+      }
+    }
+    updateLighting(this.scene, w, p, stage.low || stage.software, stage.reduced ? 0 : ts)
+    stage.gl.render(this.scene, cam)
+  }
+}

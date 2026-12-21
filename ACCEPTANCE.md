@@ -1,0 +1,53 @@
+# First-person acceptance matrix
+
+This document covers the playable simulator. The previous build used staged cameras and timed button prompts. Its older regression tests exercise some shared rules, but they do not establish that a physical activity works.
+
+Evidence comes from the current Vitest suite, asset decoding, an instrumented SDK pilot using ordinary client inputs, two separate WebSocket clients plus a spectator, and Playwright with desktop and touch-emulated Chrome. No physical phone was available. No row is marked **verified on real devices**.
+
+| Scope | Status | Evidence or boundary |
+|---|---|---|
+| Browser build, server and local launch | verified in automated test | TypeScript, Vite, running local server and Chrome |
+| Reference inspection | implemented but not verified | Sampled nine moments of Water Street.mp4 and inspected the private scene in background Blender. No visual approval or exact likeness claim |
+| Six named cast members, skins, head and hands | verified in automated test | Six GLBs, 23 joints each, 384,137 triangles total |
+| Cargo van exterior, cab and separate doors and wheels | verified in automated test | Eight exported meshes. Browser frames outside, at door and inside |
+| Natural hand placement, all outfit fits, contact and shadows | implemented but not verified | Procedural poses. Occasional clipping or floating accessories, especially in seats |
+| Private room, 1–6 seats, unique claims, fill, spectators, solo | verified in automated test | In-process seat tests and live Colyseus rooms. Two concurrent drivers on different karts |
+| Nickname, host, join and browser refresh | verified in automated test | Desktop host, touch-emulated guest, independent sessions |
+| Shared movement, door states, seat occupancy, van position | verified in automated test | Independent socket observations and Chrome boarding |
+| Host transfer, same seat and gear on reconnect, NPC driver and takeover | verified in automated test | Room and simulation tests. Mid-drive drop brakes the van |
+| Public and invite-only online games | verified in automated test | Two isolated Chrome contexts on the live HTTPS address. WSS, private link join, separate seats, public discovery, choosing mopeds, reaching the chase and refreshing during play. SDK checks solo exclusion, host transfer and room removal. Six clients and one spectator on the live link saw the same six-moped start. |
+| Six simultaneous physical devices, real iOS and Android, mobile frame rates | unverified | Desktop and emulated touch only. Follow online or LAN steps in README. |
+| Touch-only walk, look, context, throttle and brake, orientation | verified in automated test | Independent two-finger inputs checked against spectator state, tiny stick movement, walking while looking, Grab, Aim, crouch and stand, rotation release, independent steering, gas-to-brake slide and cancellation. Layout fixtures cover 12 viewports × 11 scenes × two sizes. Physical devices still unverified. |
+| Full mobile-only lap, high latency, browser background suspension, accessibility review | implemented but not verified | Shared input model, sensitivity, captions, reduced graphics and reduced motion. More device testing needed |
+| Shared server clock, bounds, input sequences, role and proximity checks | verified in automated test | Tests reject duplicate input, closed-door seating, premature boarding and reverse lap |
+| Timed polls, vote reveals, equipment, ties and missed ballots, Vince setup | verified in automated test | Ballot rules and live three-vote route. Setup and Quick Start can select presets |
+| Five fully different morning maps, all seasons with weather simulation | not implemented | A common street has different signs, set dressing, seasonal foliage |
+| Opening drive | verified in automated test | All ten rides, position marker, manual exit and touch steering. Speed warnings and SWAT interruption checked in simulation |
+| Outfit and kit | verified in automated test | One use per player. Meter bounds, group costs and seated visibility checked |
+| Opening chase, grip, escapes and rewards | verified in automated test | Real input checks for a grab, struggle, release, extra visibility and rush charges. Desktop and touch-emulated Chrome captures |
+| All ten selectable rides | verified in automated test | Different bodies, seat transforms and steering. Small rides use separate synchronized vehicles. Six real players have not tested the convoy together |
+| Continuous road, parking, exiting and entering | verified in automated test | Bends, work zones, vehicle contact, parking, reset and later routes exercised in simulation |
+| Traffic and suspension | not implemented | The game uses arcade handling and collision response. There is no independent moving traffic simulation |
+| Indoor kart race | verified in automated test | Three laps, 30 forward gates, bounce, boost pads and synchronized results |
+| Laser tag | verified in automated test | Countdown, spaced starts, line of sight, one point per hit and temporary shields |
+| Axe sport | verified in automated test | Nine attempts, moving targets, height and final bonus |
+| Fishing | verified in automated test | Boarding, sail out, cast range, fish weight, tension, SWAT interruption and sail back |
+| Bull | verified in automated test | Grip, lean, escalating force and remount |
+| Four food stops | verified in automated test | Separate five-step actions, Sus adjustments, boost and Brain Freeze |
+| SWAT searches | verified in automated test | Searchers, line of sight, exposure, cover, repeat dispatch, detection and arrest. Transport motion checked in automated tests. Helicopter approach also seen in Chrome |
+| Personal calls, reports, phone drops and bystander alerts | verified in automated test | Two independent network clients agreed on call timing, rejection at a distance, the phone drop, reaction, Sus and arrival. Intent stays on the server |
+| Camera detection and random street populations | verified in automated test | Seeded per room and location. Reports from a camera are independent of phone calls. Repeats are possible |
+| Mid-event interruptions | verified in automated test | Pause and restore activity clocks, positions, seat assignments and race progress. Search can begin in any playable stage. Lobbies, voting, results, drafts and ending scenes are excluded |
+| Stalled driver, parking limits, kart steering, timeouts, bot failures and bedroom noise | verified in automated test | Regression suite includes a full simulated day after a driver handover, collisions and a steered lap |
+| Water, hand warmers and rotisserie chicken | implemented but not verified | One contextual use per player for Brain Freeze, slower detection or recovery. Full combinations need balance tests |
+| Groom's Call, special rematch, bespoke gag for every prop | not implemented | No simulator bonus round or custom physical effect for every prop |
+| Five drafts and cumulative gear | verified in automated test | Item previews, visible queue, server order, no repeats, five-second human timeout and first-place picks. Same assignments after reconnect |
+| Individual bedrooms, random tasks, wake meters, instant loss, group win and wedding | verified in automated test | Random layout, three interaction types, hazards, visibility, both sleepers, personal arrest and full route to recap. Rules cover Vince alone, group win and losses |
+| SWAT arrest and spectator transition | verified in automated test | Captured a street arrest in Chrome and phone emulation, including raised hands, cuffing, escort and spectator view. This replaces the old photo booth concept |
+| Bedroom arrest staging on physical phones | implemented but not verified | Individual noise and pass results. No physical phone test |
+| Rematch, lobby settings, music, effects and voice levels | implemented but not verified | Existing controls retained. Original synthetic cues. No real voice cloning |
+| Content loading, missing asset handling and light mode | implemented but not verified | Cast loads up front, GLB van on arrival, circuit and later builders imported as needed. No measured mobile memory budget |
+| Development scenarios and wardrobe | implemented but not verified | Development-only lab and wardrobe. Production runs always start from the room lobby |
+| Length and balance | implemented but not verified | Simulated driving alone takes roughly 3–6 minutes depending on the vehicle. Human session length, difficulty and fine movement need playtesting |
+
+Run the commands in [README.md](README.md) for repeatable checks. `tests/street.test.ts` exercises the simulator, `tests/logic.test.ts` includes older cue-mode regression fixtures, `tests/review-rules.test.ts` covers priority fixes, `tests/witnesses.test.ts` and `tests/witness-room.ts` cover street incidents, `tests/road-room.ts` compares two network clients, `tests/road-browser.mjs` covers the browser and touch checks and `tests/day.ts` records the itinerary with a spectator. The test-only pilot sends the same controls players use. Its screenshots include the spectator label.

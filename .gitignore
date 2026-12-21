@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.tmp/
+private/
+test-results/
+playwright-report/
+.env*
+.vercel/
+output/
+*.log
+*.blend*
+server/rooms.cjs

@@ -1,0 +1,423 @@
+#fp .vitals {
+  align-items: flex-start;
+  gap: 5px;
+}
+#fp .vitals button {
+  height: 44px;
+  width: 49px;
+}
+#fp #stats {
+  width: 174px;
+  max-width: none;
+  padding: 8px 10px;
+  line-height: 1;
+  display: grid;
+  gap: 6px;
+}
+#stats [role='meter'] {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px;
+  font:
+    800 13px/1 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+#stats [role='meter'] span {
+  color: var(--tint);
+}
+#stats [role='meter'] i {
+  grid-column: 1/-1;
+  background: #f6fcff30;
+  height: 7px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+#stats [role='meter'] i:after {
+  content: '';
+  display: block;
+  width: var(--fill);
+  height: 100%;
+  background: var(--tint);
+  transition: width 0.22s ease-out;
+}
+#fp #map {
+  top: calc(var(--top) + 77px);
+  width: 174px;
+  height: 116px;
+  right: calc(max(var(--gap), env(safe-area-inset-right)) + 54px);
+}
+#fp #pack {
+  top: calc(var(--top) + 49px);
+  right: max(var(--gap), env(safe-area-inset-right));
+  height: 45px;
+  width: 49px;
+  padding: 0;
+  font:
+    800 14px 'Barlow Condensed',
+    sans-serif;
+  color: #ffd35e;
+}
+#fp #pack[aria-expanded='true'] {
+  background: #ffce4a;
+  color: #102139;
+}
+#fp #contents {
+  right: max(var(--gap), env(safe-area-inset-right));
+  top: calc(var(--top) + 100px);
+  z-index: 7;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  width: min(300px, 87vw);
+  border-radius: 15px;
+  box-shadow: 0 8px 24px #0004;
+  background: #10253b;
+  pointer-events: auto;
+  border: 1px solid #ffffff66;
+}
+#contents strong {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: #ffd35e;
+}
+#fp #contents button {
+  display: grid;
+  text-align: left;
+  justify-content: stretch;
+  gap: 4px;
+  background: #ffffff10;
+  line-height: 1.1;
+  padding: 10px;
+  color: #fffbea;
+  font-size: 16px;
+}
+#contents button span {
+  font-size: 13px;
+  font-weight: 500;
+}
+#fp #contents button:disabled {
+  opacity: 0.55;
+}
+#fp #journey {
+  max-width: min(35%, 395px);
+}
+#fp #lights,
+#fp #lap {
+  background: #101e2df5;
+  box-shadow: 0 7px 20px #09152450;
+  left: 50%;
+  transform: translateX(-50%);
+  font:
+    900 32px/1 'Barlow Condensed',
+    sans-serif;
+  display: flex;
+  align-items: center;
+  border-radius: 18px;
+  padding: 12px 20px;
+  gap: 12px;
+  border: 2px solid #ffffff99;
+  top: 30%;
+}
+#fp #lights span {
+  background: #344149;
+  border: 4px solid #060e14;
+  border-radius: 50%;
+  width: clamp(32px, 5vw, 56px);
+  aspect-ratio: 1;
+}
+#fp #lights b {
+  min-width: 44px;
+  text-align: center;
+}
+#lights[data-signal='red'] span:nth-child(1) {
+  --light: #ff4236;
+}
+#lights[data-signal='amber'] span:nth-child(2) {
+  --light: #ffbf25;
+}
+#lights[data-signal='green'] span:nth-child(3) {
+  --light: #34f68d;
+}
+#fp #lights span:nth-child(n) {
+  background: var(--light, #35414b);
+  box-shadow: 0 0 22px var(--light, transparent);
+}
+#fp #lap {
+  top: calc(var(--top) + 8px);
+  font-size: 24px;
+  color: #ffd35e;
+  padding: 8px 16px;
+  border-radius: 12px;
+  white-space: nowrap;
+}
+#fp:has(#lap:not([hidden])) #notice {
+  top: calc(var(--top) + 61px);
+}
+#fp.hunting #navpoint {
+  border: 2px solid #fff5c5;
+  letter-spacing: 0.04em;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 17px;
+}
+#fp.arrest :is(#pack, #contents, #lap, #lights) {
+  display: none;
+}
+@media (max-width: 920px), (max-height: 500px) {
+  #fp #stats {
+    width: 121px;
+    gap: 5px;
+    padding: 6px 7px;
+  }
+  #stats [role='meter'] {
+    font-size: 11px;
+    gap: 3px;
+  }
+  #stats [role='meter'] i {
+    height: 5px;
+  }
+  #fp #map {
+    width: 121px;
+    height: 80px;
+    top: calc(var(--top) + 60px);
+  }
+  #fp #journey {
+    max-width: 31%;
+  }
+  #fp #lights {
+    padding: 8px 12px;
+    gap: 7px;
+    font-size: 26px;
+  }
+  #fp #lap {
+    font-size: 19px;
+  }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  #fp #journey {
+    max-width: calc(100% - 198px);
+    padding: 8px 9px;
+  }
+  #fp #task {
+    font-size: 20px;
+  }
+  #fp #goal {
+    font-size: 11px;
+  }
+  #fp #map {
+    right: max(var(--gap), env(safe-area-inset-right));
+    width: 114px;
+    height: 76px;
+    top: calc(var(--top) + 62px);
+    margin-right: 54px;
+  }
+  #fp #notice,
+  #fp:has(#lap:not([hidden])) #notice {
+    top: calc(var(--top) + 148px);
+    width: max-content;
+  }
+  #fp #lap {
+    left: var(--gap);
+    transform: none;
+    top: calc(var(--top) + 97px);
+  }
+  #fp.hunting #navpoint {
+    top: 38%;
+    font-size: 14px;
+  }
+  #fp #lights {
+    top: 40%;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #fp #map {
+    height: 56px;
+    width: 84px;
+  }
+  #fp #contents {
+    top: var(--top);
+    right: calc(var(--gap) + 56px);
+    width: 240px;
+    padding: 8px;
+    gap: 5px;
+  }
+  #fp #contents button {
+    padding: 7px;
+  }
+  #fp #navpoint {
+    top: 38%;
+  }
+  #fp #lights {
+    top: 32%;
+  }
+}
+@media (max-width: 360px) {
+  #fp #stats {
+    width: 108px;
+    letter-spacing: 0;
+  }
+  #fp #journey {
+    max-width: calc(100% - 182px);
+  }
+  #fp #map {
+    width: 105px;
+    height: 70px;
+  }
+}
+
+#fp.touch:not(.bedroom) #map {
+  right: calc(max(var(--gap), env(safe-area-inset-right)) + 54px);
+  margin-right: 0;
+}
+#fp.bedroom #sleepers {
+  right: calc(max(var(--gap), env(safe-area-inset-right)) + 54px);
+  top: calc(var(--top) + 77px);
+}
+#fp.bedroom #map {
+  right: calc(max(var(--gap), env(safe-area-inset-right)) + 54px);
+  margin-right: 0;
+  top: calc(var(--top) + 182px);
+}
+@media (max-width: 920px), (max-height: 520px) {
+  #fp.bedroom #sleepers {
+    top: calc(var(--top) + 60px);
+  }
+  #fp.bedroom #map {
+    top: calc(var(--top) + 135px);
+  }
+}
+@media (max-width: 430px) {
+  #fp.bedroom #sleepers,
+  #fp.bedroom #map {
+    width: 120px;
+  }
+  #fp.bedroom #sleepers {
+    font-size: 10px;
+  }
+  #fp.bedroom #map {
+    height: 80px;
+  }
+}
+
+/* Keep the two holds on opposite sides of the phone. */
+#fp.touch.hunting.driving #use {
+  left: var(--left);
+  right: auto;
+  width: var(--rail);
+  max-width: 40vw;
+  padding: 4px 7px;
+  font-size: 16px;
+}
+#fp.touch.hunting.driving #aux {
+  left: auto;
+  right: var(--right);
+  width: var(--cluster);
+  max-width: var(--cluster);
+  justify-content: flex-end;
+}
+#fp.touch.hunting.driving #aux button {
+  min-width: 30%;
+}
+@media (max-width: 360px) {
+  #fp.touch.hunting.driving #use {
+    font-size: 14px;
+  }
+}
+
+/* Leave the whole bottom row clear of prompts, sticks and pedals. */
+#fp {
+  --face: 36px;
+  --strip-edge: max(6px, env(safe-area-inset-bottom));
+  --strip-height: calc(var(--strip-edge) + var(--face) + 18px);
+}
+#fp:not(.touch) {
+  --bot: var(--strip-height);
+}
+#fp.touch {
+  --face: clamp(26px, 7.7vw, 32px);
+  --base: var(--strip-height);
+}
+#fp #crewStrip {
+  z-index: 1;
+  left: 50%;
+  bottom: var(--strip-edge);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #ffffff3b;
+  background: #0e2031eb;
+  border-radius: 99px;
+  padding: 3px 5px;
+  box-shadow: 0 2px 8px #0c203355;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#crewStrip strong {
+  margin: 0 5px;
+  font: 800 clamp(14px, 2vw, 17px)/1 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+#crewStrip span {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: var(--face);
+  height: var(--face);
+  background: #466076;
+  border: 2px solid #6ee8d5;
+  border-radius: 50%;
+  overflow: hidden;
+}
+#crewStrip img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.13);
+}
+#crewStrip .self {
+  border-color: var(--mark);
+  background: #906525;
+}
+#crewStrip .busted {
+  border-color: #ff424b;
+  background: #392932;
+}
+#crewStrip .busted img {
+  filter: grayscale(1) brightness(0.72);
+}
+#crewStrip .busted::after {
+  content: '';
+  position: absolute;
+  width: 115%;
+  height: 3px;
+  background: #ff424b;
+  transform: rotate(-45deg);
+  box-shadow: 0 0 2px #560412;
+}
+#crewStrip .safe::after {
+  content: '✓';
+  position: absolute;
+  inset: auto 0 0;
+  text-align: center;
+  line-height: 1;
+  color: #85ffe1;
+  text-shadow: 0 1px 3px #061223;
+}
+#fp.arrest #custody {
+  padding-bottom: var(--strip-height);
+}
+@media (max-height: 500px) {
+  #fp.touch, #fp:not(.touch) {
+    --strip-edge: max(3px, env(safe-area-inset-bottom));
+    --face: 24px;
+  }
+  #fp #crewStrip {
+    gap: 2px;
+    padding: 2px 4px;
+  }
+}

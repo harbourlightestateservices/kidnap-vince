@@ -1,0 +1,166 @@
+#fp:not([data-activity]) #activity,
+#fp:not([data-activity='2']) #tagStart,
+#fp[data-activity='6'].sailing .cross,
+#tagStart:empty,
+#activity[data-mode='tag'] .track,
+#fp[data-activity] :is(#action, #gauge, #map),
+#fp[data-activity]:not([data-activity='2'], [data-activity='4'], [data-activity='6']) .cross,
+#fp.touch:is([data-activity='1'], [data-activity='3'], [data-activity='4'], [data-activity='6']) #joystick {
+  display: none !important;
+}
+#tagStart {
+  inset: 34% 0 auto;
+  color: var(--mark);
+  text-align: center;
+  font: 900 clamp(54px, 14vh, 116px)/1 'Barlow Condensed', sans-serif;
+  text-shadow: 0 4px 0 #09172e, 0 0 28px #090d1c;
+}
+#fp[data-activity='2'].shielded {
+  box-shadow: inset 0 0 52px #33e8ff99;
+}
+#activity[data-mode='tag'] #playHint {
+  margin-top: 6px;
+}
+#fp[data-activity='2'].counting #use {
+  display: none !important;
+}
+#fp #activity {
+  left: 50%;
+  bottom: max(calc(var(--bot) + 56px), 10vh);
+  transform: translateX(-50%);
+  background: var(--glass);
+  border: 1px solid #e7efef54;
+  border-radius: 12px;
+  box-shadow: 0 4px 18px #09203230;
+  padding: 12px 17px 10px;
+  width: min(350px, 91vw);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  line-height: 1.12;
+}
+#activity > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font:
+    800 22px/1 'Barlow Condensed',
+    sans-serif;
+}
+#playScore {
+  color: var(--mark);
+  white-space: nowrap;
+}
+#playHint {
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+#activity .track {
+  position: relative;
+  margin: 11px 2px 10px;
+  background: #45586d;
+  height: 10px;
+  border-radius: 5px;
+}
+#activity .track span,
+#activity .track i {
+  position: absolute;
+  background: #50e2b8;
+  border-radius: 3px;
+}
+#activity .track span {
+  inset: 0 calc(100% - var(--hi)) 0 var(--lo);
+}
+#activity .track i {
+  left: var(--cursor);
+  top: -4px;
+  width: 5px;
+  height: 18px;
+  background: #fff;
+  border: 1px solid #10273b;
+  box-shadow: 0 0 0 1px #10273b77;
+  transform: translateX(-50%);
+}
+#activity.warning .track i {
+  background: #ff966c;
+}
+#activity:is([data-mode='steps'], [data-mode='fill']) .track i {
+  display: none;
+}
+#activity:is([data-mode='steps'], [data-mode='fill']) .track span {
+  right: calc(100% - var(--cursor));
+}
+#activity[data-mode='fill'].warning .track span {
+  background: #ff8664;
+}
+#activity[data-mode='baskets'] .track {
+  background: linear-gradient(to right, #ad4872 0 33%, #af976a 33% 66%, #cf803f 66%);
+}
+#fp.touch #activity {
+  bottom: calc(var(--bot) + 147px);
+}
+@media (max-width: 600px), (max-height: 475px) {
+  #fp #activity {
+    width: min(296px, 89vw);
+    padding: 8px 12px;
+  }
+  #activity > div:first-child {
+    font-size: 19px;
+  }
+  #playHint {
+    font-size: 12px;
+  }
+  #activity .track {
+    margin: 9px 2px;
+    height: 8px;
+  }
+  #activity .track i {
+    height: 16px;
+  }
+}
+@media (max-height: 475px) {
+  #fp.touch #activity {
+    bottom: calc(var(--bot) + 8px);
+    width: min(296px, 49vw);
+  }
+  #fp.touch[data-activity] #aux {
+    left: auto;
+    right: var(--gap);
+    bottom: calc(var(--bot) + 82px);
+    max-width: 24vw;
+  }
+}
+/* Keep the throw preview clear of the scoring board and the pocket clear of
+   touch controls, including the water button after a sundae spill. */
+@media (min-width: 830px) {
+  #fp[data-activity='4'] #activity {
+    top: calc(var(--top) + 64px);
+    bottom: auto;
+    right: var(--gap);
+    left: auto;
+    transform: none;
+    width: min(295px, 32vw);
+  }
+}
+@media (max-width: 829px) and (min-height: 476px) {
+  #fp.touch[data-activity] #pocket,
+  #fp.touch[data-activity] #pocket:has(+ #aux:not(:empty)) {
+    top: calc(var(--top) + 68px);
+    bottom: auto;
+    left: auto;
+    right: var(--gap);
+    max-width: min(138px, 36%);
+  }
+  #fp.touch[data-activity='6'] #aux.power {
+    bottom: calc(var(--bot) + 8px);
+  }
+}
+@media (max-height: 475px) {
+  #fp.touch[data-activity] #pocket,
+  #fp.touch[data-activity] #pocket:has(+ #aux:not(:empty)) {
+    bottom: auto;
+    top: calc(var(--top) + 64px);
+    left: auto;
+    right: var(--gap);
+    max-width: 29vw;
+  }
+}

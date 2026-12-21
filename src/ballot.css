@@ -1,0 +1,597 @@
+.sheet.decisions {
+  gap: clamp(6px, 1.2dvh, 12px);
+  max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(18px, env(safe-area-inset-bottom)));
+  padding: clamp(12px, 2.3dvh, 22px);
+  overflow: hidden;
+  width: min(648px, 94vw);
+}
+.sheet.decisions > :not(.gallery, .tallyBody) {
+  flex: none;
+}
+.sheet.decisions .gallery {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overscroll-behavior: contain;
+  grid-auto-rows: max-content;
+  gap: 10px;
+  padding: 4px 5px 8px;
+  scrollbar-color: var(--blue) transparent;
+  scrollbar-width: thin;
+}
+.decisionHeading,
+.draftNote,
+.draftFoot,
+.quickStats,
+.voter,
+.risk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.decisionHeading h2 {
+  margin-top: 3px;
+  font-size: clamp(29px, 4.5dvh, 42px);
+}
+.decisionTime {
+  background: var(--ink);
+  color: var(--gold);
+  font:
+    900 24px/1 'Barlow Condensed',
+    Impact,
+    sans-serif;
+  border-radius: 12px;
+  min-width: 76px;
+  padding: 5px 9px 8px;
+  text-align: center;
+}
+.decisionTime span {
+  font-size: 42px;
+}
+.countTrack {
+  height: 8px;
+  flex: none;
+  background: #d6d4bd;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.countTrack i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: #087e76;
+}
+.myPick .countTrack i,
+.myPick .decisionTime {
+  background: var(--gold);
+  color: var(--ink);
+}
+.urgent .decisionTime,
+.urgent .countTrack i {
+  background: #b53522;
+  color: white;
+}
+.quickStats,
+.decisions p,
+.draftNote,
+.draftFoot {
+  font-size: 14px;
+  color: #274f64;
+}
+.quickStats {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  font-size: 13px;
+  line-height: 1.15;
+}
+.quickStats .rideArt {
+  font-size: 21px;
+}
+.quickStats .risk {
+  margin-left: auto;
+}
+.risk {
+  justify-content: flex-start;
+  gap: 14px;
+  white-space: nowrap;
+}
+.risk b {
+  font-weight: 900;
+}
+.quiet {
+  color: #00665a;
+}
+.loud {
+  color: #a52c18;
+}
+.gallery.pollGrid {
+  grid-template-columns: 1fr 1fr;
+}
+.pollGrid .tile,
+.winningChoice {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  justify-items: start;
+  justify-content: start;
+  align-content: start;
+  text-align: left;
+  column-gap: 12px;
+  row-gap: 3px;
+  padding: 10px 12px;
+  background: #fffcf1;
+  line-height: 1.18;
+}
+.pollGrid .tile:disabled {
+  opacity: 1;
+}
+.pollGrid .tile.selected,
+.pollGrid .tile.selected:enabled:hover,
+.winningChoice {
+  background: #ffdf75;
+}
+.pollGrid .tile.selected::after {
+  content: '✓';
+  color: var(--ink);
+  position: absolute;
+  right: 5px;
+  top: 2px;
+}
+.pollGrid .choiceTitle,
+.winningChoice .choiceTitle {
+  display: contents;
+}
+.choiceArt {
+  display: grid;
+  align-self: center;
+  grid-row: 1 / span 3;
+  place-items: center;
+  width: 46px;
+  font-size: 30px;
+}
+.tile > .choiceTitle,
+.winningChoice .choiceTitle {
+  font-size: 17px;
+  font-weight: 900;
+}
+.tile > .choiceDetail,
+.choiceDetail {
+  grid-column: 2;
+  color: #274f64;
+  font-size: 13px;
+  font-weight: 700;
+}
+.tile > .risk,
+.winningChoice .risk {
+  grid-column: 2;
+  font-size: 12px;
+}
+.pollGrid[data-poll='2'] .tile {
+  min-height: 115px;
+  align-content: center;
+}
+.pollGrid[data-poll='2'] .choiceArt {
+  grid-row: span 2;
+}
+.decisionFooter b {
+  display: block;
+  font-size: 13px;
+}
+.decisionFooter button {
+  flex: none;
+}
+.decisionFooter strong {
+  padding: 9px 0;
+  text-align: right;
+}
+.sheet.tally {
+  width: min(510px, 94vw);
+}
+.tallyBody {
+  overflow: auto;
+}
+.winningChoice {
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  padding: 16px;
+}
+.voter {
+  padding: 12px 6px;
+  border-bottom: 1px solid #132a403d;
+}
+.voter b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.voter i {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+}
+.voter span {
+  text-align: right;
+}
+.voter.agreed span {
+  color: #00665a;
+  font-weight: 900;
+}
+.voters p {
+  margin-top: 10px;
+}
+.sheet.draft.decisions {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(736px, 94vw);
+}
+.draftNote b {
+  font-weight: 900;
+}
+.draftNote span {
+  text-align: right;
+}
+.pickOrder {
+  display: flex;
+  justify-content: center;
+  background: var(--ink);
+  color: white;
+  padding: 4px;
+  list-style: none;
+  margin: 0;
+  border-radius: 13px;
+}
+.pickOrder li {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: 34px 1fr;
+  align-items: center;
+  justify-items: start;
+  column-gap: 5px;
+  padding: 7px 4px;
+  font-size: 13px;
+  border-radius: 9px;
+}
+.pickOrder .picking {
+  background: var(--gold);
+  color: var(--ink);
+}
+.pickOrder small {
+  font-size: 10px;
+}
+.pickOrder .face {
+  grid-row: span 2;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  overflow: hidden;
+}
+.face img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.prizeGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  justify-content: center;
+}
+.prizeGrid:has(.tile:only-child) {
+  grid-template-columns: min(240px, 100%);
+}
+.prizeGrid:has(.tile:nth-child(2):last-child) {
+  grid-template-columns: repeat(2, min(240px, 48%));
+}
+.prizeGrid .tile {
+  background: #fffff7;
+  overflow: hidden;
+  padding: 0 0 8px;
+  justify-content: start;
+  opacity: 1;
+  gap: 5px;
+}
+.prizeGrid .tile:enabled:hover {
+  background: #ffdf75;
+}
+.prizeGrid .tile b {
+  padding: 0 6px;
+  text-wrap: balance;
+}
+.prizeGrid .tile small {
+  margin-top: auto;
+  color: #a52c18;
+}
+.sashShort {
+  display: none;
+}
+.gearPreview {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 100%;
+  height: clamp(68px, 15dvh, 136px);
+  background: radial-gradient(ellipse at center, #e4f9ee, #a6d6d6);
+}
+.gearPreview img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 2px #1723394d);
+}
+.draftFoot .square {
+  position: relative;
+  flex: none;
+  padding: 5px;
+  min-height: 40px;
+  min-width: 42px;
+}
+.draftFoot .sr {
+  overflow: hidden;
+}
+@media (min-width: 741px) and (max-height: 790px) {
+  .pollGrid[data-poll='1'] .tile {
+    padding: 5px 9px;
+    row-gap: 1px;
+  }
+}
+@media (max-width: 740px) {
+  .sheet.decisions {
+    padding: 11px;
+    gap: 7px;
+  }
+  .sheet.decisions .gallery {
+    gap: 8px;
+  }
+  .tile > .choiceTitle {
+    font-size: 15px;
+  }
+  .tile > .choiceDetail {
+    font-size: 12px;
+  }
+  .pollGrid .tile {
+    padding: 8px;
+    gap: 4px;
+  }
+  .tile > .risk,
+  .quickStats {
+    font-size: 11px;
+    gap: 6px;
+  }
+  .pickOrder li {
+    display: flex;
+    flex-direction: column;
+    font-size: clamp(10px, 2.8vw, 13px);
+    padding: 5px 0;
+  }
+  .pickOrder .face {
+    width: 28px;
+    height: 28px;
+  }
+  .draftNote,
+  .draftFoot,
+  .decisionFooter strong,
+  .decisions p {
+    font-size: 12px;
+  }
+  .quickStats .risk {
+    margin-left: 0;
+  }
+  .voter {
+    font-size: 14px;
+    padding: 10px 3px;
+  }
+}
+@media (max-width: 550px) {
+  .decisionHeading h2 {
+    font-size: 28px;
+  }
+  .decisionTime {
+    min-width: 58px;
+    font-size: 18px;
+  }
+  .decisionTime span {
+    font-size: 34px;
+  }
+  .pollGrid .tile {
+    display: flex;
+    gap: 5px;
+    justify-content: start;
+    padding: 7px 4px;
+    text-align: center;
+  }
+  .pollGrid .choiceTitle {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    text-wrap: balance;
+  }
+  .choiceArt {
+    font-size: 25px;
+  }
+  .tile > .risk {
+    margin-top: auto;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 6px;
+    white-space: normal;
+  }
+  .risk span {
+    white-space: nowrap;
+  }
+  .prizeGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .prizeGrid .tile {
+    font-size: 13px;
+    padding-bottom: 4px;
+    gap: 3px;
+  }
+  .pollGrid[data-poll='1'] .choiceTitle {
+    flex-direction: row;
+    font-size: 14px;
+  }
+  .pollGrid[data-poll='1'] .choiceArt {
+    width: 22px;
+    font-size: 20px;
+  }
+  .gearPreview {
+    height: clamp(46px, calc((100dvh - 499px) / 3), 100px);
+  }
+}
+@media (max-height: 680px) {
+  .pickOrder .face {
+    display: none;
+  }
+  .pickOrder li {
+    display: flex;
+    flex-direction: column;
+    padding: 2px;
+  }
+  .sheet.decisions {
+    gap: 5px;
+    padding: 9px;
+  }
+  .decisionHeading h2 {
+    font-size: 25px;
+    margin-top: 1px;
+  }
+  .decisionTime {
+    padding: 3px 8px 5px;
+    font-size: 18px;
+    min-width: 60px;
+  }
+  .decisionTime span {
+    font-size: 32px;
+  }
+  .countTrack {
+    height: 5px;
+  }
+  .prizeGrid .tile {
+    font-size: 13px;
+    gap: 3px;
+    padding-bottom: 4px;
+  }
+  .draftNote,
+  .draftFoot,
+  .decisions p {
+    font-size: 12px;
+  }
+  .draftFoot .square {
+    min-height: 35px;
+    min-width: 38px;
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .sheet.decisions {
+    width: min(780px, 94vw);
+    left: 50%;
+    transform: translate(-50%, -50%);
+    max-height: calc(100dvh - 22px);
+    padding: 8px 12px;
+  }
+  .sheet.decisions .gallery {
+    gap: 7px;
+  }
+  .quickStats .rideArt {
+    display: none;
+  }
+  .quickStats {
+    font-size: 11px;
+  }
+  .pollGrid .tile {
+    padding: 6px;
+  }
+  .prizeGrid .tile {
+    display: grid;
+    grid-template-columns: 35% 1fr;
+    align-content: center;
+    height: clamp(61px, calc((100dvh - 236px) / 2), 135px);
+    padding: 0;
+  }
+  .prizeGrid .tile small {
+    margin: 0;
+  }
+  .gearPreview {
+    grid-row: span 2;
+    height: 100%;
+    min-height: 58px;
+  }
+  .prizeGrid .tile b {
+    padding: 0 4px;
+  }
+  .sashShort {
+    display: inline;
+  }
+  .sashText {
+    display: none;
+  }
+  .voter {
+    padding: 5px;
+    font-size: 13px;
+  }
+  .winningChoice {
+    padding: 8px;
+  }
+  .scenePoll .row {
+    min-height: 31px;
+  }
+  .sheet.scenePoll {
+    width: min(94vw, 680px);
+    display: grid;
+    gap: 5px 15px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    font-size: 14px;
+  }
+  .scenePoll > :not(label) {
+    grid-column: span 3;
+  }
+  .scenePoll label {
+    gap: 2px;
+  }
+  .scenePoll label:has(#scene) {
+    grid-column: span 2;
+  }
+  .scenePoll h3 {
+    font-size: 19px;
+    margin-top: 6px;
+  }
+  .scenePoll select {
+    padding: 5px;
+    min-height: 40px;
+  }
+}
+@media (max-height: 360px) and (orientation: landscape) {
+  .draftFoot {
+    position: absolute;
+    top: 8px;
+    right: 85px;
+  }
+  .draftFoot span {
+    display: none;
+  }
+  .prizeGrid .tile {
+    height: clamp(61px, calc((100dvh - 195px) / 2), 78px);
+  }
+  .voter {
+    padding: 3px 5px;
+  }
+  .winningChoice {
+    padding: 4px;
+  }
+}
+@media (max-height: 650px) and (orientation: portrait) {
+  .sheet.scenePoll {
+    gap: 7px;
+    padding: 10px;
+  }
+  .scenePoll label {
+    gap: 2px;
+  }
+  .scenePoll select {
+    padding: 6px;
+  }
+}

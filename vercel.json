@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci --include=dev --no-fund --no-audit",
+  "buildCommand": "npm run build:vercel -- --git",
+  "outputDirectory": "dist/vercel",
+  "functions": {
+    "api/session.js": {
+      "maxDuration": 60,
+      "includeFiles": "server/rooms.cjs"
+    }
+  },
+  "rewrites": [{ "source": "/api/lobbies", "destination": "/api/session" }],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" }
+      ]
+    }
+  ]
+}

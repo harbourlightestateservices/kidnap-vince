@@ -1,0 +1,48 @@
+{
+  "name": "kidnap-vince-simulator",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx server/index.ts --dev",
+    "test": "vitest run tests",
+    "build": "tsc --noEmit && vite build --outDir dist/current",
+    "start": "tsx server/index.ts",
+    "test:e2e": "node tests/road-browser.mjs",
+    "test:rooms": "tsx tests/road-room.ts",
+    "test:witnesses": "tsx tests/witness-room.ts",
+    "assets": "node tools/assets.mjs",
+    "test:assets": "node tests/assets.mjs",
+    "test:scenes": "tsx tests/day.ts",
+    "build:vercel": "tsc --noEmit && node tools/vercel-build.mjs",
+    "build:online": "tsc --noEmit && vite build --outDir dist/online",
+    "test:touch": "node tests/touch-browser.mjs && node tests/touch-browser.mjs --props",
+    "test:online": "node tests/online-browser.mjs",
+    "test:lobbies": "node tests/lobbies.mjs",
+    "test:http": "node tests/http.mjs",
+    "test:server": "node --import tsx server/local-test.ts",
+    "test:recovery": "node tests/road-browser.mjs"
+  },
+  "dependencies": {
+    "@colyseus/core": "^0.18.30",
+    "@colyseus/sdk": "^0.18.10",
+    "@colyseus/ws-transport": "^0.18.5",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/nunito-sans": "^5.3.1",
+    "@vercel/sandbox": "5.4.1",
+    "express": "^5.3.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "esbuild": "0.28.2",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

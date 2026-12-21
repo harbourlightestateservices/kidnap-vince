@@ -1,0 +1,220 @@
+#fp #checkin,
+#fp #incoming {
+  right: max(var(--gap), env(safe-area-inset-right));
+  z-index: 6;
+  color: #effff9;
+  background: #10283efa;
+}
+#fp #checkin {
+  top: calc(var(--top) + 101px);
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 1px;
+  width: 49px;
+  padding: 4px 0;
+  line-height: 1;
+  font:
+    800 11px 'Nunito Sans',
+    sans-serif;
+  --star: #5fe6c0;
+}
+#fp #checkin:is([data-state='text']) {
+  --star: #ffca54;
+  color: var(--star);
+}
+#fp :is(#checkin, #incoming):is([data-state='call'], [data-state='reported']) {
+  background: #992e42;
+  --star: #ffdb85;
+}
+#checkin b {
+  font: 12px/1 sans-serif;
+  letter-spacing: -1px;
+  background: linear-gradient(90deg, var(--star) var(--worry), #68849a var(--worry));
+  background-clip: text;
+  color: transparent;
+}
+#fp #incoming {
+  top: calc(var(--top) + 164px);
+  min-height: 41px;
+  font-size: 13px;
+  background: #134f57;
+  border-color: #7bf0cf;
+  padding: 6px 10px;
+  box-shadow: 0 4px 15px #0b1a2a50;
+}
+#fp #cell {
+  pointer-events: auto;
+  right: max(var(--gap), env(safe-area-inset-right));
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(314px, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  z-index: 14;
+  background: #f3f6f9;
+  border: 6px solid #112335;
+  border-radius: 29px;
+  box-shadow: 0 8px 45px #06112287;
+  color: #11283d;
+}
+#cell .contact {
+  background: #112335;
+  color: white;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 10px 12px;
+}
+#cell .contact i {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: #822b40;
+  background: #ffa7ad;
+  font-size: 23px;
+  font-style: normal;
+}
+#cell .contact strong {
+  font-size: 18px;
+  display: block;
+}
+#cell .contact small {
+  color: #81e5ce;
+  font-size: 12px;
+}
+#cell .contact button {
+  margin-left: auto;
+  font-size: 24px;
+  min-height: 40px;
+  padding: 3px 8px;
+}
+#cell .conversation {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+}
+#cell .bubble {
+  padding: 12px 15px;
+  justify-self: start;
+  background: #dce4ed;
+  border-radius: 16px 16px 16px 3px;
+  font-size: 16px;
+}
+#cell p {
+  font-size: 12px;
+  margin: 5px 0;
+  color: #365772;
+}
+#fp #cell [data-phone]:not([data-phone='close']) {
+  font:
+    700 14px 'Nunito Sans',
+    sans-serif;
+  color: white;
+  border: none;
+  background: #196398;
+  box-shadow: none;
+  padding: 8px;
+  line-height: 1.25;
+}
+#fp #cell [data-phone='answer'] {
+  background: #167554 !important;
+}
+#fp :is(#checkin, #incoming, #cell)[hidden],
+#fp.arrest :is(#checkin, #incoming, #cell) {
+  display: none !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #fp #incoming.pop,
+  #fp #cell:not([hidden]) {
+    animation: phoneSlide 0.3s ease-out;
+  }
+  #fp #incoming[data-state='call'] {
+    animation: phoneBuzz 0.3s ease-in-out infinite alternate;
+  }
+  @keyframes phoneSlide {
+    from {
+      opacity: 0;
+      margin-right: -32px;
+    }
+  }
+  @keyframes phoneBuzz {
+    to {
+      box-shadow: 0 0 16px #ff544d;
+    }
+  }
+}
+@media (max-height: 500px) {
+  #fp #checkin {
+    top: calc(var(--top) + 100px);
+    gap: 0;
+  }
+  #fp #checkin svg {
+    height: 13px;
+  }
+  #fp #incoming {
+    top: calc(var(--top) + 108px);
+    right: calc(var(--gap) + 56px);
+    max-width: 175px;
+    font-size: 12px;
+  }
+  #fp #cell {
+    width: 350px;
+  }
+  #cell .conversation {
+    padding: 8px;
+    gap: 5px;
+  }
+  #cell .bubble,
+  #cell .contact {
+    padding: 5px 10px;
+  }
+  #cell p {
+    margin: 0;
+  }
+  #fp #cell [data-phone] {
+    min-height: 38px;
+  }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  #fp #incoming {
+    top: calc(var(--top) + 144px);
+    right: calc(var(--gap) + 52px);
+  }
+  #fp.raiding #incoming {
+    top: calc(var(--top) + 90px);
+    left: var(--gap);
+    right: auto;
+    max-width: 145px;
+  }
+  #fp #cell {
+    right: 3vw;
+  }
+}
+
+#fp:has(#incoming:not([hidden])) #notice {
+  display: none;
+}
+#fp #checkin[aria-expanded='true'] {
+  border-color: #8ff2db;
+}
+#fp #incoming[data-state='call'] {
+  min-height: 48px;
+}
+
+#fp #cell [data-phone='callback'] {
+  background: #167554 !important;
+}
+#cell .conversation [data-clock] {
+  color: #992e42;
+  font-weight: 900;
+}
+#fp #incoming[data-state='urgent'] {
+  background: #992e42;
+}
+#fp #cell button:disabled {
+  opacity: 0.58;
+}

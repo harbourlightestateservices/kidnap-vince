@@ -1,0 +1,136 @@
+#fp:not(.bedroom) :is(#sleepers, #quietTask),
+#fp.bedroom :is(#notice, #gauge, #action, #pocket) {
+  display: none;
+}
+#fp.bedroom #map {
+  top: calc(var(--top) + 172px);
+  width: 200px;
+  height: 133px;
+}
+#fp.bedroom #sleepers,
+#fp.bedroom #quietTask {
+  background: var(--glass);
+  border: 1px solid #bddffa45;
+  border-radius: 12px;
+  padding: 10px 13px;
+  box-shadow: 0 4px 13px #0812212e;
+}
+#fp.bedroom #sleepers {
+  right: var(--gap);
+  top: calc(var(--top) + 57px);
+  width: 200px;
+  font-size: 14px;
+}
+#sleepers strong {
+  color: #b9d4ec;
+  letter-spacing: 1.6px;
+  font-size: 11px;
+}
+#sleepers div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 4.1em minmax(22px,1fr) 2.7em;
+  gap: 7px;
+  margin: 6px 0 2px;
+  color: #8debd4;
+}
+#sleepers div.stirring {
+  color: #ff9169;
+}
+#sleepers span {
+  color: #f8ecd9;
+}
+#sleepers output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#sleepers i,
+#quietTask div {
+  display: block;
+  border-radius: 6px;
+  height: 9px;
+  background: #071728;
+  position: relative;
+}
+#sleepers b,
+#quietTask b {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 5px;
+  background: currentColor;
+}
+#fp.bedroom #quietTask {
+  left: 50%;
+  transform: translateX(-50%);
+  top: 36%;
+  width: min(280px, 60vw);
+  font-size: 15px;
+  text-align: center;
+}
+#quietTask div {
+  margin: 3px 0 8px;
+  height: 14px;
+}
+#quietTask b {
+  background: #55dcaa;
+  position: absolute;
+}
+#quietTask i {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 4px;
+  transform: translateX(-50%);
+  background: #fff;
+  box-shadow: 0 0 3px #082037;
+}
+#fp.bedroom.touch:not(.watch) #partyActions {
+  display: flex;
+  width: 80px;
+}
+#fp.bedroom #partyActions button:not([data-role='centre']) {
+  display: none;
+}
+@media (max-width: 650px), (max-height: 520px) {
+  #fp.bedroom #sleepers {
+    padding: 6px;
+    font-size: 11px;
+    width: 138px;
+    top: calc(var(--top) + 52px);
+  }
+  #sleepers div {
+    gap: 3px;
+    margin-top: 2px;
+  }
+  #sleepers i {
+    height: 6px;
+  }
+  #sleepers strong {
+    font-size: 9px;
+  }
+  #fp.bedroom #map {
+    top: calc(var(--top) + 124px);
+    width: 138px;
+    height: 92px;
+  }
+  #fp.bedroom #quietTask {
+    font-size: 12px;
+    padding: 7px;
+    max-width: 48vw;
+  }
+  #fp.bedroom #navpoint {
+    top: 39%;
+  }
+}
+@media (max-height: 520px) {
+  #fp.bedroom #map {
+    display: none;
+  }
+  #fp.bedroom #navpoint {
+    top: 34%;
+  }
+  #fp.bedroom #quietTask {
+    max-width: 32vw;
+  }
+}

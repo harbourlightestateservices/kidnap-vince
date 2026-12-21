@@ -1,0 +1,1248 @@
+import { enterMs } from '../shared/hiding'
+import { pickupIcon } from './propIcon'
+import { PhoneView } from './phone'
+import { activityHUD } from './activities'
+import { raidHUD } from './raid'
+import { bedroomHUD, bedroomHeading } from './bedrooms'
+import { bedroomTarget } from '../shared/bedrooms'
+import { raidTarget } from '../shared/raid'
+import { effectText, itemEffects } from '../shared/party'
+import {
+  arrival,
+  atWheel,
+  vehicleOf,
+  vehicleIndex,
+  mountPoint,
+  bestSeat,
+  capacity,
+  dockable,
+  rideLabel,
+} from '../shared/fleet'
+import { laps, roadAim, roadBlocks, roadZ, boarder } from '../shared/sim'
+import {
+  pads,
+  safePad,
+  station,
+  stopX,
+  entrance,
+  operations,
+  clamp,
+  angle,
+  action,
+  dist,
+  toward,
+  rank,
+  compareKarts,
+  driver,
+  seatAt,
+  doorAt,
+  rel,
+  local,
+  gate,
+  grid,
+  route,
+  track,
+  loop,
+  gates,
+  destination,
+  arrestAge,
+  inBay,
+  powerChoice,
+  type Point,
+  type World,
+  type Input,
+  type Driver,
+} from '../shared/sim'
+import { names, props, wear, scenes, active, type RoomState } from '../shared/data'
+import { audio, sound, prefs } from './audio'
+import { vanApproach, stickInput, touchLook, pedalAt, type PedalZone } from './touch'
+import './drive.css'
+import './touch.css'
+import { crewHUD, crewStrip, togglePack } from './crewHud'
+const $ = (id: string) => document.getElementById(id)!
+const num = (v: number) => String(v).padStart(2, '0')
+const fine = matchMedia('(pointer:fine)').matches
+export function target(w: World, p: Driver, i: number): Point {
+  if (w.step === 'hunt') return i === 5 ? w.van : w.people[5]
+  if (w.step === 'squad') return raidTarget(w, i)
+  if (w.step === 'meet' && w.chase)
+    return i === 5 ? w.people.slice(0, 5).sort((a, b) => dist(p, a) - dist(p, b))[0] : w.people[5]
+  if (w.step === 'house') return p.inside && w.bedrooms ? bedroomTarget(w, i) : entrance(w)
+  if (w.step === 'activity') return p.z < -23.8 ? entrance(w) : station(w, i)
+  if (w.step === 'return' && p.z > -23.2) return entrance(w)
+
+  if (w.step === 'meet' || w.step === 'return') {
+    if (w.ride) return mountPoint(w, bestSeat(w, p))
+    const j = w.people.some((q) => q.seat === 0) ? (w.people.some((q) => q.seat === 1) ? 2 : 1) : 0
+    const n = j === 0 && p.x > w.van.x && !w.stop && !w.parked && boarder(w, 1) < 0 ? 1 : j,
+      [x, z] = doorAt(n)
+    return local(w.van, x, z)
+  }
+  if (w.step === 'road') {
+    const v = vehicleOf(w, p.seat),
+      q = arrival(w, vehicleIndex(w, p.seat))
+    return dist(v, q) < 12 ? q : roadAim(w, v, 14)
+  }
+  if (w.step === 'park' || w.step === 'grid') {
+    if (p.z < -22.68) return gate
+    const free = Array.from({ length: 6 }, (_, k) => k).filter((k) => !w.people.some((q) => q.kart === k))
+    return grid(free.sort((a, b) => dist(grid(a), p) - dist(grid(b), p))[0] ?? 0)
+  }
+  if (w.step === 'race') return track(((p.gate + 1) * loop) / gates)
+  return gate
+}
+export class Controls {
+  state?: RoomState
+  me = -1
+  yaw = 0
+  pitch = 0
+  seq = 0
+  last = 0
+  key = ''
+  mode = ''
+  held = new Set<string>()
+  axis = [0, 0]
+  bumpAt = -1
+  lastSound = ''
+  local = true
+  use = ''
+  stamp = 0
+  deferredNotice = ''
+  deferredUntil = 0
+  private touches = new Map<number, { x: number; y: number; role: string; zones?: PedalZone[] }>()
+  private lookAt = 0
+  private inputMode = ''
+  private phone = new PhoneView((id) => this.act(id))
+  private resetStick() {
+    this.axis = [0, 0]
+    if ($('stick')) $('stick').style.transform = ''
+    const ring = $('joystick')
+    if (ring) {
+      ring.style.transform = ''
+      ring.classList.remove('pressed')
+    }
+  }
+  release(send = true) {
+    this.axis = [0, 0]
+    this.touches.clear()
+    this.held.clear()
+    this.resetStick()
+    $('fp')
+      ?.querySelectorAll('.pressed')
+      .forEach((el) => el.classList.remove('pressed'))
+    $('fp')?.classList.remove('expanded')
+    $('fp')?.querySelector('[data-role=more]')?.setAttribute('aria-expanded', 'false')
+    if (send) this.flush()
+  }
+  sensitivity = Number(localStorage.getItem('kvs.sensitivity') || 1)
+  constructor(
+    public send: (type: string, value: Input) => void,
+    public clock: () => number,
+    private portraits: Record<string, string>,
+  ) {
+    const touches = this.touches
+    const can = () => this.active() && !!$('fp') && !$('overlay').textContent
+    const look = (dx: number, dy: number, touch = false) => {
+      const stop = $('fp')?.dataset.activity
+      const [yaw, pitch] = touch
+        ? touchLook(dx, dy, innerWidth, stop === '4' || stop === '6')
+        : [dx * 0.00245, -dy * 0.00224]
+      this.yaw = angle(this.yaw + yaw * this.sensitivity)
+      this.pitch = clamp(this.pitch + pitch * this.sensitivity, -1.24, 1.24)
+      if (touch) this.lookAt = performance.now()
+    }
+    addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock()
+      if (!can() || e.repeat || e.ctrlKey || e.metaKey) return
+      if (e.code === 'KeyP') {
+        e.preventDefault()
+        if (this.state?.world?.people[this.me]?.phone?.state === 'call') this.phone.answer()
+        else {
+          this.phone.toggle()
+          this.display()
+        }
+        return
+      }
+      if (e.code === 'Escape' && $('cell') && !$('cell').hidden) {
+        this.phone.toggle()
+        return
+      }
+      const bind: Record<string, string> = {
+        KeyK: 'kit',
+        KeyO: 'outfit',
+        KeyC: 'crouch',
+        KeyZ: 'prone',
+        KeyJ: 'punch',
+        KeyG: 'item',
+        KeyB: 'burst',
+        KeyV: 'drop',
+        KeyT: 'stash',
+      }
+      const w = this.state?.world,
+        p = w?.people[this.me]
+      if (e.code === 'Space' && w && !w.raid?.pursuit && p && p.seat < 0 && p.kart < 0 && w.step !== 'house')
+        bind.Space = 'jump'
+      if (bind[e.code]) {
+        e.preventDefault()
+        audio()
+        this.act(bind[e.code])
+        return
+      }
+      if (
+        [
+          'KeyW',
+          'KeyS',
+          'KeyD',
+          'KeyA',
+          'ArrowUp',
+          'ArrowDown',
+          'ArrowLeft',
+          'ArrowRight',
+          'Space',
+          'KeyE',
+          'KeyR',
+          'KeyH',
+          'KeyF',
+          'KeyQ',
+          'KeyX',
+        ].includes(e.code)
+      ) {
+        e.preventDefault()
+        audio()
+        this.held.add(e.code)
+        if (e.code === 'KeyE') this.act()
+        if (e.code === 'KeyR') this.act('reset')
+        if (e.code === 'KeyH') this.act('honk')
+        if (e.code === 'KeyF') this.act('power')
+        if (e.code === 'KeyX') this.act('exit')
+        if (e.code === 'KeyQ') this.face()
+      }
+    })
+    addEventListener('keyup', (e) => this.held.delete(e.code))
+    const release = () => this.release()
+    addEventListener('orientationchange', release)
+    addEventListener('pagehide', release)
+    addEventListener('resize', () => {
+      if (touches.size) release()
+    })
+    document.addEventListener('contextmenu', (e) => {
+      if (can() && (e.target as Element).closest('#fp')) e.preventDefault()
+    })
+    addEventListener('blur', release)
+    document.addEventListener('visibilitychange', release)
+    document.addEventListener('pointerlockchange', () => {
+      if (!document.pointerLockElement) release()
+    })
+    document.addEventListener('mousemove', (e) => {
+      if (can() && document.pointerLockElement) look(e.movementX, e.movementY)
+    })
+    const steerStick = (dx: number, dy: number) => {
+      const fp = $('fp'),
+        driving = fp.classList.contains('driving'),
+        rail = fp.classList.contains('rail')
+      this.axis = stickInput(dx, dy, rail, driving ? prefs.steering : 1)
+      const span = ($('joystick').offsetWidth - $('stick').offsetWidth) / 2 - 3
+      $('stick').style.transform = 'translate(' + this.axis[0] * span + 'px,' + -this.axis[1] * span + 'px)'
+    }
+    const lightStick = (sx: number, sy: number, float = true) => {
+      const ring = $('joystick'),
+        r = ring.getBoundingClientRect()
+      const reserved = Math.max($('partyActions').offsetWidth, $('pedals').offsetWidth, $('use').offsetWidth)
+      const edge = Math.min(innerWidth * 0.48, innerWidth - reserved - 21)
+      const x = clamp(sx, r.width / 2 + 5, edge - r.width / 2)
+      const y = clamp(sy, r.height / 2 + 5, innerHeight - r.height / 2 - 6)
+      if (float)
+        ring.style.transform =
+          'translate(' + (x - r.left - r.width / 2) + 'px,' + (y - r.top - r.height / 2) + 'px)'
+      ring.classList.add('pressed')
+    }
+    const markPedals = () => {
+      for (const el of $('pedals').querySelectorAll<HTMLButtonElement>('button'))
+        el.classList.toggle('pressed', this.held.has(el.dataset.role!))
+    }
+    document.addEventListener('pointerdown', (e) => {
+      if (!can()) return
+      const fp = $('fp')
+      const el = (e.target as HTMLElement).closest<HTMLElement>('[data-role]')
+      if (!(e.target as HTMLElement).closest('#pack,#contents')) togglePack(false)
+      if (el?.closest('#contents')) {
+        if (!el.matches(':disabled')) {
+          this.act(el.dataset.role!)
+          togglePack(false)
+        }
+        return
+      }
+      let role = el?.dataset.role
+      if (!el || !role || (e.pointerType === 'mouse' && e.button !== 0)) return
+      const finger = e.pointerType !== 'mouse'
+      if (finger) fp.classList.add('touch')
+      audio()
+      if (role === 'look' && !finger) {
+        if (document.pointerLockElement) role = 'use'
+        else
+          try {
+            el.requestPointerLock()?.catch(() => {})
+          } catch {}
+      }
+      // The visible stick is a home position, not the boundary of the thumb pad.
+      if (
+        finger &&
+        role === 'look' &&
+        e.clientX < innerWidth * 0.46 &&
+        e.clientY > innerHeight * 0.54 &&
+        $('joystick').offsetWidth
+      )
+        role = 'joy'
+      if (role === 'more') {
+        fp.classList.toggle('expanded')
+        el.setAttribute('aria-expanded', String(fp.classList.contains('expanded')))
+        return
+      }
+      let originX = e.clientX
+      if (role === 'joy') {
+        if ([...touches.values()].some((t) => t.role === 'joy')) return
+        const ring = $('joystick'),
+          r = ring.getBoundingClientRect()
+        const railPress = fp.classList.contains('rail') && el.id === 'joystick'
+        const centre = r.left + r.width / 2
+        if (railPress && Math.abs(e.clientX - centre) > r.width * 0.26) {
+          originX = centre
+          steerStick(e.clientX - centre, 0)
+          this.flush()
+        }
+        lightStick(e.clientX, e.clientY, !railPress)
+      }
+      // A moving pickup may appear under a thumb. Commit on a tap, and give a
+      // drag to movement instead so a swipe cannot take, drop or spend a prop.
+      if (finger && el.closest('#pocket')) {
+        try {
+          fp.setPointerCapture(e.pointerId)
+        } catch {}
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY, role: 'pocket:' + role })
+        return
+      }
+      if (role === 'centre') this.face()
+      else if (!['joy', 'look', 'use', 'Space', 'KeyW', 'KeyS'].includes(role)) {
+        if (el.closest('#partyActions div')) {
+          fp.classList.remove('expanded')
+          fp.querySelector('[data-role=more]')?.setAttribute('aria-expanded', 'false')
+        }
+        this.act(role)
+        return
+      }
+      const pedal = el.parentElement?.id === 'pedals'
+      if (pedal && [...touches.values()].some((t) => t.zones)) return
+      const zones = pedal
+        ? Array.from($('pedals').querySelectorAll<HTMLButtonElement>('button'), (b) => {
+            const { left, right } = b.getBoundingClientRect()
+            return { key: b.dataset.role!, left, right }
+          })
+        : undefined
+      // Keep capture on a stable element when an interaction changes the label or layout.
+      try {
+        fp.setPointerCapture(e.pointerId)
+      } catch {}
+      touches.set(e.pointerId, { x: originX, y: e.clientY, role, zones })
+      if (role === 'centre') this.held.add('Track')
+      if (role.startsWith('Key') || role === 'Space') {
+        this.held.add(role)
+        if (pedal) markPedals()
+        else el.classList.add('pressed')
+        this.flush()
+      }
+      if (role === 'use') {
+        this.held.add('UsePointer')
+        if (finger && fp.classList.contains('chasing')) this.held.add('TrackGrab')
+        $('use').classList.add('pressed')
+        this.act()
+      }
+    })
+    document.addEventListener('pointermove', (e) => {
+      if (!can()) return
+      const t = touches.get(e.pointerId)
+      if (!t) return
+      const dx = e.clientX - t.x,
+        dy = e.clientY - t.y
+      if (t.role.startsWith('pocket:')) {
+        if (Math.hypot(dx, dy) < 9) return
+        if (
+          t.x < innerWidth * 0.46 &&
+          t.y > innerHeight * 0.54 &&
+          $('joystick').offsetWidth &&
+          ![...touches.values()].some((other) => other.role === 'joy')
+        ) {
+          t.role = 'joy'
+          lightStick(t.x, t.y)
+        } else {
+          touches.delete(e.pointerId)
+          return
+        }
+      }
+      if (t.role === 'look' && !document.pointerLockElement) {
+        look(dx, dy, e.pointerType !== 'mouse')
+        t.x = e.clientX
+        t.y = e.clientY
+      } else if (t.role === 'joy') {
+        steerStick(dx, dy)
+      } else if (t.zones) {
+        const key = pedalAt(t.zones, e.clientX, t.role)
+        if (key !== t.role) {
+          this.held.delete(t.role)
+          this.held.add(key)
+          t.role = key
+          markPedals()
+          this.flush()
+        }
+      }
+    })
+    const up = (e: PointerEvent) => {
+      const t = touches.get(e.pointerId)
+      if (!t) return
+      touches.delete(e.pointerId)
+      if ([...touches.values()].some((other) => other.role === t.role)) return
+      if (t.role.startsWith('pocket:')) {
+        if (e.type === 'pointerup' && can() && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 9)
+          this.act(t.role.slice(7))
+        return
+      }
+      if (t.role === 'joy') this.resetStick()
+      if (t.role === 'look') {
+        if (e.pointerType !== 'mouse') this.lookAt = performance.now()
+        return
+      }
+      if (t.role === 'use') {
+        this.held.delete('TrackGrab')
+        $('use')?.classList.remove('pressed')
+      }
+      this.held.delete(t.role === 'use' ? 'UsePointer' : t.role === 'centre' ? 'Track' : t.role)
+      if (t.zones) markPedals()
+      else if (t.role === 'Space') $('aux')?.querySelector('.pressed')?.classList.remove('pressed')
+      this.flush()
+    }
+    document.addEventListener('pointerup', up)
+    document.addEventListener('pointercancel', up)
+    document.addEventListener('lostpointercapture', up)
+    document.addEventListener('input', (e) => {
+      const target = e.target as HTMLInputElement
+      if (target.id === 'sensitivity') {
+        this.sensitivity = +target.value
+        localStorage.setItem('kvs.sensitivity', target.value)
+      }
+    })
+    setInterval(() => {
+      if (can()) {
+        const fp = $('fp')
+        if (
+          fp.classList.contains('driving') &&
+          fp.classList.contains('touch') &&
+          prefs.recentre &&
+          performance.now() - this.lookAt > 800 &&
+          ![...touches.values()].some((t) => t.role === 'look')
+        ) {
+          const k = prefs.motion ? 1 : 0.33
+          this.yaw *= 1 - k
+          this.pitch += (-0.12 - this.pitch) * k
+        }
+        this.flush()
+      } else if ($('fp')?.classList.contains('arrest')) this.display()
+    }, 60)
+  }
+  active() {
+    const s = this.state,
+      p = s?.players[this.me]
+    return !!s?.world && s.phase === 'WORLD' && !!p && active(p)
+  }
+  private guideDriver(w: World, i: number) {
+    return (
+      $('fp')?.classList.contains('touch') &&
+      this.state?.host === names[i] &&
+      w.step === 'meet' &&
+      !w.ride &&
+      !w.chase &&
+      w.people[i].seat < 0 &&
+      boarder(w, 0) < 0
+    )
+  }
+  private goal(w: World, p: Driver, i: number) {
+    if (this.guideDriver(w, i)) {
+      const q = rel(w.van, p)
+      return local(w.van, ...vanApproach(q.x, q.z))
+    }
+    return target(w, p, i)
+  }
+  face(send = true) {
+    const w = this.state?.world,
+      p = w?.people[this.me]
+    if (!w || !p) return
+    this.yaw = p.seat >= 0 || p.kart >= 0 ? 0 : toward(p, this.goal(w, p, this.me))
+    this.pitch = p.seat >= 0 || p.kart >= 0 ? -0.12 : -0.2
+    if (w.step === 'house' && p.inside) this.pitch = -0.42
+    if (send) this.flush()
+  }
+  act(id = '') {
+    if (!this.active()) return
+    this.flush(id || this.use)
+  }
+  flush(use = '') {
+    if (!this.active()) return
+    if (this.held.has('Track') || (this.held.has('TrackGrab') && this.state?.world?.chase)) this.face(false)
+    const match = (...codes: string[]) => Number(codes.some((c) => this.held.has(c)))
+    const u = {
+      seq: ++this.seq,
+      steer: clamp(match('KeyD', 'ArrowRight') - match('KeyA', 'ArrowLeft') + this.axis[0], -1, 1),
+      go: clamp(match('KeyW', 'ArrowUp') - match('KeyS', 'ArrowDown') + this.axis[1], -1, 1),
+      yaw: this.yaw,
+      pitch: this.pitch,
+      brake: this.held.has('Space'),
+      hold: !!match('KeyE', 'UsePointer'),
+      use,
+    }
+    this.send('control', u)
+  }
+  set(s: RoomState | undefined, id: string) {
+    this.state = s
+    this.me = names.indexOf(id)
+    if (!s?.world || s.phase !== 'WORLD') {
+      if (this.key && document.pointerLockElement) document.exitPointerLock()
+      this.key = ''
+      this.deferredNotice = ''
+      this.deferredUntil = 0
+      if (this.touches.size || this.held.size) this.release(false)
+      this.inputMode = ''
+      return
+    }
+    const w = s.world,
+      p = w.people[this.me]
+    const mode = p
+      ? [
+          !!w.raid?.pursuit?.boarded[this.me],
+          p.seat,
+          p.kart,
+          p.inside,
+          w.step === 'squad',
+          !!w.raid?.hiding?.[this.me]?.inside,
+        ].join('/')
+      : 'watch'
+    const parking = !!p && !!w.raid?.pursuit?.roads?.[vehicleIndex(w, p.seat)]?.hide
+    const nextInput = [mode, w.step, !!w.chase, this.active(), parking].join('/')
+    if (nextInput !== this.inputMode) {
+      // Cancel the approach throttle when the garage takes over. A fresh press
+      // while parked still revs the engine and can give the crew away.
+      if (this.inputMode && (parking || $('fp')?.classList.contains('touch'))) this.release(false)
+      this.inputMode = nextInput
+    }
+    if (this.mode !== mode || (!this.key && w.step === 'meet')) {
+      const board = this.mode !== '' && p && (p.seat >= 0 || p.kart >= 0 || w.raid?.pursuit?.boarded[this.me])
+      this.yaw = board ? 0 : !w.raid && p?.inside && [4, 6, 8].includes(w.stop) ? Math.PI : (p?.yaw ?? 0)
+      this.pitch = board ? -0.15 : !w.raid && p?.inside && w.stop === 4 ? 0.13 : (p?.pitch ?? 0)
+      if (w.step === 'house' && p?.inside && this.pitch > -0.2) this.pitch = -0.27
+      this.mode = mode
+    }
+    if (
+      w.step === 'meet' &&
+      p &&
+      w.chase &&
+      w.chase.holder >= 0 &&
+      (this.me === w.chase.holder || this.me === 5)
+    ) {
+      this.yaw = toward(p, w.people[this.me === 5 ? w.chase.holder : 5])
+      this.pitch = -0.193
+    }
+    const k = 'world/' + this.me
+    if (this.key !== k || !$('fp')) {
+      this.key = k
+      if (document.pointerLockElement) document.exitPointerLock()
+      this.held.clear()
+      this.axis = [0, 0]
+      $('ui').innerHTML =
+        `<section id="fp" class="${fine ? '' : 'touch'}"><div class="padlook" data-role="look"></div>
+ <div id="journey"><small id="where"></small><strong id="task"></strong><div id="goal"></div></div>
+ <div class="vitals"><div id="stats"></div><button data-act="settings" aria-label="Settings">⚙</button></div>
+ <canvas id="map" width="300" height="200"></canvas><div id="navpoint"></div>
+ <i class="cross"></i><div id="notice" role="status"></div><div id="action"></div><div id="gauge"></div><div id="guide"></div>
+ <div id="custody" role="status"><small></small><strong></strong></div>
+ <div id="joystick" data-role="joy" aria-label="Movement stick"><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M45 12L50 7L55 12 M45 88L50 93L55 88"/><path d="M13 44L7 50L13 56 M87 44L93 50L87 56"/></svg><b id="stick"></b></div>
+ <div id="pedals"><button data-role="KeyS" aria-label="Reverse">Rev</button><button data-role="Space">Brake</button><button data-role="KeyW">Go</button></div>
+ <div id="partyActions"></div><div id="pocket"></div><div id="struggle" hidden><b></b><div><i></i></div></div>
+ <div id="aux"></div><button id="use" data-role="use"></button><div id="scores"></div></section>`
+    }
+    const noise = [w.doors.join(), p?.seat, p?.kart, p?.held, w.disco, p?.tag, w.step, w.message].join('/')
+    if (this.lastSound && noise !== this.lastSound)
+      sound(
+        w.message.includes('squeee') || p?.tag.includes('stirring')
+          ? 'squeak'
+          : w.step === 'squad'
+            ? 'ENCOUNTER'
+            : p?.tag.includes('Bite') || p?.tag.includes('Ring')
+              ? 'hit'
+              : w.step === 'race'
+                ? 'banner'
+                : 'door',
+      )
+    this.lastSound = noise
+    this.display()
+  }
+  display() {
+    const s = this.state,
+      w = s?.world
+    if (!s || !w || !$('fp')) return
+    crewStrip(s, this.me, this.portraits)
+    const age = arrestAge(w.people[this.me], this.clock())
+    const touch = $('fp').classList.contains('touch')
+    $('fp').classList.toggle('arrest', age >= 0)
+    if (age >= 0) {
+      if (document.pointerLockElement) document.exitPointerLock()
+      this.held.clear()
+      this.axis = [0, 0]
+      this.use = ''
+      raidHUD(w, this.me, this.clock(), this.yaw)
+      const caption = age < 2.8 ? 'Under arrest' : 'In custody'
+      const card = $('custody')
+      if (card.lastElementChild!.textContent !== caption) {
+        const reason =
+          w.step === 'house' && s.players[this.me].last.includes('woke up')
+            ? s.players[this.me].last
+            : names[this.me]
+        card.firstElementChild!.textContent = reason + '  /  SWAT'
+        card.lastElementChild!.textContent = caption
+      }
+      return
+    }
+    const i = this.active() ? this.me : Math.max(0, s.players.findIndex(active)),
+      p = w.people[i]
+    const a = this.active() ? action(w, i, s) : undefined,
+      car = vehicleOf(w, p.seat),
+      fleetId = vehicleIndex(w, p.seat),
+      pursuit = w.raid?.pursuit,
+      skiing = pursuit?.kind === 'sea' && pursuit.boarded[i],
+      drive =
+        atWheel(w, p.seat) &&
+        (pursuit?.kind === 'road' ||
+          w.step === 'road' ||
+          (w.step === 'hunt' && !w.hunt?.parked[fleetId] && !w.hunt?.pulling[fleetId])),
+      racing = p.kart >= 0 && w.step === 'race',
+      tied = racing && w.people.some((q) => q !== p && q.kart >= 0 && compareKarts(q, p) === 0),
+      vehicle = drive || racing || !!skiing
+    this.use = a?.id || ''
+    const now = this.clock(),
+      time = Math.max(0, Math.ceil((w.limit - now) / 1000)),
+      t = this.goal(w, { ...p, yaw: this.yaw }, i)
+    const hide = w.raid?.hiding?.[i]
+    const entering = !!hide?.inside && now < hide.start + enterMs
+    const boarding = w.step === 'meet' || w.step === 'return'
+    const aboard = boarding
+      ? w.people.filter((q, j) => q.seat >= 0 && active(s.players[j])).length +
+        ' / ' +
+        s.players.filter(active).length +
+        ' aboard'
+      : ''
+    const ready = w.people.filter((q) => q.kart >= 0).length
+    const me = s.players[i],
+      speed = Math.abs(vehicle ? (drive ? car.speed : p.speed) : 0)
+    let head =
+      w.step === 'meet' || w.step === 'return'
+        ? p.seat < 0
+          ? 'Find a seat'
+          : 'Waiting for the crew'
+        : w.step === 'road'
+          ? drive
+            ? 'Drive to ' + w.sign
+            : 'Riding with ' + (names[boarder(w, fleetId * capacity[w.ride || 0])] || 'the crew')
+          : w.step === 'grid' || w.step === 'park'
+            ? p.seat >= 0
+              ? 'Step out'
+              : p.kart >= 0
+                ? 'On the grid'
+                : p.z < -23
+                  ? 'Enter Harbour Karts'
+                  : 'Choose a kart'
+            : w.step === 'race'
+              ? p.finish
+                ? 'Race finished'
+                : 'Harbour Circuit'
+              : w.step === 'places'
+                ? 'Race results'
+                : 'Harbour Circuit'
+    let tip = boarding
+      ? aboard
+      : w.step === 'road'
+        ? inBay(w)
+          ? 'Stop in the marked bay'
+          : !w.stop && car.z > -24
+            ? 'Turn right at the traffic lights'
+            : 'Park inside the yellow bay'
+        : w.step === 'park' || w.step === 'grid'
+          ? w.trackStart
+            ? 'Start in ' + Math.min(3, Math.max(1, Math.ceil((w.trackStart - now) / 1000)))
+            : 'Walk through the open gate  ·  ' + ready + ' / ' + s.players.filter(active).length + ' seated'
+          : w.step === 'race'
+            ? p.finish
+              ? (p.finish / 1000).toFixed(2) + ' seconds'
+              : p.kart < 0
+                ? 'Watching the race'
+                : 'Lap ' +
+                  Math.min(laps, 1 + Math.floor(Math.max(0, p.gate) / gates)) +
+                  ' / ' +
+                  laps +
+                  '  ·  Gate ' +
+                  (Math.max(0, p.gate) % gates) +
+                  ' / ' +
+                  gates +
+                  '  ·  ' +
+                  time +
+                  ' s'
+            : 'Winner picks first'
+    const chase = w.step === 'meet' ? w.chase : undefined
+    $('struggle').hidden = !chase || chase.holder < 0
+    if (chase) {
+      const holding = chase.holder >= 0,
+        groom = i === 5,
+        seconds = Math.max(0, Math.ceil((chase.deadline - now) / 1000))
+      head = groom
+        ? holding
+          ? 'Break free!'
+          : 'Escape the crew'
+        : holding
+          ? chase.holder === i
+            ? 'Hold on to Vince!'
+            : 'Help ' + names[chase.holder]
+          : 'Catch Vince'
+      tip =
+        (groom
+          ? holding
+            ? touch
+              ? 'Tap Break free repeatedly'
+              : 'Tap E repeatedly to struggle'
+            : 'Dodge for a rush charge'
+          : holding
+            ? 'Hold ' + (touch ? 'the grab button' : 'E') + ' close to Vince'
+            : touch
+              ? 'Hold Grab and move toward Vince'
+              : 'Get close · face Vince · hold E') +
+        '  ·  ' +
+        seconds +
+        's'
+      if (holding) {
+        const bar = $('struggle')
+        bar.querySelector('i')!.style.width = clamp(chase.grip * 100, 0, 100) + '%'
+        bar.querySelector('b')!.textContent =
+          (groom ? 'Break their grip' : 'Crew grip') + '  ' + Math.round(chase.grip * 100) + '%'
+      }
+    } else if (w.step === 'meet' && p.seat < 0)
+      tip =
+        rideLabel(s.ride) +
+        ' · ' +
+        (w.ride
+          ? 'Aim at a seat'
+          : this.guideDriver(w, i)
+            ? 'Hold Aim and walk to the driver’s door'
+            : 'Left door drives · right door rides') +
+        ' · ' +
+        time +
+        's'
+    if (w.step === 'road') {
+      const parked = w.parkedFleet?.[fleetId],
+        n = w.fleet!.length
+      if (n > 1) {
+        if (parked) head = 'Waiting for the convoy'
+        tip =
+          (parked ? 'Parked' : dockable(w, fleetId) ? 'Brake to park' : 'Follow the gold marker') +
+          ' · Ride ' +
+          (fleetId + 1) +
+          ' · ' +
+          w.parkedFleet!.filter(Boolean).length +
+          '/' +
+          n +
+          ' in'
+      } else if (w.stop && !inBay(w)) tip = 'Follow the gold route · dodge roadworks'
+      if (!parked) tip += ' · ' + Math.round(dist(car, arrival(w, fleetId))) + ' m'
+    }
+    $('fp').classList.toggle('hunting', w.step === 'hunt')
+    if (w.step === 'hunt') {
+      const parked = w.hunt?.parked[fleetId],
+        parking = w.hunt?.pulling[fleetId]
+      head =
+        i === 5
+          ? 'Watch for the crew'
+          : p.seat < 0
+            ? 'Regroup at the curb'
+            : parked
+              ? 'Get out'
+              : parking
+                ? 'Parking…'
+                : 'Find Vince'
+      tip =
+        i === 5
+          ? 'Stay near the plaza · ' + Math.round(dist(w.van, p)) + ' m away'
+          : p.seat < 0
+            ? 'Waiting for the crew'
+            : parked
+              ? 'Catch Vince on foot'
+              : parking
+                ? 'Get ready to jump out'
+                : car.x < 33
+                  ? 'Turn left at the lights'
+                  : drive
+                    ? (touch ? 'Hold Go + steer assist' : 'Hold W + E for assist') + ' · ' + time + 's'
+                    : scenes[s.scene] + ' · Call the turn'
+    }
+    if (w.step === 'return') {
+      head = p.kart >= 0 ? 'Step out of your kart' : p.seat >= 0 ? 'Back on board' : 'Back to your ride'
+      if (p.seat < 0)
+        tip = aboard + (p.z > -23.6 ? '  ·  Walk out to the street' : '  ·  Look at a seat or door')
+    }
+    if (w.step === 'activity' || w.step === 'house') {
+      head =
+        p.seat >= 0 ? 'Step out' : p.z < -23.7 ? 'Enter ' + w.sign : p.inside ? w.sign : operations[w.stop]
+      tip = p.seat >= 0 ? 'Parked outside ' + w.sign : 'Follow the marker  ·  ' + time + ' s'
+      if (p.inside && !w.goal) tip = 'Ready · waiting for the crew · ' + time + 's'
+      if (w.step === 'house' && p.seat < 0) {
+        const bedroom = bedroomHeading(w, i, time, touch)
+        head = bedroom.head
+        tip = bedroom.tip
+      }
+    }
+    if (w.step === 'squad') {
+      head = w.zone === 1 ? 'SWAT incoming' : w.zone === 2 ? 'SWAT searching' : 'Squad departing'
+      tip =
+        w.zone === 3
+          ? 'Returning to the game'
+          : pursuit
+            ? pursuit.kind === 'sea'
+              ? skiing
+                ? 'Stay ahead of the boats'
+                : 'Board and outrun the patrol boats'
+              : pursuit.roads?.[fleetId]?.hide
+                ? 'Release gas · keep quiet'
+                : 'Find a teal alley or break sight'
+            : hide
+              ? hide.inside
+                ? 'Look around · keep quiet'
+                : 'Move to leave cover'
+              : 'Green glow · hide or run'
+    }
+    if (pursuit?.kind === 'road' && w.zone === 2) {
+      const cover = pursuit.roads?.[fleetId]?.hide
+      head = cover ? 'In the alley' : 'SWAT pursuit'
+      if (w.raid?.escaped?.[i]) tip = cover?.exit ? 'Pulling back onto the road' : 'Waiting for crew'
+      else if (cover && !drive) tip = 'Keep your phone quiet'
+      else if (drive && now - (pursuit.roads?.[fleetId]?.stalledSince ?? now) > 400)
+        tip = 'Hold gas to straighten up'
+      else if (drive && a?.id === 'alley') tip = 'Turn into the teal entrance'
+    }
+    if (w.step === 'park' && p.seat < 0 && p.z < w.van.z) tip = 'Walk around your ride to the gate'
+    const waitingInRide = boarding && !chase && p.seat >= 0
+    const missed = w.step === 'activity' && w.goal && !p.inside
+    const recovering = this.active() && w.step === 'house' && me.stirred
+    if (missed) {
+      head = 'Missed check-in'
+      tip = 'Wait for regroup  ·  ' + time + ' s'
+      this.use = ''
+    } else if (
+      waitingInRide ||
+      (!w.trackStart && (w.step === 'park' || w.step === 'grid' || (w.step === 'activity' && !w.goal)))
+    ) {
+      const missing = s.players.filter((other, j) => {
+        if (!active(other)) return false
+        const q = w.people[j]
+        if (waitingInRide) return q.seat < 0
+        return w.step === 'activity' ? !q.inside : q.kart < 0
+      })
+      if (missing.length) {
+        const pending =
+          missing
+            .slice(0, 2)
+            .map((other) => other.id)
+            .join(', ') + (missing.length > 2 ? ' +' + (missing.length - 2) : '')
+        tip = (waitingInRide ? aboard + '  ·  ' : '') + 'Waiting for ' + pending + '  ·  ' + time + ' s'
+      } else if (waitingInRide) tip = aboard + '  ·  Leaving now'
+    }
+    if (w.step === 'places') head = w.sign + ' results'
+    const set = (id: string, v: string) => {
+      const el = $(id)
+      if (el && el.textContent !== v) el.textContent = v
+    }
+    set(
+      'where',
+      this.active()
+        ? names[i] +
+            '   /   ' +
+            (w.step === 'hunt' || w.step === 'meet' || w.openingAlert
+              ? 'STAG DAY'
+              : w.stop === 9
+                ? 'HOME'
+                : w.stop % 2
+                  ? 'FOOD ' + (w.stop + 1) / 2 + ' / 4'
+                  : 'EVENT ' + (w.stop / 2 + 1) + ' / 5')
+        : 'SPECTATING  /  ' + names[i],
+    )
+    set('task', head)
+    set('goal', tip)
+    this.phone.update(w, i, now, this.active())
+    const spoken = crewHUD(s, w, i, now, touch, this.active())
+    const hit = racing ? p : car
+    if (vehicle && hit.bumpAt !== undefined && this.bumpAt !== hit.bumpAt) {
+      this.bumpAt = hit.bumpAt
+      sound('clatter')
+    }
+    $('fp').classList.toggle('spores', (p.veilUntil || 0) > now)
+    $('fp').classList.toggle(
+      'onfoot',
+      !skiing && p.seat < 0 && p.kart < 0 && !p.inside && w.step !== 'places',
+    )
+
+    const watching = w.watch && w.watch.until > now && w.step !== 'squad' ? w.watch.warning : ''
+    const news = watching || (w.voice?.alert && spoken) || (now < w.until ? w.message : '') || spoken
+    if (recovering && news) {
+      this.deferredNotice = news
+      this.deferredUntil = now + 2600
+    }
+    if (w.step !== 'house' || now > this.deferredUntil) this.deferredNotice = ''
+    set('notice', recovering ? '' : news || this.deferredNotice)
+    $('fp').classList.toggle('recovering', recovering)
+    const own = s.players[this.me]
+    if (!this.active() && own) {
+      set('where', names[this.me] + (own.caught ? '  /  CAUGHT' : '  /  MISSION PASSED'))
+      set('task', s.players.some(active) ? 'Watching ' + names[i] : 'Crew results')
+      set('goal', s.players.some(active) ? w.sign + '  ·  ' + head : w.sign)
+    }
+    if (a?.id === 'cast' && p.work && now < p.until) a.label = 'Wait for a bite'
+    const canUse = !!a && !missed && !entering
+    if (!canUse) this.use = ''
+    set('action', canUse ? (touch ? '' : 'E   ') + a.label : '')
+    const focusGrab = touch && !!chase && i !== 5 && this.active()
+    const reach = !!a && (a.id === 'grab' || a.id === 'help')
+    if (focusGrab && !reach) this.use = ''
+    set('use', focusGrab && !reach ? 'Hold Grab to track' : canUse ? a.label : 'Use')
+    $('use').hidden = !canUse && !focusGrab
+    $('use').classList.toggle('tracking', focusGrab && !reach)
+    $('use').classList.toggle('available', (focusGrab && reach) || a?.id === 'alley')
+    set(
+      'gauge',
+      vehicle
+        ? (racing ? (tied ? 'Tied P' : 'P') + rank(w, p) + '   ·   ' : '') + Math.round(speed * 3.6) + ' km/h'
+        : p.held >= 0
+          ? props[p.held]
+          : me.gear.length
+            ? wear[me.gear.at(-1)!].name
+            : '',
+    )
+    set(
+      'guide',
+      !this.active()
+        ? 'Spectating ' + names[i]
+        : vehicle
+          ? 'W / S   Drive & reverse      A / D   Steer      Space   Brake      R   Reset      Q   Face forward'
+          : p.seat >= 0
+            ? w.step === 'road'
+              ? 'Drag to look   ·   H   Squeak   ·   Q   Face forward'
+              : 'Look around   ·   E   Step out   ·   Q   Face forward'
+            : 'WASD Move   ·   Q Aim   ·   E Use   ·   Space Jump   ·   J Punch   ·   C Crouch   ·   Z Lie down',
+    )
+    $('fp').classList.toggle('driving', vehicle)
+    $('fp').classList.toggle('large', prefs.bigButtons)
+    $('fp').classList.toggle('seated', p.seat >= 0 || p.kart >= 0)
+    $('fp').classList.toggle(
+      'rail',
+      vehicle || (p.inside && w.step === 'activity' && [5, 7, 8].includes(w.stop)),
+    )
+    $('fp').classList.toggle('chasing', !!chase && i !== 5 && this.active())
+    $('fp').classList.toggle('watch', !this.active())
+    activityHUD(w, s, i, now, touch)
+    if (w.step === 'squad')
+      set(
+        'guide',
+        pursuit
+          ? pursuit.kind === 'road'
+            ? drive
+              ? 'W / S  Drive    A / D  Steer into alley    Space  Brake    E  Assist / Take alley'
+              : 'E  Duck    P  Phone'
+            : 'W / S  Throttle   A / D  Steer   Space  Brake   ·   Stay ahead of SWAT'
+          : hide?.inside
+            ? 'Look around    E  Exit    P  Phone'
+            : 'C  Crouch    Z  Lie down    E  Hide    Run to break sight',
+      )
+    if (chase && i === 5 && !touch)
+      set('guide', 'WASD  Dodge    J  Punch    E  Struggle    B  Spend a rush    Space  Jump')
+    if (!p.inside && !vehicle && p.seat < 0)
+      set(
+        'gauge',
+        hide?.inside ? '' : p.stance === 'prone' ? 'Prone' : p.stance === 'crouch' ? 'Crouched' : '',
+      )
+    if (w.step === 'house')
+      set(
+        'guide',
+        recovering
+          ? 'Stay still to calm both sleepers. At 100% SWAT arrests you.'
+          : 'WASD   Move     Space   Tiptoe     Q   Aim     E   Use     Avoid red toys and boards',
+      )
+    if (!this.active()) {
+      set('guide', '')
+      set('notice', '')
+    }
+    const choice = powerChoice(s.pool, me.status)
+    const boost =
+      !me.used &&
+      this.active() &&
+      !recovering &&
+      !missed &&
+      w.zone !== 3 &&
+      (w.step === 'squad' || me.status) &&
+      choice !== undefined
+        ? '<button data-role="power" title="' +
+          ['Clear Brain Freeze', 'Slower detection', 'Save yourself on a miss'][choice] +
+          '">' +
+          (touch ? 'Use ' : 'F · ') +
+          ['Water', 'Warmers', 'Chicken'][choice] +
+          '</button>'
+        : ''
+    const button = (action: string, label: string) =>
+      '<button data-role="' + action + '">' + label + '</button>'
+    const crouch = button('crouch', p.stance === 'crouch' ? 'Stand' : 'Crouch')
+    const prone = button('prone', p.stance === 'prone' ? 'Stand' : 'Lie down')
+    const moves =
+      '<button data-role="more" aria-expanded="' + $('fp').classList.contains('expanded') + '">Moves</button>'
+    const actions = hide?.inside
+      ? ''
+      : button('centre', 'Aim') +
+        (pursuit
+          ? ''
+          : w.step === 'squad'
+            ? (hide ? '' : crouch) + prone
+            : button('jump', 'Jump') + moves + '<div>' + crouch + prone + button('punch', 'Punch') + '</div>')
+    if ($('partyActions').innerHTML !== actions) $('partyActions').innerHTML = actions
+    const tags: string[] = []
+    const timed = (end: number | undefined, text: string) => {
+      if (end && end > now) tags.push(text + ' ' + Math.ceil((end - now) / 1000) + 's')
+    }
+    timed(p.boostUntil, 'Boost')
+    timed(p.hiddenUntil, 'Hidden')
+    timed(p.wobbleUntil, 'Wobble')
+    if (me.status) tags.push(me.status)
+    if (i === 5 && p.escapes) tags.push(p.escapes + ' escapes')
+    if (p.flairUntil && p.flairUntil > now && p.flair) tags.push(p.flair)
+    const stash = p.seat >= 0 && p.held < 0 ? w.loot.find((l) => l.who === -2) : undefined
+    const pocket =
+      !this.active() || w.step === 'places'
+        ? ''
+        : (tags.length ? '<small>' + tags.join(' · ') + '</small>' : '') +
+          (focusGrab && a && !reach ? button(a.id, a.label) : '') +
+          (p.held >= 0
+            ? button(
+                'item',
+                (touch ? '' : 'G · ') +
+                  pickupIcon(p.held) +
+                  ' ' +
+                  props[p.held] +
+                  '<small>' +
+                  effectText(p.held) +
+                  '</small>',
+              ) + (p.seat < 0 && !p.inside && p.kart < 0 ? button('drop', touch ? 'Drop' : 'V · Drop') : '')
+            : '') +
+          (stash ? button('stash', (touch ? 'Take ' : 'T · Take ') + props[stash.id]) : '') +
+          (p.charges ? button('burst', (touch ? '' : 'B · ') + 'Rush ×' + p.charges) : '')
+    // Compare source strings. DOM serialization escapes '&' in effect text and
+    // replacing the button on every server tick interrupts a finger mid-tap.
+    const inventory = $('pocket')
+    if (inventory.dataset.content !== pocket) {
+      inventory.dataset.content = pocket
+      inventory.innerHTML = pocket
+    }
+    const aux = pursuit
+      ? ''
+      : w.step === 'house' && p.seat < 0 && touch
+        ? '<button data-role="Space">Tiptoe</button>'
+        : vehicle
+          ? '<button data-role="centre">Centre</button><button data-role="reset">Reset</button>'
+          : p.seat >= 0 && w.step === 'road'
+            ? '<button data-role="honk">Squeak</button>'
+            : ''
+    if ($('aux').innerHTML !== aux + boost) $('aux').innerHTML = aux + boost
+    $('aux').classList.toggle('power', !!boost)
+    if (w.step !== 'places' && $('scores').childElementCount) $('scores').replaceChildren()
+    if (w.step === 'places' && !$('scores').childElementCount)
+      $('scores').innerHTML =
+        '<h2>' +
+        w.sign +
+        '</h2>' +
+        s.order
+          .map((id, j) => {
+            const index = names.indexOf(id)
+            const racer = w.people[index]
+            const { score, secondary } = s.players[index]
+            const result =
+              w.stop === 8
+                ? (score / 10).toFixed(1) + ' s · ' + Math.abs(secondary).toFixed(2) + ' lean error'
+                : w.stop === 6
+                  ? score + ' kg · ' + secondary + ' fish'
+                  : w.stop === 4
+                    ? score + ' pts · ' + Math.abs(secondary).toFixed(2) + ' m off'
+                    : w.stop === 2
+                      ? score + ' pts · ' + racer.tries + ' shots'
+                      : racer.finish
+                        ? (racer.finish / 1000).toFixed(2) + ' s'
+                        : 'Gate ' + racer.gate
+            return `<div><span>${j + 1}　${id}</span><b>${result}</b></div>`
+          })
+          .join('')
+    const n = $('navpoint'),
+      y = (this.active() ? this.yaw : p.yaw) + (p.seat >= 0 ? car.yaw : p.kart >= 0 ? p.angle : 0)
+    const diff = angle(toward(p, t) - y)
+    n.hidden =
+      !this.active() ||
+      !!missed ||
+      recovering ||
+      w.step === 'squad' ||
+      (w.step === 'road' && !!w.parkedFleet?.[fleetId]) ||
+      (!!chase && i === 5) ||
+      (p.inside && w.step !== 'house') ||
+      (w.step === 'hunt' && (i === 5 || !!w.hunt?.parked[fleetId] || !!w.hunt?.pulling[fleetId])) ||
+      (!!a && w.step !== 'hunt' && w.step !== 'road' && !(focusGrab && !reach)) ||
+      w.step === 'places' ||
+      (p.seat >= 0 && w.step !== 'road' && w.step !== 'hunt') ||
+      (p.kart >= 0 && !racing) ||
+      (racing && !!p.finish)
+    n.style.left = clamp(50 + diff * 49, w.step === 'hunt' ? 20 : 13, w.step === 'hunt' ? 80 : 87) + '%'
+    set(
+      'navpoint',
+      (diff < -0.68 ? '◀ ' : diff > 0.68 ? '▶ ' : '◆ ') +
+        (w.step === 'hunt' ? 'VINCE  ' : '') +
+        Math.round(dist(p, t)) +
+        ' m',
+    )
+    if (!w.raid && !(w.step === 'house' && p.inside)) this.map(w, p, t, y)
+    bedroomHUD(w, i, touch, y)
+    raidHUD(w, i, now, y)
+  }
+  map(w: World, p: Driver, t: Point, yaw: number) {
+    const c = ($('map') as HTMLCanvasElement).getContext('2d')!
+    c.clearRect(0, 0, 300, 200)
+    c.save()
+    c.translate(150, 100)
+    function line(arr: Point[], color: string, width: number) {
+      c.beginPath()
+      arr.forEach((pt) => c.lineTo(pt.x, pt.z))
+      c.strokeStyle = color
+      c.lineWidth = width
+      c.stroke()
+    }
+    function dot(q: Point, color: string, r: number) {
+      c.fillStyle = color
+      c.beginPath()
+      c.arc(q.x, q.z, r, 0, Math.PI * 2)
+      c.fill()
+    }
+    if (w.step === 'hunt') {
+      const end = Math.max(56, p.x + 10),
+        scale = Math.min(3, 264 / (end + 6))
+      c.scale(scale, scale)
+      c.translate(-end / 2 + 3, 19)
+      const routeToVince = Array.from({ length: Math.ceil(end / 2) + 1 }, (_, j) => {
+        const x = Math.max(0, end - 2 * j)
+        return { x, z: roadZ(x) }
+      })
+      routeToVince.push({ x: 0, z: 1 })
+      line(routeToVince, '#4e697a', 13)
+      line(routeToVince, '#ffd04c', 1.6)
+      for (const v of w.fleet!) dot(v, '#fff1da', 3.2 / scale)
+      dot(w.people[5], '#261b02', 10 / scale)
+      dot(w.people[5], '#ffd04c', 7 / scale)
+      c.translate(p.x, p.z)
+      c.scale(4 / scale, 4 / scale)
+      c.translate(-p.x, -p.z)
+    } else if (w.step === 'road') {
+      const car = vehicleOf(w, p.seat),
+        cx = car.x + (!w.stop && car.z > -26 ? 5 : 13)
+      c.scale(3.05, 3.05)
+      c.translate(-cx, -car.z)
+      line(
+        [
+          { x: 0, z: 20 },
+          { x: 0, z: -34 },
+        ],
+        '#486070',
+        10,
+      )
+      line(
+        Array.from({ length: 56 }, (_, j) => {
+          const x = Math.max(0, cx - 55 + j * 2)
+          return { x, z: roadZ(x) }
+        }),
+        '#486070',
+        12,
+      )
+      line(route(w), '#ffd04c', 1)
+      for (const q of roadBlocks) {
+        c.fillStyle = '#ff7245'
+        c.fillRect(q.x - 0.65, q.z - q.depth / 2, 1.3, q.depth)
+      }
+      for (const v of w.fleet!) dot(v, '#fff1da', 1.35)
+      dot(t, '#ffd04c', 1.6)
+    } else if (['grid', 'race', 'places'].includes(w.step)) {
+      c.scale(4.4, 4.4)
+      c.translate(-47, -1)
+      line(
+        Array.from({ length: 101 }, (_, i) => track((loop * i) / 100)),
+        '#617383',
+        8,
+      )
+      for (const a of w.people) dot(a, '#fb9081', 0.96)
+      dot(t, '#ffc530', 1.3)
+    } else if (w.stop) {
+      const cx = stopX(w.trip),
+        scale = 3.95
+      c.scale(scale, scale)
+      c.translate(-cx, 24)
+      line(
+        [
+          { x: cx - 50, z: -34 },
+          { x: cx + 50, z: -34 },
+        ],
+        '#486070',
+        11,
+      )
+      line([w.van, destination(w), entrance(w), station(w)], '#ffd04c', 0.8)
+      c.strokeStyle = '#fff5'
+      c.lineWidth = 0.6
+      c.strokeRect(stopX(w.trip) - 10, -24, 20, 20)
+      dot(t, '#ffc43c', 1.55)
+      dot(w.van, '#faf7e7', 1.5)
+      for (const a of w.people) if (a.seat < 0 && !(w.step === 'house' && a.inside)) dot(a, '#f0cc95', 0.83)
+    } else {
+      c.scale(3.75, 3.75)
+      c.translate(-16, 17)
+      line(
+        [
+          { x: -2, z: 8 },
+          { x: -2, z: -34 },
+          { x: 64, z: -34 },
+        ],
+        '#486070',
+        11,
+      )
+      line(route(w), '#ffcf43', 0.85)
+      dot(destination(w), '#ffc43c', 1.66)
+      dot(w.van, '#faf7e7', 1.5)
+      for (const a of w.people) if (a.seat < 0) dot(a, '#f0cc95', 0.83)
+    }
+    if (w.step !== 'road' && w.step !== 'hunt') {
+      for (const v of w.fleet!) dot(v, '#fff1da', 1.2)
+      for (const l of w.loot) if (l.who === -1) dot(l, '#a4f5fd', 0.64)
+      if (w.chase) dot(w.people[5], '#ffd04c', 1.72)
+    }
+    c.translate(p.x, p.z)
+    c.rotate(yaw)
+    c.beginPath()
+    c.moveTo(0, -2.5)
+    c.lineTo(1.72, 1.63)
+    c.lineTo(0, 0.9)
+    c.lineTo(-1.72, 1.63)
+    c.closePath()
+    c.fillStyle = '#5ef4db'
+    c.fill()
+    c.strokeStyle = '#092034'
+    c.lineWidth = 0.4
+    c.stroke()
+    c.restore()
+  }
+}

@@ -1,0 +1,364 @@
+/* Keep the two thumb positions stable when a prompt changes. */
+#fp.touch {
+  --right: max(14px, env(safe-area-inset-right));
+  --left: max(14px, env(safe-area-inset-left));
+  --base: max(20px, env(safe-area-inset-bottom));
+  --cluster: min(54vw, 228px);
+  --primary: 66px;
+  --tile: 49px;
+  --circle: min(32vw, 126px);
+  --auxY: calc(var(--base) + var(--circle) + 15px);
+  --rail: min(35vw, 168px);
+  -webkit-touch-callout: none;
+}
+#fp.touch.large {
+  --primary: 78px;
+  --tile: 58px;
+  --cluster: min(56vw, 263px);
+  --circle: min(34vw, 146px);
+}
+#fp.touch .vitals,
+#fp.touch #map {
+  right: max(var(--gap), env(safe-area-inset-right));
+}
+#fp.touch:not(.watch) #joystick {
+  left: var(--left);
+  bottom: var(--base);
+  width: var(--circle);
+  height: var(--circle);
+  border-color: #f2f9ff91;
+  background: radial-gradient(circle, #0f233585 45%, #0f2335ba 46%, #0f23358c);
+  box-shadow:
+    inset 0 0 0 4px #1223332b,
+    0 4px 13px #0e22342a;
+}
+#fp.touch.seated:not(.driving) #joystick,
+#fp.touch:has(#scores:not(:empty)) #joystick {
+  display: none;
+}
+#joystick svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #fff9e7d9;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#fp.touch #stick {
+  width: calc(var(--circle) * 0.43);
+  height: calc(var(--circle) * 0.43);
+  border: 2px solid #ffffffe0;
+  box-shadow:
+    inset 0 -4px 2px #36567032,
+    0 3px 8px #0c263c7d;
+  background: #fffbebde;
+}
+#fp.touch #joystick.pressed {
+  border-color: #73f6dd;
+  z-index: 2;
+}
+#fp.touch #joystick.pressed #stick {
+  background: #72efdc;
+}
+#fp.touch.rail:not(.watch) #joystick {
+  width: var(--rail);
+  height: var(--primary);
+  bottom: var(--base);
+  border-radius: 46px;
+  background: #102539b5;
+}
+#fp.touch.rail #joystick svg path:first-child {
+  display: none;
+}
+#fp.touch.rail #joystick svg path:last-child {
+  stroke-width: 3.8;
+}
+#fp.touch.rail #stick {
+  width: calc(var(--primary) - 11px);
+  height: calc(var(--primary) - 11px);
+}
+#fp.touch:not(.watch) #partyActions {
+  right: var(--right);
+  bottom: calc(var(--base) + var(--primary) + 9px);
+  width: var(--cluster);
+  gap: 6px;
+}
+#fp.touch.expanded #partyActions div {
+  width: 100%;
+  grid-template-columns: repeat(3, 1fr);
+  bottom: calc(100% + 8px);
+}
+#fp.touch #partyActions button,
+#fp.touch:not(.watch) #aux button {
+  font-size: clamp(12px, 3.5vw, 15px);
+  min-height: var(--tile);
+  padding: 4px;
+  flex: 1;
+}
+#fp.touch #partyActions button {
+  white-space: normal;
+  min-width: 0;
+}
+#fp.touch #partyActions button[data-role='centre'] {
+  background: #144951ef;
+  border-color: #80e8d1;
+}
+#fp.touch #partyActions button[data-role='more'] {
+  background: #18354def;
+}
+#fp.touch.expanded #partyActions button[data-role='more'] {
+  background: #64e7d2;
+  color: #122638;
+}
+#fp.touch #use {
+  right: var(--right);
+  bottom: var(--base);
+  width: var(--cluster);
+  max-width: none;
+  min-height: var(--primary);
+  font-size: clamp(15px, 4vw, 18px);
+  padding: 6px 12px;
+  border-radius: 18px;
+  border: 2px solid #ffedaa;
+  box-shadow: 0 4px 0 #503914a1;
+}
+#fp.touch #use.tracking {
+  background: #ffda6a;
+}
+#fp.touch #use.available {
+  background: #71efd4;
+  border-color: #bffff2;
+}
+#fp.touch #use.pressed,
+#fp.touch #aux .pressed {
+  background: #56ecce;
+  color: #142b40;
+  box-shadow: inset 0 0 0 3px #12324132;
+  transform: translateY(2px);
+}
+#fp.touch.driving #use {
+  bottom: calc(var(--base) + var(--primary) + 10px);
+  width: fit-content;
+  max-width: var(--cluster);
+  min-height: var(--tile);
+}
+#fp.touch.driving:not(.watch) #pedals {
+  right: var(--right);
+  bottom: var(--base);
+  display: grid;
+  grid-template-columns: 0.86fr 1.1fr 1.17fr;
+  gap: 6px;
+  width: var(--cluster);
+}
+#fp.touch.driving #pedals button {
+  font:
+    900 clamp(16px, 4.5vw, 21px)/1 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  border-radius: 16px;
+  min-width: 0;
+  width: 100%;
+  height: var(--primary);
+  padding: 2px;
+  border-width: 2px;
+  transform: none;
+}
+#fp.touch #pedals [data-role='Space'] {
+  background: #9e392fef;
+  border-color: #ff9586;
+}
+#fp.touch #pedals [data-role='KeyW'] {
+  border-color: #ffedaa;
+}
+#fp.touch.driving #pedals button.pressed {
+  background: #64ebd3;
+  color: #13283b;
+  border-color: white;
+  transform: translateY(3px);
+  box-shadow: inset 0 0 0 3px #14324836;
+}
+#fp.touch.driving #pedals [data-role='Space'].pressed {
+  background: #ff907c;
+}
+#fp.touch.driving {
+  --auxY: calc(var(--base) + var(--primary) + 11px);
+}
+#fp.touch:not(.watch) #aux {
+  left: var(--left);
+  right: auto;
+  bottom: var(--auxY);
+  max-width: 40vw;
+  gap: 6px;
+}
+#fp.touch:not(.watch) #aux button {
+  padding: 4px 9px;
+  min-width: 0;
+}
+#fp.touch.driving #aux {
+  width: var(--rail);
+}
+#fp.touch #pocket,
+#fp.touch #pocket:has(~ #aux:not(:empty)) {
+  left: var(--left);
+  bottom: var(--auxY);
+  max-width: min(40vw, 214px);
+}
+#fp.touch #pocket:has(~ #aux:not(:empty)) {
+  bottom: calc(var(--auxY) + var(--tile) + 8px);
+}
+#fp.touch #pocket button {
+  min-height: 44px;
+  line-height: 1.15;
+  padding: 6px 9px;
+}
+#fp.touch #gauge {
+  right: var(--right);
+  bottom: calc(var(--base) + var(--primary) + var(--tile) + 20px);
+}
+#fp.touch.driving:not(:has(#use:not([hidden]))) #gauge {
+  bottom: calc(var(--base) + var(--primary) + 12px);
+}
+#fp.touch #aux:has([data-role='Space']),
+#fp.touch.raiding #aux.power {
+  right: var(--right);
+  left: auto;
+  bottom: var(--base);
+  max-width: var(--cluster);
+}
+#fp.touch #aux [data-role='Space'] {
+  min-width: 82px;
+  min-height: var(--primary);
+}
+#fp.touch #aux:has([data-role='Space']):has(+ #use:not([hidden])),
+#fp.touch.raiding #aux.power:has(+ #use:not([hidden])) {
+  left: var(--left);
+  right: auto;
+  bottom: var(--auxY);
+}
+#fp.touch[data-activity] #activity {
+  bottom: calc(var(--base) + var(--primary) + 24px);
+}
+#fp.touch #struggle {
+  bottom: calc(var(--base) + var(--primary) + 2 * var(--tile) + 30px);
+  width: min(225px, 59vw);
+}
+#fp.touch[data-activity='2'] #activity {
+  bottom: calc(var(--base) + var(--circle) + 14px);
+}
+.touchHelp {
+  grid-column: 1/-1;
+  background: #1034510c;
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+.touchHelp strong {
+  font-weight: 900;
+  color: var(--blue);
+}
+.touchHelp p {
+  margin: 4px 0 0;
+}
+
+@media (max-width: 359px) {
+  #fp.touch {
+    --left: 9px;
+    --right: 9px;
+    --rail: 34vw;
+  }
+  #fp.touch #partyActions button,
+  #fp.touch:not(.watch) #aux button {
+    font-size: 12px;
+    padding: 3px;
+  }
+  #fp.touch #pocket button {
+    min-width: 44px;
+    max-width: 100%;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #fp.touch {
+    --base: max(15px, env(safe-area-inset-bottom));
+    --left: max(22px, env(safe-area-inset-left));
+    --right: max(22px, env(safe-area-inset-right));
+    --circle: 116px;
+    --cluster: min(34vw, 224px);
+  }
+  #fp.touch.large {
+    --circle: 132px;
+    --cluster: min(36vw, 254px);
+  }
+  #fp.touch #pocket,
+  #fp.touch #pocket:has(~ #aux:not(:empty)) {
+    left: calc(var(--left) + var(--circle) + 12px);
+    max-width: min(28vw, 204px);
+    bottom: var(--base);
+  }
+  #fp.touch.driving #pocket,
+  #fp.touch.driving #pocket:has(~ #aux:not(:empty)) {
+    left: calc(var(--left) + var(--rail) + 12px);
+  }
+  #fp.touch[data-activity] #pocket,
+  #fp.touch[data-activity] #pocket:has(~ #aux:not(:empty)) {
+    top: calc(var(--top) + 58px);
+    bottom: auto;
+    right: var(--right);
+    left: auto;
+  }
+  #fp.touch #struggle {
+    bottom: calc(var(--base) + var(--tile) + 8px);
+    max-width: 30vw;
+  }
+  #fp.touch #gauge {
+    right: calc(var(--right) + 119px);
+    bottom: auto;
+    top: calc(var(--top) + 55px);
+  }
+  #fp.touch.driving:not(:has(#use:not([hidden]))) #gauge {
+    bottom: auto;
+  }
+  #fp.touch[data-activity] {
+    --cluster: min(24vw, 176px);
+    --rail: min(25vw, 168px);
+  }
+  #fp.touch.large[data-activity] {
+    --cluster: min(26vw, 192px);
+  }
+  #fp.touch[data-activity] #activity {
+    --side: max(var(--rail), var(--circle), var(--cluster));
+    width: min(306px, calc(100% - 2 * (var(--side) + max(var(--left), var(--right)) + 9px)));
+    left: 50%;
+    bottom: var(--base);
+    top: auto;
+    right: auto;
+    transform: translateX(-50%);
+  }
+  #fp.touch[data-activity] #activity > div:first-child {
+    flex-wrap: wrap;
+    justify-content: space-evenly;
+    gap: 3px 8px;
+    font-size: clamp(16px, 2.6vw, 19px);
+  }
+  #fp.touch:not(.watch) #aux:not(:has([data-role='Space'])):not(.power) {
+    left: var(--left);
+    bottom: calc(var(--base) + var(--circle) + 10px);
+  }
+  #fp.touch.driving:not(.watch) #aux:not(.power) {
+    bottom: calc(var(--base) + var(--primary) + 10px);
+  }
+}
+
+/* During a pursuit the throttle always owns the bottom-right corner. */
+#fp.touch.raiding.driving:not(.watch) #aux.power {
+  right: auto;
+  left: var(--left);
+  bottom: var(--auxY);
+  width: fit-content;
+}
+#fp.touch.raiding.driving #partyActions {
+  display: none;
+}

@@ -1,0 +1,54 @@
+import { active, names } from '../shared/data.ts'
+import { dist } from '../shared/sim.ts'
+import { kits, outfitStats, visibility } from '../shared/loadout.ts'
+import type { Street } from './street.ts'
+
+export function unpack(t: Street, i: number, slot: string) {
+  const { w, s, now, party } = t,
+    me = s.players[i],
+    p = w.people[i]
+  if (!active(me) || w.zone === 3 || ['places', 'prizes', 'morning'].includes(w.step)) return
+  const kit = slot === 'kit'
+  if (kit ? me.kitUsed : me.outfitUsed) return
+  const code = kit ? (s.kit ?? 0) : s.outfit
+  const label = kit ? kits[code].name : outfitStats[code].ability
+  const nearby = w.people.filter((q, j) => active(s.players[j]) && dist(q, p) <= 5)
+  const quiet = () => {
+    if (!visibility(s, i)) return false
+    me.concealment = (me.concealment || 0) + 1
+    return true
+  }
+  const cannot = (msg: string) => party.feed(i, msg)
+  if ((kit && code === 0) || (!kit && code === 1)) {
+    if (!s.sus) return cannot('Group Sus already clear')
+    t.game.log(names[i] + ' · ' + label, kit ? -3 : -4)
+  } else if ((kit && code === 3) || (!kit && code === 8)) {
+    if (!quiet()) return cannot('Already at minimum visibility')
+  } else if ((kit && code === 1) || (!kit && [2, 5, 7].includes(code))) {
+    if (kit) {
+      party.effect(i, 28, 4000)
+      party.mask(p, 4)
+    } else if (!w.raid) return cannot('Save this for a SWAT search')
+    else if (code === 2) party.mask(p, 4)
+    else if (code === 7) nearby.forEach((q) => party.mask(q, 3))
+    else {
+      if (w.raid.exposure[i] <= 0) return cannot('No detection to clear')
+      w.raid.exposure[i] = Math.max(0, w.raid.exposure[i] - 28)
+    }
+  } else if (kit) party.bonus(p, 6)
+  else if (code === 0) nearby.forEach((q) => party.bonus(q, 4))
+  else if (code === 3) party.bonus(p, 7)
+  else if (code === 4) {
+    p.stumble = p.wobbleUntil = 0
+    party.bonus(p, 4)
+  } else if (code === 6) {
+    party.bonus(p, 5)
+    party.mask(p, 2)
+  } else if (code === 9) {
+    me.status = ''
+    party.bonus(p, 5)
+  }
+  if (kit) me.kitUsed = true
+  else me.outfitUsed = true
+  party.feed(i, label + ' used')
+}
