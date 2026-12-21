@@ -1,3 +1,5 @@
+import { Equipment } from './equipment'
+import { circuit, kart as buildKart } from './circuit'
 import { JailView } from './jail'
 import { IncidentView } from './incident'
 import { skiHeight } from './hiding'
@@ -67,10 +69,8 @@ export class Simulator {
     shade(a, 0, 0, 0.38, 0.28, 0.02)
     return a
   })
-  equipment?: import('./equipment').Equipment
-  loading = false
+  equipment?: Equipment
   active = false
-  loaded = false
   key = ''
   mode = ''
   last = 0
@@ -107,7 +107,6 @@ export class Simulator {
     if (this.equipment && this.equipment.full !== s.full) {
       this.equipment.release()
       this.equipment = undefined
-      this.loading = false
     }
     this.active = true
     this.stage.actors.forEach((a, i) => {
@@ -178,7 +177,7 @@ export class Simulator {
       ride = w.ride || 0
     this.vehicle.visible = !ride
     this.motorPool.root.visible = !!ride
-    if (ride) this.motorPool.update(w, dt, f, stage.low)
+    if (ride) this.motorPool.update(w, dt, f)
     const modelFor = (seat: number) => (ride ? this.motorPool.models[vehicleIndex(w, seat)] : this.vehicle)
     const seated = p.seat >= 0,
       kart = p.kart >= 0
@@ -188,11 +187,10 @@ export class Simulator {
     this.sun.color.setHex(dusk ? 0xfea473 : 0xffebcd)
     const room = p.x > 81 && p.z > -24.6
     const indoor = (p.x > 14.4 && p.x < 81 && p.z > -24.6) || (room && w.stop !== 6)
-    if (!this.loading && (w.step !== 'meet' || p.x > 32)) {
-      this.loading = true
-      import('./equipment').then((m) => {
-        this.equipment = new m.Equipment(this.scene, cam, s.full)
-      })
+    // Keep the venue code in this client build. A lost chunk mid-session used to leave
+    // guests looking at water for every remaining stop. Still build geometry on demand.
+    if (!this.equipment && (w.step !== 'meet' || p.x > 32)) {
+      this.equipment = new Equipment(this.scene, cam, s.full)
     }
 
     const mount = p.inside && w.step === 'activity' && w.stop === 8 && !p.finish
@@ -206,12 +204,9 @@ export class Simulator {
     const deck = charter ? deckHeight(w, now, stage.reduced) : 0
     const pullback = fishing && !stage.reduced ? charter!.wake ** 2 : 0
     const heading = ski ? ski.yaw : seated ? vehicleOf(w, p.seat).yaw : kart ? p.angle : 0
-    if (!this.loaded && (w.step !== 'meet' || v.z < -12 || p.x > 10)) {
-      this.loaded = true
-      import('./circuit').then((mod) => {
-        this.startingLights = mod.circuit(this.kartHall)
-        this.karts = names.map((_, k) => mod.kart(this.kartHall, k))
-      })
+    if (!this.karts.length && (w.step !== 'meet' || v.z < -12 || p.x > 10)) {
+      this.startingLights = circuit(this.kartHall)
+      this.karts = names.map((_, k) => buildKart(this.kartHall, k))
     }
     this.kartHall.visible = p.x < 110
     this.startingLights?.color.setHex(
@@ -237,7 +232,17 @@ export class Simulator {
     cam.aspect = innerWidth / innerHeight
     cam.fov = cam.aspect < 0.84 ? 88 : 71
     cam.updateProjectionMatrix()
-    const mode = [subject, !!w.jail, !!ski, mount, p.seat, p.kart, p.inside, w.step === 'squad'].join()
+    const mode = [
+      subject,
+      w.trip,
+      !!w.jail,
+      !!ski,
+      mount,
+      p.seat,
+      p.kart,
+      p.inside,
+      w.step === 'squad',
+    ].join()
     if (mode !== this.mode) {
       this.switchAt = this.mode && this.inJail === !!w.jail ? ts : ts - 1000
       this.inJail = !!w.jail
@@ -361,6 +366,7 @@ export class Simulator {
                       ? 'cheer'
                       : 'idle',
         bull && !stage.reduced ? -q.energy : 0,
+        q.speed,
       )
       if (hide?.inside) {
         enterShelter(a, g, hide, q, now)
@@ -407,10 +413,11 @@ export class Simulator {
           eye(p, subject) + (mount ? 0.52 : fishing ? deck - 0.14 : 0),
           fishing ? charter!.z : p.z,
         ),
-        fishing || u === 0 || ts - this.switchAt === 1000 ? 1 : f,
+        fishing || dist(p, this.position) > 20 || u === 0 || ts - this.switchAt === 1000 ? 1 : f,
       )
       this.azimuth = heading
     }
+    if (u < 1 && this.from.distanceToSquared(this.position) > 400) this.from.copy(this.position)
     cam.position.lerpVectors(this.from, this.position, e)
     if (!stage.reduced) cam.position.y += 0.057 * Math.sin(pi * e)
     const yaw = -(own ? c.yaw : p.yaw) - this.azimuth

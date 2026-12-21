@@ -40,6 +40,10 @@ it('dispatches repeatedly from sustained high Sus with a quiet interval between 
   const start = w.squadAt
   tick(24000)
   expect(w.step).toBe('meet')
+  // A clean escape reduces Sus. Restore sustained pressure to test dispatch cooldown
+  // independently of the now slower passive clock.
+  expect(g.s.sus).toBeLessThan(65)
+  g.s.sus = 100
   for (let i = 0; i < 60 && w.squadAt === start; i++) tick(1000)
   expect(w.step).toBe('squad')
   expect(w.squadAt! - start!).toBeGreaterThan(35000)

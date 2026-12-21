@@ -75,7 +75,7 @@ describe('New day', () => {
     act('outfit', 2)
     expect(s.players[0].kitUsed).toBe(true)
     expect(s.players[0].outfitUsed).toBe(true)
-    expect(s.sus).toBe(60 - 12 + 1 - 10)
+    expect(s.sus).toBe(60 - 12 - 10)
     advance(g, 1000)
     const sus = s.sus
     act('kit', 3)
@@ -190,4 +190,16 @@ it('restores the convoy after an interrupted approach', () => {
   expect(w.step).toBe('hunt')
   expect(w.people.map((p) => p.seat)).toEqual(seats)
   expect(w.limit - g.now).toBeGreaterThan(timeLeft - 6000)
+})
+
+it('keeps a distinct trade-off on every ballot card before outfit abilities', () => {
+  const rides = vehicleStats.map((v) => [v.speed, v.acc, v.turn, v.delay, -v.sus, -v.visibility])
+  const styles = outfitStats.map((v) => [v.delay, -v.sus, -v.visibility])
+  for (const options of [rides, styles]) {
+    for (const card of options) {
+      for (const other of options) {
+        if (card !== other) expect(card.some((stat, i) => stat > other[i])).toBe(true)
+      }
+    }
+  }
 })

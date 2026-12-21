@@ -35,17 +35,17 @@ function room(n = 1) {
   }
   return { g, s, w, t, tick, item, p: w.people[0] }
 }
-it.each([1, 2, 6])('adds exactly one per second sober with %i humans and no log spam', (n) => {
+it.each([1, 2, 6])('adds exactly one every three seconds sober with %i humans and no log spam', (n) => {
   const { g, s, tick } = room(n)
   g.log('Keep me')
-  tick(999, 17)
+  tick(2999, 17)
   expect(s.sus).toBe(0)
   tick(1)
   expect(s.sus).toBe(1)
-  tick(15999, 83)
+  tick(47999, 83)
   expect(s.sus).toBe(16)
   expect(s.logs).toContain('Keep me')
-  tick(199000, 70)
+  tick(597000, 70)
   expect(s.sus).toBe(100)
   g.log('cool off', -8)
   tick(900)
@@ -55,7 +55,7 @@ it.each([1, 2, 6])(
   'one drinker gets progressively larger jumps through six beers in a %i-person lobby',
   (n) => {
     const { s, p, item } = room(n)
-    const expected = [1, 1.2, 1.5, 1.9, 2.4, 3, 3.8]
+    const expected = [3, 3.6, 4.5, 5.7, 7.2, 9, 11.4]
     for (let i = 1; i <= 6; i++) {
       item(0, 30)
       expect(p.buzz?.blackout).toBeUndefined()
@@ -70,51 +70,51 @@ it.each([1, 2, 6])(
 )
 it('stacks active drinkers without diluting them with sober players or charging bots', () => {
   const { s, w, p, item, tick, g } = room(3)
-  tick(800)
+  tick(2400)
   item(0, 30)
-  tick(240)
+  tick(720)
   expect(s.sus).toBe(1)
   item(1, 30)
-  expect(1 / susRate(s)).toBeCloseTo(1.4)
+  expect(1 / susRate(s)).toBeCloseTo(4.2)
   item(0, 30)
-  expect(1 / susRate(s)).toBeCloseTo(1.7)
+  expect(1 / susRate(s)).toBeCloseTo(5.1)
   g.drop(names[2])
-  expect(1 / susRate(s)).toBeCloseTo(1.7)
+  expect(1 / susRate(s)).toBeCloseTo(5.1)
   s.players[1].caught = 'Jail'
-  expect(1 / susRate(s)).toBeCloseTo(1.5)
+  expect(1 / susRate(s)).toBeCloseTo(4.5)
   s.players[1].caught = ''
   g.drop(names[1])
-  expect(1 / susRate(s)).toBeCloseTo(1.5)
+  expect(1 / susRate(s)).toBeCloseTo(4.5)
   p.buzz = undefined
   w.people[3].buzz = { units: 8, spores: 0 }
-  expect(susRate(s)).toBe(1)
+  expect(susRate(s)).toBe(1 / 3)
 })
-it('keeps all six drinkers useful with diminishing team returns near six seconds', () => {
+it('keeps all six drinkers useful with diminishing team returns near eighteen seconds', () => {
   const { s, item } = room(6)
-  let last = 1
+  let last = 3
   for (let i = 0; i < 6; i++) {
     for (let j = 0; j < 6; j++) {
       item(i, 30)
       const interval = 1 / susRate(s)
       expect(interval).toBeGreaterThan(last)
-      expect(interval).toBeLessThan(6)
+      expect(interval).toBeLessThan(18)
       last = interval
     }
   }
-  expect(last).toBeGreaterThan(5)
+  expect(last).toBeGreaterThan(15)
 })
 it('water removes half a beer of the current bonus without leaking a late beer count', () => {
   const { s, item, p } = room()
   for (let i = 0; i < 6; i++) item(0, 30)
   item(0, 32)
-  expect(1 / susRate(s)).toBeCloseTo(3.4)
+  expect(1 / susRate(s)).toBeCloseTo(10.2)
   expect(p.flair).not.toMatch(/\d/)
   item(0, 32)
-  expect(1 / susRate(s)).toBeCloseTo(3)
+  expect(1 / susRate(s)).toBeCloseTo(9)
   item(0, 30)
   expect(p.buzz?.blackout).toBeUndefined()
   item(0, 35)
-  expect(susRate(s)).toBe(1)
+  expect(susRate(s)).toBe(1 / 3)
 })
 it('the personal estimate drifts with overlapping ranges while true impairment stays stable', () => {
   const { item, p, s } = room()
@@ -157,18 +157,18 @@ it('uses outfit all day and ride only while aboard, always positive even just be
   expect(susRate(s)).toBeLessThan(riding)
   expect(susRate(s)).toBeGreaterThan(0)
   item(0, 35)
-  expect(susRate(s)).toBe(1)
+  expect(susRate(s)).toBe(1 / 3)
 })
 it('does not charge time on results or prize screens', () => {
   const { tick, t, s } = room()
-  tick(500)
+  tick(1500)
   for (const phase of ['places', 'prizes', 'morning'] as const) {
     t.step(phase)
     tick(4900)
     expect(s.sus).toBe(0)
   }
   t.step('road')
-  tick(500)
+  tick(1500)
   expect(s.sus).toBe(1)
 })
 it('three mushrooms trigger a personal Hero Trip instead of the second dose causing blackout', () => {
@@ -211,7 +211,7 @@ it('water clears a full mushroom from the streak, and a pill clears a Hero Trip'
   expect(p.buzz?.heroUntil).toBeGreaterThan(0)
   item(0, 35)
   expect(visibility(s, 0)).toBeLessThan(12)
-  expect(susRate(s)).toBe(1)
+  expect(susRate(s)).toBe(1 / 3)
 })
 it('keeps confirmed reports and active raids when a Hero Trip resets accumulated risk', () => {
   const { p, w, t, s, item } = room()
@@ -255,7 +255,7 @@ it('delays a passive dispatch and rewards an earned getaway once', () => {
   const a = room(),
     b = room()
   b.item(0, 30)
-  for (let j = 0; j < 2100; j++) {
+  for (let j = 0; j < 5750; j++) {
     for (const x of [a, b])
       if (!x.w.raid) {
         x.tick(50)

@@ -64,7 +64,7 @@ it('beer relieves group suspicion while making snacks progressively harder, at t
   expect(margin()).toBe(clean)
 })
 
-it('one active human adds one per second, drinks slow the clock and water restores full speed', () => {
+it('one active human adds one per three seconds, drinks slow the clock and water restores full speed', () => {
   const { g, t, drink } = start()
   for (const id of names.slice(1)) g.drop(id)
   const tick = (seconds: number) => {
@@ -73,17 +73,17 @@ it('one active human adds one per second, drinks slow the clock and water restor
       t.buzz.tick(0.1)
     }
   }
-  tick(20)
+  tick(60)
   expect(g.s.sus).toBe(20)
   drink(30)
   expect(g.s.sus).toBe(16)
-  tick(10)
+  tick(30)
   const slowed = g.s.sus - 16
   expect(slowed).toBeGreaterThan(0)
   expect(slowed).toBeLessThan(10)
   drink(32)
   drink(32)
-  tick(20)
+  tick(60)
   expect(g.s.sus).toBe(36 + slowed)
 })
 

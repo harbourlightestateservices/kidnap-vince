@@ -4,7 +4,7 @@ import { shops } from '../shared/gifts.ts'
 import { Game } from '../server/game.ts'
 import { atPlaza } from './plaza.ts'
 import { landmarks, inFront } from '../shared/hiding.ts'
-import { toward } from '../shared/sim.ts'
+import { destination, station, stops, toward } from '../shared/sim.ts'
 import { names } from '../shared/data.ts'
 
 const open = Game.prototype.open
@@ -14,8 +14,45 @@ Game.prototype.open = function () {
     w = t.w,
     who = names.indexOf(this.s.host),
     mode = this.s.players[who].nick
-  if (mode === 'Doors' || mode === 'Mobile') return
+  if (mode === 'Doors' || mode === 'Mobile' || mode === 'Ballot') return
   atPlaza(t)
+  if (mode === 'Venues') {
+    t.party.end(true)
+    t.step('road')
+    w.stop = w.trip = 0
+    w.sign = stops[0]
+    w.people.forEach((p, i) => Object.assign(p, { seat: i, stamp: 0 }))
+    Object.assign(w.van, { x: 40, z: -36, yaw: -0.4, speed: 6 })
+    t.convoy.start()
+    t.syncSeats()
+    let start = 0,
+      last = -1
+    t.tick = () => {
+      if (w.step === 'road') return
+      start ||= this.now
+      const k = Math.min(8, Math.floor((this.now - start) / 7000) * 2)
+      if (last === k) return
+      last = k
+      w.goal = w.trackStart = 0
+      w.trip = w.stop = k
+      w.sign = stops[k]
+      Object.assign(w.van, destination(w), { yaw: Math.PI / 2, speed: 0 })
+      t.park()
+      w.people.forEach((p, i) => {
+        Object.assign(p, { inside: false, kart: -1, seat: -1, stamp: 0 })
+        if (!k) t.mount(i, i)
+        else {
+          Object.assign(p, station(w, i), { yaw: Math.PI })
+          t.outing.use(i, 'order')
+        }
+      })
+      if (k) t.outing.after()
+      else t.step('race', 60000)
+      t.say('Test venue ' + k)
+      w.until = this.now + 9000
+    }
+    return
+  }
   // These encounters normally happen well into play. Render the district first,
   // then trigger the encounter on the simulation clock, after initial shader setup.
   const afterLoad = (enter: () => void) => {
@@ -104,6 +141,10 @@ Game.prototype.open = function () {
     for (let j = 0; j < 5; j++) w.people[j].seat = j
     Object.assign(w.van, { x: 17, z: -34, yaw: Math.PI / 2, speed: 0 })
     t.syncSeats()
+    if (mode === 'JailTap') {
+      t.leave(who)
+      Object.assign(w.people[who], { x: 17, z: -39, yaw: 0, stamp: 0 })
+    }
     if (mode !== 'Rescue') {
       // Present each prompt in range. Real inputs still have to advance all four stages.
       const tick = t.tick.bind(t)

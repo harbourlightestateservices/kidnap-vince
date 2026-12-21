@@ -474,10 +474,7 @@ export function streets(root: T.Group, season: number) {
     for (let j of [-1, 1])
       for (let k of [-1, 1]) tube(a, 0x202127, j * 0.879, 0.353, k * 1.36, 0.349, 0.208).rotation.z = pi / 2
   }
-  for (let j = 0; j < 13; j++) box(stripes, amber, 27 + j * 0.959, 0.019, -29.04, 0.57, 0.019, 0.116)
-  for (let z of [-33.61, -29.14]) box(stripes, amber, 33, 0.02, z, 10.8, 0.018, 0.108)
-  for (let x of [27.6, 38.4]) box(stripes, amber, x, 0.02, -31.38, 0.12, 0.018, 4.52)
-  plate(markers, 'P    KARTS', 33, 1.8, -27.99, 3.33, 0.881, pi, '#145285')
+  plate(markers, 'KARTS ↑', 33, 1.8, -27.99, 3.33, 0.881, pi, '#145285')
   tube(g, metal, 33, 0.981, -27.73, 0.043, 1.97)
   box(g, 0x334149, 47.7, 9.17, 1, 67.6, 0.39, 52)
   for (const x of [14.62, 80.77]) box(g, 0x364f58, x, 4.52, 1, 0.41, 9, 51.8)

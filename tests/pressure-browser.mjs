@@ -229,6 +229,12 @@ async function scenario(mode, touch) {
       for (const [n, title] of actions.entries()) {
         const selector = '#use:has-text("' + title + '")'
         await p.waitForSelector(selector)
+        if (!n && touch) {
+          await p.waitForSelector('#fp.onfoot #joystick.canRun')
+          assert.equal(await p.innerText('#task'), 'Jail entrance')
+          assert.ok(await p.isHidden('#navpoint'))
+          await shot('JailFoot')
+        }
         if (n) {
           assert.match(
             await p.innerText('#jailHint'),
@@ -253,7 +259,7 @@ async function scenario(mode, touch) {
     } else if (mode === 'Hazy' || mode === 'Seventh') {
       await p.waitForSelector('#pocket [data-role=item]')
       if (mode === 'Hazy') {
-        await p.waitForSelector('#suspicionRate:has-text("+1/1.5s")')
+        await p.waitForSelector('#suspicionRate:has-text("+1/4.5s")')
         await tap('#pocket [data-role=item]')
       }
       await p.waitForSelector('#buzz:has-text("Hazy")')
@@ -283,12 +289,12 @@ async function scenario(mode, touch) {
     } else if (mode === 'Heat' || mode === 'Hero') {
       const hero = mode === 'Hero'
       await p.waitForSelector('#pocket [data-role=item]')
-      await p.waitForSelector(hero ? '#buzz:has-text("2/3")' : '#suspicionRate:has-text("+1/1s")')
+      await p.waitForSelector(hero ? '#buzz:has-text("2/3")' : '#suspicionRate:has-text("+1/3s")')
       await shot(mode + '-before')
       if (touch) await tap('#pocket [data-role=item]')
       else await p.keyboard.press('g')
       await p.waitForSelector(
-        hero ? '#fp.heroTrip #buzz:has-text("Hero Trip")' : '#suspicionRate:has-text("+1/1.2s")',
+        hero ? '#fp.heroTrip #buzz:has-text("Hero Trip")' : '#suspicionRate:has-text("+1/3.6s")',
       )
       const sus = Number(await p.getAttribute('#suspicion', 'aria-valuenow'))
       if (hero) {
@@ -298,7 +304,7 @@ async function scenario(mode, touch) {
       } else {
         assert(sus < 45)
         await tap('#pack')
-        await p.waitForSelector('#clockHelp:has-text("1.2s")')
+        await p.waitForSelector('#clockHelp:has-text("3.6s")')
       }
       await shot(mode)
     } else if (mode === 'Trip') {

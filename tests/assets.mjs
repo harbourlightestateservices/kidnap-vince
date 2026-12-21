@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
+const manifest = JSON.parse(fs.readFileSync('public/cast/manifest.json', 'utf8'))
 let bytes = 0
 for (const name of ['Brandon', 'Dominic', 'Brody', 'Cameron', 'Grant', 'Vince']) {
   const file = fs.readFileSync('public/cast/' + name + '.glb')
@@ -12,6 +13,14 @@ for (const name of ['Brandon', 'Dominic', 'Brody', 'Cameron', 'Grant', 'Vince'])
   assert.ok(json.nodes.some((n) => n.name === 'hand.L'))
   const tri = json.accessors[prim.indices].count / 3
   assert(tri > 4000)
+  const info = manifest.find((entry) => entry.id === name)
+  assert.equal(info.triangles, tri)
+  assert(Math.abs(info.height - json.accessors[prim.attributes.POSITION].max[1]) < 0.001)
+  assert.equal(json.accessors[prim.attributes.JOINTS_0].count, json.accessors[prim.attributes.POSITION].count)
+  assert.equal(
+    json.accessors[prim.attributes.WEIGHTS_0].count,
+    json.accessors[prim.attributes.POSITION].count,
+  )
   console.log(name, tri, file.length)
   bytes += file.length
 }

@@ -86,7 +86,7 @@ it('starts a two minute visit at 3000ms without calling SWAT and rejects late an
   press(0, 'answer')
   expect(p.phone!.state).toBe('seeking')
   expect(p.phone!.due - g.now).toBe(120000)
-  expect(g.s.sus).toBe(3) // only the three seconds of passive growth
+  expect(g.s.sus).toBe(1) // only the three seconds of passive growth
   expect(w.raid).toBeUndefined()
 })
 it('the kit and pocket grenade create real smoke, which breaks line of sight and clears', () => {

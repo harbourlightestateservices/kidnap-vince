@@ -213,7 +213,7 @@ ${(['low', 'motion'] as const).map((k) => `<label class="row">${k === 'low' ? 'R
 ${
   navigator.maxTouchPoints || matchMedia('(pointer: coarse)').matches
     ? `<div class="touchHelp"><strong>Touch controls</strong>
-<p>Drag the lower left to move or steer. Swipe on the right to look. Hold Aim to face your goal.</p>
+<p>Drag the lower left to move or steer. Push the stick to its edge to sprint on foot. Swipe on the right to look. Hold Aim to face your goal.</p>
 <p>Slide from Go to Brake to slow down. Lift your thumb before choosing Rev.</p></div>
 <label class="row">Steering sensitivity<input type="range" data-setting="steering" min="0.65" max="1.6" step=".05" value="${prefs.steering}"></label>
 <label class="row">Centre driving camera<input type="checkbox" data-setting="recentre" ${prefs.recentre ? 'checked' : ''}></label>

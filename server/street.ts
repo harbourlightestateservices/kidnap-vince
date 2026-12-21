@@ -23,12 +23,11 @@ import {
   chairAt,
   mountPoint,
   rideSpot,
-  dockable,
   capacity,
 } from '../shared/fleet.ts'
 import { Witnesses } from './witnesses.ts'
 import { Outing } from './outing.ts'
-import { entrance, stopX, inBay, powerChoice } from '../shared/sim.ts'
+import { entrance, nearVenue, stopX, inBay, powerChoice } from '../shared/sim.ts'
 import { roadAim, boostPads, laps, rideHandling } from '../shared/sim.ts'
 import { traffic } from './traffic.ts'
 import { roadContact, trafficContact, rebound, separate } from '../shared/road.ts'
@@ -203,6 +202,7 @@ export class Street {
     for (const pad of this.pads) {
       pad.go = pad.steer = 0
       pad.hold = false
+      pad.sprint = false
       pad.brake = false
     }
   }
@@ -264,6 +264,7 @@ export class Street {
       yaw: angle(v.yaw),
       pitch: clamp(v.pitch, -1.28, 1.28),
       brake: v.brake === true,
+      sprint: v.sprint === true,
       hold: v.hold === true,
       time: this.now,
     })
@@ -406,16 +407,26 @@ export class Street {
       return
     }
     const hit = action(w, i, this.s)
+    // Accept the old precise parking input from a client still on the previous build.
+    if (hit?.id === 'enterVenue') {
+      if (v.use === hit.id) this.enterVenue()
+      else if (
+        v.use === 'park' &&
+        a.seat === 0 &&
+        w.fleet?.length === 1 &&
+        Math.abs(w.van.speed) < 1.3 &&
+        inBay(w)
+      ) {
+        Object.assign(w.van, destination(w), { yaw: Math.PI / 2 })
+        this.park()
+      }
+      return
+    }
     if (!hit || hit.id !== v.use) return
     const id = hit.id,
       n = Number(id.at(-1))
     if (id === 'grab' || id === 'help') {
       if (id === 'grab') this.party.grab(i)
-      return
-    }
-    if (id === 'dock') {
-      const k = vehicleIndex(w, a.seat)
-      if (dockable(w, k) && Math.abs(w.fleet![k].speed) < 2) this.convoy.park(k)
       return
     }
     if (id.startsWith('phone')) this.witnesses.knock(i, n)
@@ -435,9 +446,6 @@ export class Street {
       a.held = item.id
       item.who = i
       this.party.feed(i, 'In your pocket')
-    } else if (id === 'park' && Math.abs(w.van.speed) < 1.3 && inBay(w)) {
-      Object.assign(w.van, destination(w), { yaw: Math.PI / 2 })
-      this.park()
     } else if (id === 'call') {
       this.say(
         p.id +
@@ -573,6 +581,28 @@ export class Street {
       Object.assign(p, q, { yaw: toward(q, w.hunt ? w.people[5] : entrance(w)), speed: 0 })
     }
   }
+  private enterVenue() {
+    const w = this.w,
+      door = entrance(w)
+    w.fleet!.forEach((_, k) => this.convoy.park(k))
+    this.park()
+    // Keep each player's seat preference for the return trip. Everyone starts
+    // clear of traffic, facing the entrance, including players from other rides.
+    for (const [i, p] of w.people.entries()) {
+      if (!active(this.s.players[i])) continue
+      if (p.seat >= 0) p.lastSeat = p.seat
+      Object.assign(p, {
+        seat: -1,
+        speed: 0,
+        x: door.x + ((i % 3) - 1) * 1.12,
+        z: -24.25 - Math.floor(i / 3) * 0.93,
+        yaw: Math.PI,
+        pitch: -0.12,
+        stamp: this.now,
+      })
+    }
+    if (w.step !== 'house') this.say(w.sign + ' • walk in together')
+  }
   park() {
     const w = this.w
     w.van.speed = 0
@@ -625,13 +655,24 @@ export class Street {
       canWalk(q, w.van, w, !p.inside && z < -23.52) &&
       !insideCover(w, q) &&
       (!traveling || !w.fleet?.some((v, k) => k > 0 && overlapsRide(w, v, q)))
-    const m = Math.max(1, Math.hypot(go, right)),
-      f = (3.62 * dt * speedFactor(p, this.now)) / m,
+    const i = w.people.indexOf(p),
+      u = this.pads[i],
+      sprint =
+        u?.sprint &&
+        this.s.players[i]?.online &&
+        this.now - u.time < 410 &&
+        !u.brake &&
+        w.chase?.holder !== i &&
+        !w.raid?.hiding?.[i]?.inside &&
+        !w.incident?.carrying,
+      m = Math.max(1, Math.hypot(go, right)),
+      f = (3.62 * dt * speedFactor(p, this.now, sprint)) / m,
       dx = (Math.sin(p.yaw) * go + Math.cos(p.yaw) * right) * f,
       dz = (-Math.cos(p.yaw) * go + Math.sin(p.yaw) * right) * f
     if (allowed({ x: p.x + dx, z: p.z })) p.x += dx
     if (allowed({ x: p.x, z: p.z + dz })) p.z += dz
     p.speed = dt > 0 ? Math.hypot(p.x - x, p.z - z) / dt : 0
+    if (sprint && !p.stance && p.speed > 2.8) p.noisyUntil = Math.max(p.noisyUntil || 0, this.now + 600)
   }
   approach(p: Driver, to: Point, dt: number) {
     if (dist(p, to) < 0.35) {
@@ -976,7 +1017,24 @@ export class Street {
       this.party.tick(dt)
       return
     }
-    if (this.w.step === 'road') this.walkRoad(dt)
+    if (this.w.step === 'road') {
+      this.walkRoad(dt)
+      const w = this.w
+      if (
+        w.people.some(
+          (p, i) =>
+            p.seat < 0 &&
+            this.s.players[i].online &&
+            active(this.s.players[i]) &&
+            nearVenue(w, p) &&
+            p.z >= -25.3 &&
+            Math.abs(p.x - entrance(w).x) < 2.65,
+        )
+      ) {
+        this.enterVenue()
+        return
+      }
+    }
     if (this.w.step === 'road' && this.w.fleet!.length > 1) {
       this.convoy.tick(dt)
       return

@@ -25,7 +25,6 @@ import {
   mountPoint,
   bestSeat,
   capacity,
-  dockable,
   rideLabel,
 } from '../shared/fleet'
 import { laps, roadAim, roadBlocks, roadZ, boarder } from '../shared/sim'
@@ -57,7 +56,7 @@ import {
   gates,
   destination,
   arrestAge,
-  inBay,
+  nearVenue,
   powerChoice,
   type Point,
   type World,
@@ -76,6 +75,7 @@ const fine = matchMedia('(pointer:fine)').matches
 export function target(w: World, p: Driver, i: number): Point {
   if (w.incident) return incidentTarget(w, i)
   if (w.jail) return jailTarget(w, i)
+  if (w.step === 'road' && (nearVenue(w, p) || (p.seat < 0 && dist(p, entrance(w)) < 33))) return entrance(w)
   if (p.seat < 0 && (w.step === 'road' || (w.step === 'hunt' && i !== 5)))
     return vehicleOf(w, rideOption(w, i)?.seat ?? bestSeat(w, p))
   if (w.step === 'hunt') return i === 5 ? w.van : w.people[5]
@@ -213,6 +213,8 @@ export class Controls {
       }
       if (
         [
+          'ShiftLeft',
+          'ShiftRight',
           'KeyW',
           'KeyS',
           'KeyD',
@@ -534,6 +536,7 @@ export class Controls {
       go: clamp(match('KeyW', 'ArrowUp') - match('KeyS', 'ArrowDown') + this.axis[1], -1, 1),
       yaw: this.yaw,
       pitch: this.pitch,
+      sprint: !!match('ShiftLeft', 'ShiftRight') || Math.hypot(...this.axis) >= 0.96,
       brake: this.held.has('Space'),
       hold: !!match('KeyE', 'UsePointer'),
       use,
@@ -557,6 +560,7 @@ export class Controls {
     const mode = p
       ? [
           this.me,
+          w.trip,
           !!w.jail,
           !!w.incident,
           !!w.raid?.pursuit?.boarded[this.me],
@@ -606,7 +610,7 @@ export class Controls {
  <canvas id="map" width="300" height="200"></canvas><div id="navpoint"></div>
  <i class="cross"></i><div id="notice" role="status"></div><div id="action"></div><div id="gauge"></div><div id="guide"></div>
  <div id="custody" role="status"><small></small><strong></strong></div>
- <div id="joystick" data-role="joy" aria-label="Movement stick"><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M45 12L50 7L55 12 M45 88L50 93L55 88"/><path d="M13 44L7 50L13 56 M87 44L93 50L87 56"/></svg><b id="stick"></b></div>
+ <div id="joystick" data-role="joy" aria-label="Move, push to the edge to sprint"><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M45 12L50 7L55 12 M45 88L50 93L55 88"/><path d="M13 44L7 50L13 56 M87 44L93 50L87 56"/></svg><b id="stick"></b></div>
  <div id="pedals"><button data-role="KeyS" aria-label="Reverse">Rev</button><button data-role="Space">Brake</button><button data-role="KeyW">Go</button></div>
  <div id="partyActions"></div><div id="pocket"></div><div id="struggle" hidden><b></b><div><i></i></div></div>
  <button id="searchSpot" aria-keyshortcuts="R" data-role="search" hidden><kbd>R</kbd><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span id="searchLabel"></span></button>
@@ -720,11 +724,9 @@ export class Controls {
     let tip = boarding
       ? aboard
       : w.step === 'road'
-        ? inBay(w)
-          ? 'Stop in the marked bay'
-          : !w.stop && car.z > -24
-            ? 'Turn right at the traffic lights'
-            : 'Park inside the yellow bay'
+        ? !w.stop && car.z > -24
+          ? 'Turn right at the traffic lights'
+          : 'Follow the gold route · dodge roadworks'
         : w.step === 'park' || w.step === 'grid'
           ? w.trackStart
             ? 'Start in ' + Math.min(3, Math.max(1, Math.ceil((w.trackStart - now) / 1000)))
@@ -799,21 +801,10 @@ export class Controls {
         time +
         's'
     if (w.step === 'road' && !w.jail && !w.incident) {
-      const parked = w.parkedFleet?.[fleetId],
-        n = w.fleet!.length
-      if (n > 1) {
-        if (parked) head = 'Waiting for the convoy'
-        tip =
-          (parked ? 'Parked' : dockable(w, fleetId) ? 'Brake to park' : 'Follow the gold marker') +
-          ' · Ride ' +
-          (fleetId + 1) +
-          ' · ' +
-          w.parkedFleet!.filter(Boolean).length +
-          '/' +
-          n +
-          ' in'
-      } else if (w.stop && !inBay(w)) tip = 'Follow the gold route · dodge roadworks'
-      if (!parked) tip += ' · ' + Math.round(dist(car, arrival(w, fleetId))) + ' m'
+      if (a?.id === 'enterVenue') {
+        head = w.sign
+        tip = touch ? 'Tap Enter to bring everyone in' : 'Press E to bring everyone in'
+      } else tip += ' · ' + Math.round(dist(car, entrance(w))) + ' m'
     }
     $('fp').classList.toggle('hunting', w.step === 'hunt' && !w.incident)
     if (w.step === 'hunt' && !w.incident) {
@@ -897,7 +888,13 @@ export class Controls {
       p.seat < 0 &&
       (w.step === 'road' ||
         (w.step === 'hunt' && i !== 5 && !w.hunt?.parked[vehicleIndex(w, p.lastSeat ?? 0)]))
-    if (onRoad) {
+    const walkingIn = onRoad && w.step === 'road' && dist(p, entrance(w)) < 33
+    if (walkingIn) {
+      head = w.sign
+      tip = nearVenue(w, p)
+        ? 'Walk in or ' + (touch ? 'tap Enter' : 'press E')
+        : 'Walk to the entrance · ' + Math.ceil(dist(p, entrance(w))) + ' m'
+    } else if (onRoad) {
       head = 'Back to your ride'
       tip = ride
         ? (touch ? 'Tap ' : 'Press X to ') + (touch ? ride.label : ride.label.toLowerCase())
@@ -986,6 +983,19 @@ export class Controls {
       !skiing && p.seat < 0 && p.kart < 0 && !p.inside && w.step !== 'places',
     )
 
+    const canRun =
+      !skiing &&
+      p.seat < 0 &&
+      p.kart < 0 &&
+      !p.stance &&
+      !p.ring &&
+      !hide?.inside &&
+      !w.incident?.carrying &&
+      w.chase?.holder !== i &&
+      (!p.inside || w.stop === 2) &&
+      this.active()
+    $('joystick').classList.toggle('canRun', !!canRun)
+    $('joystick').classList.toggle('running', !!canRun && Math.hypot(...this.axis) >= 0.96)
     const watching = w.watch && w.watch.until > now && w.step !== 'squad' ? w.watch.warning : ''
     const news = watching || (w.voice?.alert && spoken) || (now < w.until ? w.message : '') || spoken
     if (recovering && news) {
@@ -1050,7 +1060,10 @@ export class Controls {
     )
     $('use').hidden = !canUse && !focusGrab
     $('use').classList.toggle('tracking', focusGrab && !reach)
-    $('use').classList.toggle('available', (focusGrab && reach) || a?.id === 'alley')
+    $('use').classList.toggle(
+      'available',
+      (focusGrab && reach) || a?.id === 'alley' || a?.id === 'enterVenue',
+    )
     set(
       'gauge',
       vehicle
@@ -1071,7 +1084,7 @@ export class Controls {
             ? w.step === 'road'
               ? 'Drag to look   ·   H   Squeak   ·   Q   Face forward'
               : 'Look around   ·   E   Step out   ·   Q   Face forward'
-            : 'WASD Move   ·   Q Aim   ·   E Use   ·   Space Jump   ·   J Punch   ·   C Crouch   ·   Z Lie down',
+            : 'WASD Move   ·   Shift Sprint   ·   Q Aim   ·   E Use   ·   Space Jump   ·   J Punch   ·   C Crouch   ·   Z Lie down',
     )
     $('fp').classList.toggle('driving', vehicle)
     $('fp').classList.toggle('large', prefs.bigButtons)
@@ -1097,7 +1110,10 @@ export class Controls {
             : 'C  Crouch    Z  Lie down    E  Hide    Run to break sight',
       )
     if (chase && i === 5 && !touch)
-      set('guide', 'WASD  Dodge    J  Punch    E  Struggle    B  Spend a rush    Space  Jump')
+      set(
+        'guide',
+        'WASD  Dodge    Shift  Sprint    J  Punch    E  Struggle    B  Spend a rush    Space  Jump',
+      )
     if (!p.inside && !vehicle && p.seat < 0)
       set(
         'gauge',
@@ -1260,7 +1276,15 @@ export class Controls {
     set(
       'navpoint',
       (diff < -0.68 ? '◀ ' : diff > 0.68 ? '▶ ' : '◆ ') +
-        (shopping ? 'GIFT  ' : onRoad ? 'RIDE  ' : w.step === 'hunt' && !w.incident ? 'VINCE  ' : '') +
+        (shopping
+          ? 'GIFT  '
+          : walkingIn
+            ? 'ENTER  '
+            : onRoad
+              ? 'RIDE  '
+              : w.step === 'hunt' && !w.incident
+                ? 'VINCE  '
+                : '') +
         Math.round(dist(p, t)) +
         ' m',
     )

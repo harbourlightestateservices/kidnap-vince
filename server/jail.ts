@@ -124,7 +124,7 @@ export class Jail {
       z = p.z,
       go = u.go,
       right = u.steer + Math.abs(go) * (p.sway || 0),
-      step = (3.85 * dt * speedFactor(p, now)) / Math.max(1, Math.hypot(go, right)),
+      step = (3.85 * dt * speedFactor(p, now, u.sprint && !u.brake)) / Math.max(1, Math.hypot(go, right)),
       dx = step * (Math.sin(p.yaw) * go + Math.cos(p.yaw) * right),
       dz = step * (-Math.cos(p.yaw) * go + Math.sin(p.yaw) * right)
     if (jailFloor(x + dx, z)) p.x += dx
@@ -254,15 +254,22 @@ export class Jail {
       })
     }
     // Promote a surviving passenger in each vehicle before seating released captives.
+    const reserved = new Set(
+      w.people.flatMap((p, i) =>
+        active(s.players[i]) && !j.prisoners.includes(i) && p.seat < 0 && p.lastSeat !== undefined
+          ? [p.lastSeat]
+          : [],
+      ),
+    )
     const size = capacity[rideOf(w)]
     for (let n = 0; n < 6; n += size) {
-      if (boarder(w, n) >= 0) continue
+      if (boarder(w, n) >= 0 || reserved.has(n)) continue
       const next = w.people.find((p) => p.seat > n && p.seat < n + size)
       if (next) next.seat = n
     }
     if (success)
       for (const i of j.prisoners) {
-        w.people[i].seat = names.findIndex((_, n) => boarder(w, n) < 0)
+        w.people[i].seat = names.findIndex((_, n) => boarder(w, n) < 0 && !reserved.has(n))
       }
     w.takeover = false
     this.t.syncSeats()

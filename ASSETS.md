@@ -4,14 +4,14 @@ All six mesh identities come from labeled armatures and source properties in the
 
 | Roster | Labeled Blender source | Export under public/cast | Height including hair or cap | Triangles |
 |---|---|---|---:|---:|
-| Brandon | Brandon - Rigged.blend | Brandon.glb | 1.897 m | 75,453 |
+| Brandon | Brandon - Rigged.blend | Brandon.glb | 1.913 m | 105,924 |
 | Dominic | Bay 07 - Action.blend | Dominic.glb | 1.828 m | 48,032 |
 | Brody | Brodie - Heavier.blend | Brody.glb | 1.823 m | 78,946 |
 | Cameron | Cameron - Leaner.blend | Cameron.glb | 1.803 m | 59,222 |
 | Grant | Grant - Rigged.blend | Grant.glb | 1.907 m | 59,336 |
 | Vince | Vincent - Rigged.blend | Vince.glb | 1.924 m | 62,148 |
 
-**Found** — 384,137 triangles and 10,941,668 bytes in six exported models. Each has a 23-joint skin and vertex colours. `public/cast/manifest.json` records the source labels, scales, joints, forward direction, motions and slots. Geometry is right-handed with +Y up and +Z forward. Local scale is 1 unit per metre. The original scene includes a different storyline. The browser uses its six labeled friends and the part-separated cargo van. Their base outfits and faces are retained.
+**Found** — 414,608 triangles and 11,190,896 bytes in six exported models. Each has a 23-joint skin and vertex colours. `public/cast/manifest.json` records the source labels, scales, joints, forward direction, motions and slots. Geometry is right-handed with +Y up and +Z forward. Local scale is 1 unit per metre. The original scene includes a different storyline. The browser uses its six labeled friends and the part-separated cargo van. Brandon has a custom sculpted head with a fixed open smile, swept hair and a single earbud. It retains his body and original skin hierarchy. Keep a backup of this head when re-exporting from the source scene.
 
 **Missing** — No roster member needed a replacement. The four comparison sheets 36216.jpg, 36201.jpg, 36187.jpg and 36183.jpg were unavailable during the asset search. No reference screenshots or raw photos are shipped. The simulator audit also used nine sampled frames from the 26.5-second Water Street.mp4 and a read-only inspection of the Blender scene. The clip informed the street scale, sunlight, green side stripe and cab layout. There is no recording of a friend's voice or new partner likeness.
 
@@ -25,7 +25,7 @@ The new vehicle file `public/world/panel-van.glb` is 747,164 bytes. Its eight me
 & $env:BLENDER --background 'private/Water Street.blend' --python tools/export-van.py
 ```
 
-The private scene and MP4 stay outside the served directory. Street surfaces, shopfronts, indoor circuit, rental karts, food counters, tag arena, targets, pier, moored boat, mechanical bulls, house and handheld objects use original runtime meshes. See `src/town.ts`, `src/circuit.ts`, `src/stops.ts` and `src/equipment.ts`. The game streams the circuit and later venue builders during play. All six avatars load in the lobby. The nine additional playable rides are original procedural meshes in `src/fleet.ts`. Patrol transport and cover geometry are built in `src/raid.ts`. The first-person hands and collectible display are in `src/party.ts`.
+The private scene and MP4 stay outside the served directory. Street surfaces, shopfronts, indoor circuit, rental karts, food counters, tag arena, targets, pier, moored boat, mechanical bulls, house and handheld objects use original runtime meshes. See `src/town.ts`, `src/circuit.ts`, `src/stops.ts` and `src/equipment.ts`. The client includes the circuit and venue builders and constructs nearby scenery during play. All six avatars load in the lobby. The nine additional playable rides are original procedural meshes in `src/fleet.ts`. Patrol transport and cover geometry are built in `src/raid.ts`. The first-person hands and collectible display are in `src/party.ts`.
 
 ## Replace or regenerate
 

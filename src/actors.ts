@@ -254,7 +254,7 @@ export class Actor {
       b['shin' + side].rotation.x = Math.max(0, -move * 0.55)
     }
   }
-  animate(t: number, mode: string, dir = 0) {
+  animate(t: number, mode: string, dir = 0, pace = 0) {
     const b = this.j
     if (!b.head) return
     for (const a of this.extras)
@@ -264,6 +264,9 @@ export class Actor {
       }
     const q = Math.sin(t * 2 + names.indexOf(this.name)),
       jog = mode === 'jog',
+      striding = jog || (mode === 'tag' && pace > 0.1),
+      running = striding && pace > 4.15,
+      stride = striding ? Math.sin(t * (running ? 11 : 8)) * (running ? 1.2 : 1) : 0,
       sit = mode === 'sit' || mode === 'bull',
       up = mode === 'cheer',
       wave = mode === 'wave',
@@ -273,11 +276,15 @@ export class Actor {
       q * 0.134,
       caught ? 0.31 : Math.sin(t * 1.8) * 0.027,
     )
-    b.chest.rotation.set(sit ? 0.155 : 0, 0, mode === 'bull' ? dir * 0.42 + q * 0.128 : q * 0.015)
+    b.chest.rotation.set(
+      sit ? 0.155 : running ? 0.16 : 0,
+      0,
+      mode === 'bull' ? dir * 0.42 + q * 0.128 : q * 0.015,
+    )
     this.model.position.y = sit
       ? -0.384
       : jog
-        ? Math.abs(Math.sin(t * 8)) * 0.047
+        ? Math.abs(stride) * 0.047
         : up
           ? 0.074 * Math.abs(Math.sin(t * 6))
           : 0
@@ -285,7 +292,7 @@ export class Actor {
       ['L', 1],
       ['R', -1],
     ] as const) {
-      const swing = jog ? Math.sin(t * 8) * x : 0
+      const swing = stride * x
       const arm = b['upper_arm' + d],
         fore = b['forearm' + d],
         leg = b['thigh' + d],
@@ -296,7 +303,7 @@ export class Actor {
         x * (up ? 1.58 + q * 0.21 : wave && x < 0 ? 0.79 : caught ? 1.55 : 0.052 + 0.024 * q),
       )
       fore.rotation.set(
-        jog ? -0.91 : sit ? -0.525 : wave && x < 0 ? -0.416 : -0.063,
+        running ? -1.24 : jog ? -0.91 : sit ? -0.525 : wave && x < 0 ? -0.416 : -0.063,
         0,
         x * (wave && x < 0 ? 1.98 + 0.25 * Math.sin(t * 5) : up ? 0.43 : 0.035),
       )

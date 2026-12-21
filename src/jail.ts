@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { names, type RoomState } from '../shared/data'
 import { vehicleOf } from '../shared/fleet'
-import { clamp, dist, pi, type Point, type World } from '../shared/sim'
+import { clamp, dist, nearVenue, pi, type Point, type World } from '../shared/sim'
 import {
   beamLength,
   cabinets,
@@ -256,20 +256,29 @@ function marker(c: CanvasRenderingContext2D, s: RoomState, w: World, i: number) 
   c.restore()
   if (
     road &&
-    p.seat >= 0 &&
     count &&
     !locked &&
+    !nearVenue(w, p) &&
     Math.abs(next) < 31 &&
-    dist(car, gate) < 32 &&
+    dist(car, gate) < (p.seat < 0 ? 10 : 32) &&
     !$('fp').classList.contains('watch')
   ) {
+    if (p.seat < 0) {
+      label('task', 'Jail entrance')
+      // A venue or ride marker can point away from the door while the player is at the jail.
+      $('navpoint').hidden = true
+    }
     label(
       'goal',
-      Math.abs(next) > 8
-        ? 'Jail ' + (next > 0 ? 'ahead' : 'behind') + ' · ' + Math.round(Math.abs(next)) + ' m'
-        : Math.abs(car.speed) > 1.5
-          ? 'Brake here for a jailbreak'
-          : 'One try · anyone spotted gets caught',
+      p.seat < 0
+        ? jailAction(w, i, s)
+          ? 'One try · anyone spotted gets caught'
+          : 'Walk to the jail entrance'
+        : Math.abs(next) > 8
+          ? 'Jail ' + (next > 0 ? 'ahead' : 'behind') + ' · ' + Math.round(Math.abs(next)) + ' m'
+          : Math.abs(car.speed) > 1.5
+            ? 'Brake here for a jailbreak'
+            : 'One try · anyone spotted gets caught',
     )
     if (!$('use').hidden) $('use').classList.add('available')
   }
@@ -432,7 +441,7 @@ export function jailHUD(s: RoomState, i: number, now: number, yaw: number) {
     'guide',
     fp.classList.contains('watch')
       ? ''
-      : 'WASD  Move     Q  Aim     E  Use     C  Crouch     100% seen = caught',
+      : 'WASD  Move     Shift  Sprint     Q  Aim     E  Use     C  Crouch     100% seen = caught',
   )
   if (risk > 0) label('notice', 'Break sight!')
   else if (now >= w.until) label('notice', '')

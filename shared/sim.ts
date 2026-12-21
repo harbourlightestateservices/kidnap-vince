@@ -5,7 +5,7 @@ import { perceivedProp, phantomAction } from './buzz.ts'
 import { ringInput } from './struggle.ts'
 import { entrances, nearbyEntrance } from './getaway.ts'
 import { enclosed, guarded, nearbySpot, occupant } from './hiding.ts'
-import { overlapsRide, emptyWheel, atWheel, rideOf, vehicleIndex, mountPoint, dockable } from './fleet.ts'
+import { overlapsRide, emptyWheel, atWheel, rideOf, vehicleIndex, mountPoint, vehicleOf } from './fleet.ts'
 import { activityAction, laserBack, laserWidth, type AxeThrow } from './activities.ts'
 import { bedroomAction, type Bedroom } from './bedrooms.ts'
 import type { Watch } from './sidewalk.ts'
@@ -151,6 +151,7 @@ export type Input = {
   yaw: number
   pitch: number
   brake?: boolean
+  sprint?: boolean
   hold?: boolean
   use?: string
 }
@@ -273,6 +274,7 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
   }
   const direct = (id: string, label: string) => ({ id, label, x: p.x, y: 1, z: p.z, range: 0 })
   if (w.step === 'places' || w.step === 'prizes' || w.step === 'morning') return
+  if (nearVenue(w, p)) return direct('enterVenue', 'Enter ' + w.sign)
   if (emptyWheel(w, p.seat) >= 0) return direct('takeover', 'Take the wheel')
   if (w.step === 'hunt' && w.hunt) {
     if (p.seat < 0) return
@@ -331,15 +333,10 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
     if (w.step === 'road' && w.fleet && w.fleet.length > 1) {
       const k = vehicleIndex(w, p.seat)
       if (w.parkedFleet?.[k]) return
-      if (atWheel(w, p.seat))
-        return dockable(w, k)
-          ? direct('dock', Math.abs(w.fleet[k].speed) < 2 ? 'Park ride' : 'Brake to park')
-          : undefined
+      if (atWheel(w, p.seat)) return
       return direct('call', 'Call next turn')
     }
     if (p.seat === 0) {
-      if (w.step === 'road' && inBay(w))
-        return direct('park', Math.abs(v.speed) < 1.3 ? 'Park ride' : 'Brake to park')
       if (w.step === 'meet' && Math.abs(v.speed) < 0.3) return direct('exit', 'Step out')
       return
     }
@@ -487,6 +484,15 @@ export const safePad = (w: World, i: number) =>
 // at (44, -19.77) and the outer track wall. Stay on the open side until clear.
 export const kartExitAim = (p: Point): Point =>
   p.x > 42.15 && p.z < -12 ? { x: 40.8, z: -17.65 } : { x: gate.x, z: -22.46 }
+// Any occupied ride on the destination frontage can bring in the group.
+// A pedestrian needs to reach the actual doorway, even if their car is far away.
+export function nearVenue(w: World, p: Driver) {
+  if (w.step !== 'road' || w.raid || w.incident || w.jail || p.kart >= 0) return false
+  const door = entrance(w)
+  if (p.seat < 0) return dist(p, door) < 5.5
+  const v = vehicleOf(w, p.seat)
+  return Math.abs(v.x - door.x) <= 14 && Math.abs(v.z + 34) <= 8
+}
 export const entrance = (w: World) => ({ x: stopX(w.trip), z: -23 })
 export const station = (w: World, i = 0) => {
   const x = stopX(w.trip)

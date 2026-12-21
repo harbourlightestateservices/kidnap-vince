@@ -2,7 +2,7 @@ import { drivewayHeight } from '../shared/getaway'
 import * as T from 'three'
 import { ball, box, group, line, ring, shade, tube } from './art'
 import { amber, cream, finish, metal, plate, red } from './town'
-import { arrival, capacity, chairAt, rideOf, seatHeight } from '../shared/fleet'
+import { capacity, chairAt, rideOf, seatHeight } from '../shared/fleet'
 import { angle, clamp, pi, rideHandling, type World } from '../shared/sim'
 
 const tyre = 0x191d23,
@@ -526,26 +526,10 @@ function buildVehicle(parent: T.Group, ride: number, index: number) {
   return { root, wheels, steering }
 }
 
-function parkingMark(parent: T.Group, ride: number, index: number) {
-  const g = group(parent),
-    { halfLength: l, halfWidth: w } = rideHandling[ride]
-  for (const d of [-1, 1]) {
-    box(g, amber, 0, 0.033, d * (w + 0.341), 2 * l + 0.189, 0.017, 0.066)
-    box(g, amber, d * (l + 0.117), 0.033, 0, 0.063, 0.017, 2 * w + 0.744)
-  }
-  finish(g, false)
-  const marker = plate(g, '0' + (index + 1), 0, 0.053, 0, 0.542, 0.386, 0, '#1a5164')
-  marker.rotation.order = 'YXZ'
-  marker.rotation.y = -pi / 2
-  marker.rotation.x = -pi / 2
-  return g
-}
-
 export class MotorPool {
   root: T.Group
   models: T.Group[] = []
   private units: ReturnType<typeof buildVehicle>[] = []
-  private bays: T.Group[] = []
   private ride = -1
   private target = new T.Vector3()
 
@@ -565,9 +549,8 @@ export class MotorPool {
     this.ride = ride
     this.units = Array.from({ length: count }, (_, i) => buildVehicle(this.root, ride, i))
     this.models = this.units.map((v) => v.root)
-    this.bays = Array.from({ length: count - 1 }, (_, i) => parkingMark(this.root, ride, i + 1))
   }
-  update(w: World, dt: number, f: number, low: boolean) {
+  update(w: World, dt: number, f: number) {
     const ride = rideOf(w),
       fleet = w.fleet ?? [w.van]
     this.root.visible = ride !== 0
@@ -592,11 +575,6 @@ export class MotorPool {
       }
       if (bike) steering.rotation.y += (-turn * 0.376 - steering.rotation.y) * k
       else steering.rotation.z += (-turn * 0.97 - steering.rotation.z) * k
-      if (!i) return
-      const bay = this.bays[i - 1]
-      const pos = arrival(w, i)
-      bay.visible = w.step === 'road' && !w.parkedFleet?.[i] && Math.abs(pos.x - car.x) < (low ? 36 : 72)
-      if (bay.visible) bay.position.set(pos.x, 0, pos.z)
     })
   }
 }

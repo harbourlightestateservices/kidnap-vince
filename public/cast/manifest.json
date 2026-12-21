@@ -3,7 +3,7 @@
     "id": "Brandon",
     "source": "Brandon - Rigged.blend",
     "model": "/cast/Brandon.glb",
-    "height": 1.8972699642181396,
+    "height": 1.9131096601486206,
     "scale": 1,
     "forward": "+Z",
     "rig": [
@@ -31,7 +31,7 @@
       "forearm.R",
       "hand.R"
     ],
-    "triangles": 75453,
+    "triangles": 105924,
     "slots": {
       "head": "head",
       "face": "head",

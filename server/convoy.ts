@@ -3,7 +3,7 @@ import { capacity, arrival, dockable, rideOf, vehicleOf } from '../shared/fleet.
 import { angle, boarder, clamp, dist, roadAim, separateFleet, toward, type Input } from '../shared/sim.ts'
 import type { Street } from './street.ts'
 
-// A trip ends after every occupied vehicle parks. Missing drivers are covered individually.
+// Auto-drivers still pull up to the curb. Players can enter from the road or on foot.
 export class Convoy {
   private parkedSince = 0
   private waiting: number[] = []

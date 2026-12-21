@@ -148,7 +148,7 @@ export function imaginedRaid(w: World, i: number, now: number): World {
 
 export const beerRelief = 4
 export const heroMs = 30000
-// Extra seconds per point, indexed by the number of full beers still active.
+// Extra fractions of the three-second base interval, indexed by the number of full beers still active.
 // Interpolate half steps when a player drinks water.
 const beerDelay = [0, 0.2, 0.5, 0.9, 1.4, 2, 2.8]
 function delay(p: Driver) {
@@ -170,8 +170,8 @@ export function susRate(s: RoomState) {
     const scale = 1 + (outfitStats[s.outfit].delay + (riding ? vehicleStats[s.ride].delay : 0)) / 100
     extra += delay(p) * scale
   }
-  // Stack the first three bonus seconds in full. Every further drink still helps,
-  // but even a whole crew at six beers stays under six seconds per point.
+  // Stack the first nine bonus seconds in full. Every further drink still helps,
+  // but even a whole crew at six beers stays under eighteen seconds per point.
   if (extra > 3) extra = 3 + (2 * (extra - 3)) / (2 + (extra - 3))
-  return playing ? 1 / (1 + extra) : 0
+  return playing ? 1 / (3 * (1 + extra)) : 0
 }

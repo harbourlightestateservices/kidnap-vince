@@ -354,8 +354,6 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
   for (let d of [-1, 1]) {
     box(a, curb, 0, 0.06, -34 + d * 7.55, 42, 0.16, 3.1)
     box(a, amber, 0, 0.019, -34 + d * 0.105, 42, 0.013, 0.078)
-    box(a, amber, -2, 0.022, -31.4 + d * 2.31, 10, 0.017, 0.125)
-    box(a, amber, -2 + d * 4.94, 0.022, -31.4, 0.115, 0.017, 4.77)
     for (let j = 0; j < 7; j++) box(a, white, -18 + j * 6, 0.016, -34 + d * 3.11, 2.84, 0.018, 0.081)
     // The shop row backs onto the service yard. Both entrances must be clear.
     const shops = group(a, 0, 0, -17.5)

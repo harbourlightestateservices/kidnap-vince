@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Game } from '../server/game'
 import { names, rides } from '../shared/data'
-import { action, boarder, canWalk, dist, roadZ } from '../shared/sim'
+import { action, boarder, canWalk, dist, entrance, roadZ } from '../shared/sim'
 import { insideCover } from '../shared/raid'
 import { rideOption, vehicleIndex, vehicleOf } from '../shared/fleet'
 import { atPlaza } from './plaza'
@@ -24,11 +24,11 @@ function start(ride = 0, opening = false) {
     t.convoy.start()
     t.syncSeats()
   }
-  function use(i: number, use: string, go = 0, yaw = w.people[i].yaw) {
+  function use(i: number, use: string, go = 0, yaw = w.people[i].yaw, sprint = false) {
     g.input(names[i], {
       type: 'control',
       epoch: g.s.epoch,
-      value: { seq: t.pads[i].seq + 1, use, yaw, go, pitch: 0, steer: 0 },
+      value: { seq: t.pads[i].seq + 1, use, sprint, yaw, go, pitch: 0, steer: 0 },
     })
   }
   function advance(ms: number) {
@@ -220,4 +220,46 @@ it('can get out and back in at every bend of the coastal road', () => {
     expect(rideOption(w, 0)?.seat, 'board at ' + x).toBe(0)
     t.sit(0, 0)
   }
+})
+
+it('sprints on fresh foot input and returns to walking on release', () => {
+  const { use, advance, p } = start()
+  use(0, 'exit')
+  advance(600)
+  use(0, '', 1, Math.PI / 2, true)
+  advance(180)
+  expect(p.speed).toBeGreaterThan(5)
+  use(0, '', 1, Math.PI / 2)
+  advance(180)
+  expect(p.speed).toBeCloseTo(3.62)
+  p.stance = 'crouch'
+  use(0, '', 1, Math.PI / 2, true)
+  advance(100)
+  expect(p.speed).toBeLessThan(2.2)
+  advance(500)
+  expect(p.speed).toBe(0)
+})
+it.each([0, 2, 4, 6, 8])('allows foot entry with the ride left behind at stop %i', (k) => {
+  const { w, p, t, advance, use } = start(2)
+  w.stop = w.trip = k
+  use(0, 'exit')
+  Object.assign(p, entrance(w), { z: -24.7 })
+  advance(200)
+  expect(w.step).toBe(k ? 'activity' : 'park')
+  expect(p.seat).toBe(-1)
+  expect(dist(p, entrance(w))).toBeLessThan(3.5)
+  expect(w.fleet!.every((v) => v.speed === 0 && dist(v, entrance(w)) < 18)).toBe(true)
+  expect(t.s.world?.parked).toBe(true)
+})
+it.each([0, 2, 3, 7])('lets passengers or drivers enter from the road without aligning ride %i', (ride) => {
+  const { w, p, t, use, g } = start(ride)
+  use(1, 'enterVenue')
+  expect(w.step).toBe('road')
+  Object.assign(vehicleOf(w, 1), { x: entrance(w).x + 7, z: -36, yaw: -1, speed: 6 })
+  t.syncSeats()
+  expect(action(w, 1, g.s)?.id).toBe('enterVenue')
+  use(1, 'enterVenue')
+  expect(w.step).toBe('activity')
+  expect(p.seat).toBe(-1)
+  expect(dist(p, entrance(w))).toBeLessThan(4)
 })

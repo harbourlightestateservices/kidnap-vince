@@ -72,9 +72,10 @@ export const effectText = (n: number, doses = 0) =>
         scout: 'Mark reports 20s · −8 Sus',
         push: 'Shove · 6s boost · +2 Sus',
       }[family(n)] || props[n]
-export function speedFactor(p: Driver, now: number) {
+export function speedFactor(p: Driver, now: number, sprint = false) {
   if (impaired(p, now) && !p.buzz?.blackout) return 0
   return (
+    (sprint && !p.stance && !p.ring && !p.buzz?.blackout ? 1.5 : 1) *
     (1 - intox(p) * 0.32) *
     (p.stance === 'prone' ? 0.28 : p.stance === 'crouch' ? 0.57 : 1) *
     ((p.boostUntil || 0) > now ? 1.38 : 1) *
