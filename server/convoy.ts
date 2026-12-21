@@ -53,7 +53,11 @@ export class Convoy {
         v = fleet[k]
       if (parked[k] || (!k && w.takeover)) continue
       if (i < 0) {
-        this.park(k)
+        const waiting = w.people.some((p, j) => {
+          const seat = p.seat >= 0 ? p.seat : p.lastSeat
+          return seat !== undefined && Math.floor(seat / size) === k && active(t.s.players[j])
+        })
+        if (!waiting) this.park(k)
         continue
       }
       const pad = t.pads[i],

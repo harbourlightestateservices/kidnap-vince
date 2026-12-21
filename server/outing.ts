@@ -315,7 +315,7 @@ export class Outing {
     }
     if (w.step === 'house') return sneak(this, i, dt, bot, u)
     if (!p.inside) {
-      if (w.goal) return
+      if (w.goal && bot) return
       if (bot) this.go(i, dt, q)
       else move()
       return

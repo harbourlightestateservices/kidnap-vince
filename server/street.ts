@@ -13,6 +13,9 @@ import { Raid } from './raid.ts'
 import { insideCover } from '../shared/raid.ts'
 import { speedFactor } from '../shared/party.ts'
 import {
+  overlapsRide,
+  rideOption,
+  emptyWheel,
   setupFleet,
   atWheel,
   vehicleOf,
@@ -287,6 +290,22 @@ export class Street {
       return
     }
     if (typeof v.use !== 'string' || !v.use || this.now < a.stamp || this.now < (a.stumble || 0)) return
+    if (v.use === 'exit' || v.use.startsWith('board')) {
+      const option = rideOption(w, i)
+      if (!option || option.id !== v.use) return
+      const seat = a.seat
+      if (seat < 0) this.sit(i, option.seat)
+      else if (w.incident && action(w, i, this.s)?.id === 'exit') this.incidents.use(i, 'exit')
+      else if (w.step === 'hunt' && w.hunt?.parked[vehicleIndex(w, seat)]) this.hunt.leave(i)
+      else this.leave(i)
+      if (a.seat !== seat) {
+        if (!w.incident && (w.step === 'road' || w.step === 'hunt' || w.raid)) a.stamp = this.now + 140
+        pad.go = pad.steer = 0
+        pad.hold = pad.brake = false
+        if (w.raid) this.raid.vehicleChanged(i)
+      }
+      return
+    }
     if (w.incident) {
       this.incidents.use(i, v.use)
       return
@@ -303,7 +322,7 @@ export class Street {
         takeAlley(this, i)
         return
       }
-      if (v.use === 'shelter' && !chase) {
+      if (v.use === 'shelter' && a.seat < 0 && chase?.kind !== 'sea') {
         this.raid.shelter(i)
         return
       }
@@ -394,8 +413,6 @@ export class Street {
       const j = Math.min(2, n)
       if (!w.ride && this.now - this.lastDoor[j] < 260) return
       this.sit(i, n)
-    } else if (id === 'exit') {
-      this.leave(i)
     } else if (id === 'store') {
       const x = w.loot.find((l) => l.who === i)
       if (x) x.who = -2
@@ -421,10 +438,16 @@ export class Street {
               : 'Look for ' + w.sign + '!'),
       )
     } else if (id === 'takeover') {
-      const j = driver(w)
-      if (j >= 0) w.people[j].seat = a.seat
-      a.seat = 0
-      w.takeover = false
+      const wheel = emptyWheel(w, a.seat)
+      if (wheel >= 0) a.seat = wheel
+      else if (w.takeover && a.seat > 0) {
+        const j = driver(w)
+        if (j >= 0) w.people[j].seat = a.seat
+        a.seat = 0
+      } else return
+      if (a.seat === 0) w.takeover = false
+      a.stance = undefined
+      if (w.raid) this.raid.vehicleChanged(i)
       this.syncSeats()
       this.say(p.id + ' has the wheel')
     } else if (id.startsWith('kart')) this.mount(i, n)
@@ -457,7 +480,8 @@ export class Street {
     p.stance = undefined
     p.kart = -1
     if (i === 5) w.join = true
-    if (!w.ride) this.door(Math.min(2, n), true)
+    if (!w.ride && !w.raid && w.step !== 'road' && w.step !== 'hunt') this.door(Math.min(2, n), true)
+    if (n === 0) w.takeover = false
     p.seat = n
     p.speed = 0
     p.yaw = 0
@@ -476,38 +500,72 @@ export class Street {
   leave(i: number) {
     const w = this.w,
       p = w.people[i],
-      j = Math.min(2, p.seat)
-    if (j < 0) return
-    if (w.ride) {
-      const v = vehicleOf(w, p.seat)
-      const point = [rideSpot(w, p.seat), local(v, 1.8, 0), local(v, -1.8, 0), local(v, 0, -3.46)].find((a) =>
-        canWalk(a, w.van, w),
-      )
-      if (!point) return
-      Object.assign(p, point, {
-        seat: -1,
-        speed: 0,
-        stamp: this.now + 550,
-        pitch: -0.09,
-        yaw: toward(point, entrance(w)),
-      })
-      return
-    }
+      seat = p.seat
+    if (seat < 0) return
+    const v = vehicleOf(w, seat),
+      j = Math.min(2, seat)
     const [x, z] = doorAt(j)
-    this.door(j, true)
-    const options = [local(w.van, x * 1.74, z), local(w.van, x * 1.57, z + 0.56), local(w.van, -x * 1.74, z)]
-    const q = options.find((pt) => canWalk(pt, w.van, w))
+    const options = w.ride ? [rideSpot(w, seat)] : [local(v, x * 1.74, z), local(v, x * 1.57, z + 0.56)]
+    const { halfWidth, halfLength } = rideHandling[w.ride || 0]
+    for (const d of [0.65, 1, 1.5]) {
+      for (const sign of [1, -1]) {
+        for (const along of [0, halfLength * 0.76, -halfLength * 0.76])
+          options.push(local(v, sign * (halfWidth + d), along))
+        options.push(local(v, 0, sign * (halfLength + d)))
+      }
+    }
+    const q = options.find(
+      (pt) =>
+        canWalk(pt, v, w, true) &&
+        !insideCover(w, pt) &&
+        !w.fleet?.some((other) => other !== v && overlapsRide(w, other, pt)),
+    )
     if (!q) return
-    Object.assign(p, q)
-    p.seat = -1
-    p.yaw = toward(q, entrance(w))
-    p.pitch = -0.09
-    p.speed = 0
-    p.stamp = this.now + 620
+    const transit = w.step === 'road' || w.step === 'hunt' || !!w.raid
+    if (atWheel(w, seat)) {
+      v.speed = v.slide = 0
+      if (seat === 0) w.wheel = 0
+    }
+    if (!w.ride && !transit) this.door(j, true)
+    Object.assign(p, q, {
+      lastSeat: seat,
+      seat: -1,
+      speed: 0,
+      stance: undefined,
+      yaw: toward(q, transit ? v : entrance(w)),
+      pitch: -0.09,
+      stamp: this.now + (transit ? 290 : 550),
+    })
+  }
+  walkRoad(dt: number) {
+    const { w, s, now } = this
+    for (const [i, p] of w.people.entries()) {
+      if (p.seat >= 0 || !active(s.players[i]) || p.stamp > now || (w.hunt && i === 5)) continue
+      if (!s.players[i].online) {
+        const seat = p.lastSeat
+        if (seat !== undefined && boarder(w, seat) < 0) this.sit(i, seat)
+        else this.autoBoard(i, dt, true)
+        continue
+      }
+      const pad = this.pads[i]
+      if (now - pad.time < 410) this.walk(p, pad.go, pad.steer, dt)
+      else p.speed = 0
+    }
+  }
+  regroup() {
+    const w = this.w
+    for (const [i, p] of w.people.entries()) {
+      if (p.seat >= 0 || p.lastSeat === undefined || !active(this.s.players[i])) continue
+      const v = vehicleOf(w, p.lastSeat)
+      if (w.hunt ? p.x > -5.3 && p.x < 6.9 && p.z > -12.5 && p.z < 9.7 : dist(p, v) < 14) continue
+      const q = w.hunt ? { x: 2 + i * 0.65, z: 1 } : local(v, 2.1, 0)
+      Object.assign(p, q, { yaw: toward(q, w.hunt ? w.people[5] : entrance(w)), speed: 0 })
+    }
   }
   park() {
     const w = this.w
     w.van.speed = 0
+    this.regroup()
     w.parked = true
     w.takeover = false
     this.stalled = 0
@@ -550,7 +608,12 @@ export class Street {
       return
     }
     right += Math.abs(go) * (p.sway || 0)
-    const allowed = (q: Point) => canWalk(q, this.w.van, this.w) && !insideCover(this.w, q)
+    const w = this.w
+    const traveling = w.step === 'hunt' || w.step === 'road' || w.raid?.pursuit?.kind === 'road'
+    const allowed = (q: Point) =>
+      canWalk(q, w.van, w, !p.inside && z < -23.52) &&
+      !insideCover(w, q) &&
+      (!traveling || !w.fleet?.some((v, k) => k > 0 && overlapsRide(w, v, q)))
     const m = Math.max(1, Math.hypot(go, right)),
       f = (3.62 * dt * speedFactor(p, this.now)) / m,
       dx = (Math.sin(p.yaw) * go + Math.cos(p.yaw) * right) * f,
@@ -882,6 +945,7 @@ export class Street {
       this.party.tick(dt)
       return
     }
+    if (this.w.step === 'road') this.walkRoad(dt)
     if (this.w.step === 'road' && this.w.fleet!.length > 1) {
       this.convoy.tick(dt)
       return

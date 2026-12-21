@@ -30,7 +30,47 @@
   }
 }
 @media (max-width: 600px) and (orientation: portrait) {
-  #fp.jail.touch #notice {
+  #fp.jail.touch:not(.bedroom) #notice {
     top: calc(var(--top) + 177px);
+  }
+}
+
+#fp:not(.jail) #jailHint,
+#jailHint:empty,
+#fp.jailAction #action {
+  display: none;
+}
+#jailHint {
+  border-top: 1px solid #dffdee48;
+  margin-top: 6px;
+  padding-top: 6px;
+  color: #ffe184;
+  font-size: 15px;
+  line-height: 1.25;
+  white-space: pre-wrap;
+}
+#fp.jailAction:not(.touch) #use {
+  display: flex;
+  left: 50%;
+  top: 58%;
+  transform: translateX(-50%);
+  color: #102438;
+  background: #74f1d5;
+  border: 2px solid #bafff2;
+  font-size: 18px;
+  cursor: pointer;
+}
+#fp.jailAction:not(.touch) #use:hover {
+  background: #afffea;
+}
+#fp.jailAction:not(.touch) #use:active {
+  background: #ffdc68;
+}
+#fp.jail:has(#use:not([hidden])) #navpoint {
+  display: none;
+}
+@media (max-width: 600px), (max-height: 500px) {
+  #jailHint {
+    font-size: 13px;
   }
 }

@@ -4,6 +4,7 @@ import { disposeMs, incidentAction, snapMs, type Incident } from '../shared/inci
 import { reduceVisibility } from '../shared/loadout.ts'
 import { insideCover, officerSees, clearRoute } from '../shared/raid.ts'
 import {
+  boarder,
   canWalk,
   dist,
   local,
@@ -161,7 +162,9 @@ export class Incidents {
     for (const [i, seat] of this.seats.entries()) {
       if (seat < 0) continue
       const p = w.people[i]
-      if (p.seat < 0) Object.assign(p, { seat, yaw: 0, pitch: -0.14, speed: 0, stamp: now + 310 })
+      const available = boarder(w, seat) < 0 ? seat : w.people.findIndex((_, n) => boarder(w, n) < 0)
+      if (p.seat < 0 && available >= 0)
+        Object.assign(p, { seat: available, yaw: 0, pitch: -0.14, speed: 0, stamp: now + 310 })
     }
     w.doors.forEach((open, j) => {
       if (open) t.door(j, false)
@@ -259,7 +262,13 @@ export class Incidents {
     }
     q.helpers = []
     for (const [i, p] of w.people.entries()) {
-      if (this.seats[i] < 0 || p.seat >= 0 || !active(s.players[i]) || !s.players[i].online || p.stamp > now)
+      if (
+        (w.hunt && i === 5) ||
+        p.seat >= 0 ||
+        !active(s.players[i]) ||
+        !s.players[i].online ||
+        p.stamp > now
+      )
         continue
       if (q.lead === i && !q.carrying) continue
       const pad = t.pads[i]

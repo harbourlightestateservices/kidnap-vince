@@ -123,22 +123,13 @@ export class Hunt {
       }
       if (groom.x < 2.1 || groom.x > 6.84 || groom.z < -12 || groom.z > 6.8) Object.assign(groom, prior)
     }
-    for (let i = 0; i < 5; i++) {
-      const p = w.people[i],
-        pad = t.pads[i]
-      if (p.seat >= 0 || !active(s.players[i]) || !s.players[i].online || p.stamp > now) continue
-      const x = p.x,
-        z = p.z
-      if (now - pad.time < 410) t.walk(p, pad.go, pad.steer, dt)
-      else p.speed = 0
-      // Early arrivals can move on the pavement while the convoy parks.
-      if (p.x < 1.6 || p.x > 7 || p.z < -12 || p.z > 16) Object.assign(p, { x, z, speed: 0 })
-    }
+    t.walkRoad(dt)
     if (w.takeover && now >= w.delay) w.takeover = false
     for (const [k, v] of fleet.entries()) {
       if (h.parked[k]) continue
       const i = boarder(w, k * size)
       const rescue = now >= w.limit || (!!h.arrival && now - h.arrival > 32000)
+      if (i < 0 && !rescue && !h.pulling[k]) continue
       if (h.pulling[k] || pickupZone(v) || rescue || i < 0) {
         if (!h.pulling[k] && rescue) t.game.log('Late pickup • crew regrouped', 5)
         this.pull(v, k)
@@ -182,6 +173,7 @@ export class Hunt {
     }
     if (w.people.slice(0, 5).some((p, i) => active(s.players[i]) && p.seat >= 0)) return
     w.doors.forEach((_, j) => t.door(j, false))
+    t.regroup()
     delete w.hunt
     t.step('meet', 65000)
     t.party.begin(true)

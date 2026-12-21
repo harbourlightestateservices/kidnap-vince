@@ -56,6 +56,7 @@ export class PhoneView {
     meter.setAttribute('aria-label', 'Crew concern')
     meter.setAttribute('aria-valuenow', String(percent))
     btn.dataset.state = first ? 'text' : 'quiet'
+    btn.querySelector('strong')!.textContent = 'Inbox'
     alert.dataset.state = first?.phone.state === 'call' ? 'urgent' : 'text'
     btn.querySelector('span')!.textContent = first ? left(first.deadline) : 'Inbox'
     alert.hidden = !first || this.open
@@ -103,7 +104,7 @@ export class PhoneView {
       this.heard = []
       fp.insertAdjacentHTML(
         'beforeend',
-        `<button id="checkin" aria-label="Phone · P" aria-expanded="false"><svg width="17" height="20" viewBox="0 0 17 22" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="1" width="13" height="20" rx="3"/><path d="M7 17h3M6 4h5"/></svg><span>Phone</span><b role="meter" aria-label="Wife’s concern" aria-valuemin="0" aria-valuemax="100">★★★★</b></button><button id="incoming" hidden aria-live="polite"></button><div id="cell" role="dialog" aria-label="Phone" hidden></div>`,
+        `<button id="checkin" aria-label="Phone · P" aria-keyshortcuts="P" aria-controls="cell" title="Press P to open your phone or answer a call" aria-expanded="false"><svg width="17" height="20" viewBox="0 0 17 22" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="1" width="13" height="20" rx="3"/><path d="M7 17h3M6 4h5"/></svg><strong>Phone</strong><kbd>P</kbd><span>Phone</span><b role="meter" aria-label="Wife’s concern" aria-valuemin="0" aria-valuemax="100">★★★★</b></button><button id="incoming" hidden aria-live="polite"></button><div id="cell" role="dialog" aria-label="Phone" hidden></div>`,
       )
       for (const id of ['checkin', 'incoming'])
         byId(id).onclick = () => {
@@ -137,7 +138,8 @@ export class PhoneView {
     const btn = byId('checkin'),
       alert = byId('incoming'),
       cell = byId('cell')
-    const paused = !live || !!w.jail || ['places', 'prizes', 'morning', 'house'].includes(w.step) || w.zone === 3
+    const paused =
+      !live || !!w.jail || ['places', 'prizes', 'morning', 'house'].includes(w.step) || w.zone === 3
     for (const [j, q] of w.people.entries()) {
       const ph = q.phone
       const time = ph?.sound ?? q.inboxAt
@@ -172,6 +174,7 @@ export class PhoneView {
     stars.setAttribute('aria-valuenow', String(value))
     btn.style.setProperty('--worry', value + '%')
     btn.dataset.state = alert.dataset.state = c.state
+    btn.querySelector('strong')!.textContent = ring ? 'Answer' : 'Phone'
     btn.querySelector('span')!.textContent = ring || message ? seconds + 's' : reported ? 'SOS' : 'Phone'
     const key = c.state + '-' + c.due
     if (c.sound !== undefined && this.flash !== c.sound) {
@@ -196,7 +199,11 @@ export class PhoneView {
         ? 'Reported missing · SWAT alerted'
         : c.forwarded !== undefined
           ? names[c.recipient!] + ' · Call ' + wife + '! ' + seconds + 's'
-          : 'Text from ' + wife + ' · ' + seconds + 's'
+          : 'Text from ' +
+            wife +
+            (fp.classList.contains('touch') ? ' · ' : ' · P to reply · ') +
+            seconds +
+            's'
     if (alert.textContent !== text) alert.textContent = text
     if (!this.open) return
     const id =

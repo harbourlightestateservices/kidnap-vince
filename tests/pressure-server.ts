@@ -10,6 +10,7 @@ Game.prototype.open = function () {
     w = t.w,
     who = names.indexOf(this.s.host),
     mode = this.s.players[who].nick
+  if (mode === 'Doors' || mode === 'Mobile') return
   atPlaza(t)
   // These encounters normally happen well into play. Render the district first,
   // then trigger the encounter on the simulation clock, after initial shader setup.
@@ -27,12 +28,24 @@ Game.prototype.open = function () {
     const v = w.people[5]
     Object.assign(w.people[0], { x: v.x, z: v.z + 1, yaw: 0 })
     afterLoad(() => t.party.grab(0))
+  } else if (mode === 'RoadRaid' || mode === 'CallPC') {
+    t.party.end(true)
+    t.step('road')
+    w.people.forEach((p, n) => {
+      p.seat = n
+    })
+    Object.assign(w.van, { x: 67, z: -34, speed: 0, yaw: Math.PI / 2 })
+    t.syncSeats()
+    afterLoad(() => {
+      if (mode === 'RoadRaid') t.raid.begin()
+      else w.people[who].phone = { state: 'call', cycle: 60000, due: t.now + 3000, sound: t.now, message: 0 }
+    })
   } else if (mode === 'Cuffs') {
     t.raid.begin()
     afterLoad(() => t.raid.capture(who, 'Harbour'))
   } else if (mode === 'Custody') {
     t.outing.lose(who, 'Road pursuit')
-  } else if (mode === 'Rescue') {
+  } else if (mode === 'Rescue' || mode === 'JailPC' || mode === 'JailTap') {
     t.party.end(true)
     t.step('road')
     t.outing.lose(5, 'SWAT')
@@ -40,6 +53,25 @@ Game.prototype.open = function () {
     for (let j = 0; j < 5; j++) w.people[j].seat = j
     Object.assign(w.van, { x: 17, z: -34, yaw: Math.PI / 2, speed: 0 })
     t.syncSeats()
+    if (mode !== 'Rescue') {
+      // Present each prompt in range. Real inputs still have to advance all four stages.
+      const tick = t.tick.bind(t)
+      t.tick = (dt) => {
+        const j = w.jail
+        if (j) {
+          const at = j.opened
+            ? { x: 16, z: -135 }
+            : j.carrier >= 0
+              ? { x: 23, z: -143.5 }
+              : j.radioUntil
+                ? { x: j.key.x, z: -146.7 }
+                : { x: 8, z: -135 }
+          Object.assign(w.people[who], at)
+          j.guards.forEach((g) => (g.z = -180))
+        }
+        tick(dt)
+      }
+    }
   } else if (mode === 'Crash' || mode === 'CPR') {
     t.party.end(true)
     t.step('road')

@@ -86,6 +86,64 @@ async function scenario(mode, touch) {
       await p.waitForSelector('#ui[data-me=Dominic] #fp:not(.watch)')
       await p.reload({ waitUntil: 'domcontentloaded' })
       await p.waitForSelector('#ui[data-me=Dominic] #fp')
+    } else if (mode === 'CallPC') {
+      await p.waitForSelector('#checkin[data-state=call]')
+      assert.match(await p.innerText('#incoming'), /P to answer/)
+      await p.keyboard.press('p')
+      await p.waitForSelector('#checkin[data-state=quiet]')
+    } else if (mode === 'RoadRaid') {
+      await p.waitForSelector('#fp.chaseFilm #rideToggle')
+      await p.keyboard.press('x')
+      await p.waitForSelector('#fp.onfoot.raiding:not(.carChase) #rideToggle[data-role=board0]')
+      await shot(mode)
+      await p.waitForSelector('#raid small:has-text("Detection")')
+      await p.keyboard.press('x')
+      await p.waitForSelector('#fp.driving.carChase #rideToggle[data-role=exit]')
+      await shot(mode + 'Drive')
+    } else if (mode === 'Doors' || mode === 'Mobile') {
+      await p.waitForSelector('#fp.driving #rideToggle[data-role=exit]')
+      await p.waitForSelector('#checkin')
+      await shot(mode)
+      if (!touch) {
+        await p.waitForSelector('#checkin kbd:has-text("P")')
+        await p.mouse.click(590, 320)
+        await p.waitForFunction(() => !!document.pointerLockElement)
+        await p.keyboard.press('p')
+        await p.waitForSelector('#cell .contact')
+        assert.ok(await p.evaluate(() => !document.pointerLockElement))
+        await p.keyboard.press('Escape')
+        await p.waitForSelector('#cell', { state: 'hidden' })
+      }
+      await tap('#checkin')
+      await p.waitForSelector('#cell .contact')
+      await tap('[data-phone=text0]')
+      await p.waitForSelector('#pocket:has-text("Update sent")')
+      if (touch) await tap('#rideToggle')
+      else await p.keyboard.press('x')
+      await p.waitForSelector('#fp.onfoot #rideToggle[data-role=board0]')
+      await p.waitForTimeout(840)
+      await shot(mode + 'Foot')
+      await tap('#checkin')
+      await p.waitForSelector('#cell .contact')
+      await tap('[data-phone=close]')
+      await tap('#rideToggle')
+      await p.waitForSelector('#fp.driving #rideToggle[data-role=exit]')
+    } else if (mode === 'JailPC' || mode === 'JailTap') {
+      const actions = ['Break into jail', 'Page guards', 'Take cell key', 'Unlock cell', 'Get everyone out']
+      for (const [n, title] of actions.entries()) {
+        const selector = '#use:has-text("' + title + '")'
+        await p.waitForSelector(selector)
+        if (n) {
+          assert.match(
+            await p.innerText('#jailHint'),
+            new RegExp(n + '/4.*' + (touch ? 'Tap' : 'Press E') + '.*' + title),
+          )
+          await shot(mode + n)
+        }
+        if (!touch && n % 2 === 0) await p.keyboard.press('e')
+        else await tap(selector)
+      }
+      await p.waitForSelector('#fp:not(.jail) #notice:has-text("Rescued")')
     } else if (mode === 'Rescue') {
       await p.waitForSelector('#use:has-text("Break into jail")')
       await tap('#use')
@@ -113,7 +171,7 @@ async function scenario(mode, touch) {
     console.log('PASS', mode, touch ? 'touch' : 'desktop')
   } catch (e) {
     await shot(mode + '-error')
-    console.log('FAILED', mode, (await p.innerText('body')).slice(-330))
+    console.log('FAILED', mode, e.message.slice(0, 520), (await p.innerText('body')).slice(-330))
     errors.push(mode + ' ' + e.message.slice(0, 100))
   } finally {
     await p.close()
@@ -122,8 +180,22 @@ async function scenario(mode, touch) {
 try {
   for (const name of process.argv.length > 2
     ? process.argv.slice(2)
-    : ['Ring', 'Cuffs', 'Custody', 'Rescue', 'Trip', 'CPR', 'Crash'])
-    await scenario(name, name !== 'Cuffs')
+    : [
+        'Ring',
+        'Cuffs',
+        'Custody',
+        'Rescue',
+        'Trip',
+        'CPR',
+        'Crash',
+        'Doors',
+        'Mobile',
+        'JailPC',
+        'JailTap',
+        'CallPC',
+        'RoadRaid',
+      ])
+    await scenario(name, !['Cuffs', 'Doors', 'JailPC', 'CallPC', 'RoadRaid'].includes(name))
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()

@@ -2,9 +2,9 @@ import { jailAction } from './jail.ts'
 import { incidentAction } from './incident.ts'
 import { perceivedProp, phantomAction } from './buzz.ts'
 import { ringInput } from './struggle.ts'
-import { nearbyEntrance } from './getaway.ts'
+import { entrances, nearbyEntrance } from './getaway.ts'
 import { enclosed, guarded, nearbySpot, occupant } from './hiding.ts'
-import { atWheel, rideOf, vehicleIndex, mountPoint, dockable } from './fleet.ts'
+import { overlapsRide, emptyWheel, atWheel, rideOf, vehicleIndex, mountPoint, dockable } from './fleet.ts'
 import { activityAction, laserBack, laserWidth, type AxeThrow } from './activities.ts'
 import { bedroomAction, type Bedroom } from './bedrooms.ts'
 import type { Watch } from './sidewalk.ts'
@@ -48,6 +48,7 @@ export type Driver = Body & {
   throws?: AxeThrow[]
   arrestedAt?: number
   pitch: number
+  lastSeat?: number
   seat: number
   kart: number
   held: number
@@ -264,6 +265,7 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
   }
   const direct = (id: string, label: string) => ({ id, label, x: p.x, y: 1, z: p.z, range: 0 })
   if (w.step === 'places' || w.step === 'prizes' || w.step === 'morning') return
+  if (emptyWheel(w, p.seat) >= 0) return direct('takeover', 'Take the wheel')
   if (w.step === 'hunt' && w.hunt) {
     if (p.seat < 0) return
     const k = vehicleIndex(w, p.seat)
@@ -283,6 +285,7 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
       if (r.pursuit.roads?.[k]?.hide) return
       return nearbyEntrance(w.fleet![k]) ? direct('alley', 'Take alley') : direct('guide', 'Steer assist')
     }
+    if (p.seat >= 0) return direct('exit', 'Get out')
     const hide = r.hiding?.[i]
     if (hide) {
       if (hide.opened !== undefined || hide.exit !== undefined) return
@@ -295,6 +298,7 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
     return direct('shelter', p.stance ? 'Stand up' : 'Hide · ' + (near.kind || 'Cover'))
   }
   if (w.step === 'meet' && w.chase) {
+    if (p.seat >= 0) return direct('exit', 'Get out')
     const c = w.chase
     if (c.holder >= 0 && i === 5) return
     if (c.holder === i) return direct('grab', 'Keep holding')
@@ -307,7 +311,7 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
     return
   }
   if (p.seat >= 0) {
-    if (w.takeover && p.seat > 0) return direct('takeover', 'Take the wheel')
+    if (w.takeover && p.seat > 0 && vehicleIndex(w, p.seat) === 0) return direct('takeover', 'Take the wheel')
     if (
       w.step === 'park' ||
       w.step === 'grid' ||
@@ -555,11 +559,15 @@ export const walls: number[][] = [
   [29.45, 29.95, -25.3, -22.89],
   [42, 42.45, -25.3, -22.89],
 ]
-export function canWalk(p: Point, v: Body, w?: World) {
-  if (w?.stop === 2 && w.step === 'activity' && w.goal && p.z < -23.52) return false
-  const q = rel(v, p)
-  const hull = rideHandling[w?.ride ?? 0]
-  if (Math.abs(q.x) < hull.halfWidth + 0.307 && Math.abs(q.z) < hull.halfLength + 0.37) return false
+export function canWalk(p: Point, v: Body, w?: World, outsideArena = false) {
+  // Lock each side of the arena entrance when laser tag begins. Late
+  // players can still use the pavement and their ride.
+  if (w?.stop === 2 && w.step === 'activity' && w.goal && (p.z < -23.52) !== outsideArena) return false
+  if (overlapsRide(w, v, p)) return false
+  if (
+    p.z <= -39 && p.z > -58.4 &&
+    entrances.some((d) => Math.abs(d.x - p.x) < 3.4 || (p.z < -49 && Math.abs(d.center - p.x) < 18.4))
+  ) return true
   if (Math.abs(p.x + 6.87) < 1.26 && [-15, -7, 8, 15].some((z) => Math.abs(p.z - z) < 2.39)) return false
   if (p.x < -12 || p.x > stopX(9) + 21 || p.z < roadZ(p.x) - 9 || p.z > 25.5) return false
   if (p.x > 88 && p.z <= -25.3 && p.z > roadZ(p.x) + 8.85) return false

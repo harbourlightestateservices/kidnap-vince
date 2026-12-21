@@ -328,7 +328,7 @@ export class Party {
         a = s.players[i],
         pad = this.t.pads[i],
         fresh = this.now - pad.time < 410
-      if (!active(a) || this.now < (p.stumble || 0)) continue
+      if (p.seat >= 0 || !active(a) || this.now < (p.stumble || 0)) continue
       if (i === 5 && c.holder >= 0) {
         p.speed = 0
         continue

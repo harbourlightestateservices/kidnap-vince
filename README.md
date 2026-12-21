@@ -120,7 +120,7 @@ Follow **Jail** on the minimap during a drive. Stop at the marker and choose **B
 
 ## Phone check-ins
 
-Brandon checks in with Alee, Dominic with Karinna, Brody with Emma and Vince with Sarah. Press **P** or tap **Phone** to send a proactive update. Four stars track concern. A text gives you 60 seconds to choose a reply. When the phone rings, tap the alert or press **P** within **three seconds**. Missing the call adds 15 Group Sus and alerts SWAT. Officers and nearby players can hear alerts, even around cover.
+Brandon checks in with Alee, Dominic with Karinna, Brody with Emma and Vince with Sarah. Click **Phone** or press **P** to send a proactive update. With mouse-look active, **P** releases the cursor so you can click a reply. **Esc** closes the phone. Four stars track concern. A text gives you 60 seconds to choose a reply. When the phone rings, tap the alert or press **P** within **three seconds**. Missing the call adds 15 Group Sus and alerts SWAT. Officers and nearby players can hear alerts, even around cover.
 
 With 15 seconds left on the text, the wife sends a warning to **Cameron or Grant**, selected by a fresh 50/50 draw. The recipient sees the caller's name and the time until she reports her husband missing, including the three-second call. Tap **Warn** to pass it along. The husband can call home early, reply to the text or pick up when she calls. Cameron and Grant have no spouse check-ins themselves.
 
@@ -136,6 +136,8 @@ With 15 seconds left on the text, the wife sends a warning to **Cameron or Grant
 | Use an item or drop it | G or V | Pocket button or Drop |
 | Use a rescue or Vince’s rush | F or B | Named button |
 | Steer, drive, reverse and brake | A/D, W, S and Space | Stick, GO, REV and Brake |
+| Leave a ride or board a free seat nearby | X | Get out, Drive or Get in |
+| Page guards, take the key, unlock the cell, get everyone out | E at each marker | Tap the named action |
 | Reset a vehicle | R | Reset |
 | Call the turn or squeak | E or H as passenger | Call next turn or Squeak |
 | Tiptoe in the house | Hold Space while moving | Hold Tiptoe |

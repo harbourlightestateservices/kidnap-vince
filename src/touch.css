@@ -362,3 +362,32 @@
 #fp.touch.raiding.driving #partyActions {
   display: none;
 }
+
+#fp #rideToggle {
+  right: var(--gap);
+  bottom: calc(var(--bot) + 61px);
+  display: flex;
+  gap: 9px;
+  cursor: pointer;
+  color: #e5fff8;
+  border-color: #70dfc6;
+  z-index: 4;
+}
+#fp.touch #rideToggle {
+  right: var(--right);
+  bottom: calc(var(--base) + var(--primary) + var(--tile) + 19px);
+  min-height: 46px;
+  padding: 6px 11px;
+}
+#fp.touch:has(#rideToggle:not([hidden])) #gauge {
+  right: calc(var(--right) + 96px);
+}
+#fp.touch.expanded #rideToggle {
+  display: none;
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #fp.touch #rideToggle {
+    right: calc(var(--right) + var(--cluster) + 10px);
+    bottom: calc(var(--base) + var(--primary) + 10px);
+  }
+}

@@ -154,3 +154,20 @@ it('ends an abandoned attempt at lockdown without releasing prisoners or chargin
   tick(100)
   expect(w.step).toBe('road')
 })
+
+it('returns a crew member who got out before a jailbreak to their actual roadside position', () => {
+  const { w, send, tick } = road(2)
+  send('exit', 1)
+  tick(600)
+  const where = { ...w.people[1] }
+  expect(where.seat).toBe(-1)
+  send('jailEnter')
+  expect(w.jail).toBeDefined()
+  Object.assign(w.people[0], { x: 8, z: -135 })
+  send('jailRadio')
+  Object.assign(w.people[0], { x: 16, z: -135 })
+  send('jailAbort')
+  expect(w.jail).toBeUndefined()
+  expect(w.people[1].seat).toBe(-1)
+  expect(dist(w.people[1], where)).toBeLessThan(0.01)
+})

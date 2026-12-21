@@ -1,7 +1,7 @@
 import type { Street } from './street.ts'
 import type { RaidState } from '../shared/raid.ts'
 import { active } from '../shared/data.ts'
-import { vehicleIndex, atWheel, vehicleOf } from '../shared/fleet.ts'
+import { vehicleIndex, vehicleOf } from '../shared/fleet.ts'
 import { dispatch, roadPursuit } from './roadChase.ts'
 import { introMs, rollout } from '../shared/getaway.ts'
 import { angle, clamp, dist, local, stopX, toward, type Body } from '../shared/sim.ts'
@@ -13,7 +13,11 @@ export function startPursuit(t: Street, r: RaidState, indices: number[], goal: n
     r.interrupted === 'activity' && w.stop === 6 && !!goal && indices.some((i) => w.people[i].inside)
   const road =
     (r.interrupted === 'road' || r.interrupted === 'hunt') &&
-    indices.some((i) => atWheel(w, w.people[i].seat) && !w.hunt?.parked[vehicleIndex(w, w.people[i].seat)])
+    indices.some((i) => {
+      const p = w.people[i],
+        seat = p.seat >= 0 ? p.seat : p.lastSeat
+      return seat !== undefined && !w.hunt?.parked[vehicleIndex(w, seat)]
+    })
   if (!sea && !road) return false
   const anchor = sea ? w.people[indices.find((i) => w.people[i].inside)!].z : 0
   const craft = w.people.map((p, i) => ({
@@ -38,11 +42,12 @@ export function startPursuit(t: Street, r: RaidState, indices: number[], goal: n
   r.searchAt = t.now + (sea ? 6500 : introMs)
   r.until = sea ? t.now + 23500 : r.searchAt + 54000
   for (const [i, p] of w.people.entries()) {
-    const k = vehicleIndex(w, p.seat),
-      v = sea ? craft[i] : vehicleOf(w, p.seat)
+    const seat = p.seat >= 0 ? p.seat : (p.lastSeat ?? -1)
+    const k = vehicleIndex(w, seat),
+      v = sea ? craft[i] : vehicleOf(w, seat)
     if (
       !active(t.s.players[i]) ||
-      (sea ? !p.inside : p.seat < 0 || w.hunt?.parked[k] || w.hunt?.pulling[k] || w.parkedFleet?.[k])
+      (sea ? !p.inside : seat < 0 || w.hunt?.parked[k] || w.hunt?.pulling[k] || w.parkedFleet?.[k])
     ) {
       r.escaped![i] = true
       continue
@@ -51,7 +56,7 @@ export function startPursuit(t: Street, r: RaidState, indices: number[], goal: n
     // The interrupted action's cooldown is restored from the raid snapshot.
     p.stamp = t.now
     p.carry = -1
-    p.yaw = 0
+    if (sea || p.seat >= 0) p.yaw = 0
     p.pitch = -0.1
     p.stance = undefined
     p.inside = false
@@ -60,7 +65,7 @@ export function startPursuit(t: Street, r: RaidState, indices: number[], goal: n
       const x = stopX(w.trip) + side * (24 + Math.floor(i / 2) * 7)
       const q = { x, z: anchor + 10 + Math.floor(i / 2) * 6 }
       police[i] = { ...q, yaw: toward(q, v), speed: 0 }
-    } else if (atWheel(w, p.seat)) {
+    } else if (!r.pursuit.roads![k]) {
       const a = dispatch(v, r.interrupted === 'hunt' ? -1 : 1)
       r.pursuit.roads![k] = a
       police[k] = { ...rollout(a.launch, a.dir, 0), speed: 0 }

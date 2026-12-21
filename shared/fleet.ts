@@ -1,5 +1,16 @@
 import { rides } from './data.ts'
-import { local, seatAt, dist, boarder, destination, type World, type Body, type Point } from './sim.ts'
+import {
+  rel,
+  rideHandling,
+  local,
+  seatAt,
+  dist,
+  boarder,
+  destination,
+  type World,
+  type Body,
+  type Point,
+} from './sim.ts'
 export const capacity = [6, 6, 1, 3, 6, 6, 2, 2, 6, 6]
 export const countFor = (ride: number) => 6 / capacity[ride]
 export const rideOf = (w: World) => w.ride || 0
@@ -60,4 +71,64 @@ export const dockable = (w: World, k: number) => {
   const v = w.fleet![k],
     q = arrival(w, k)
   return dist(v, q) < 4.2 && Math.abs(v.z - q.z) < 2.64
+}
+
+export function overlapsRide(w: World | undefined, v: Body, pt: Point) {
+  const b = rel(v, pt),
+    hull = rideHandling[w?.ride ?? 0]
+  return Math.abs(b.x) < hull.halfWidth + 0.307 && Math.abs(b.z) < hull.halfLength + 0.37
+}
+
+// Secondary interaction. Keep E available for steering, parking and nearby tasks.
+export function rideOption(w: World, i: number) {
+  const p = w.people[i],
+    r = w.raid,
+    q = w.incident
+  if (
+    !p ||
+    p.inside ||
+    p.kart >= 0 ||
+    p.ring ||
+    w.jail ||
+    w.zone === 3 ||
+    r?.pursuit?.kind === 'sea' ||
+    r?.hiding?.[i] ||
+    ['morning', 'places', 'prizes'].includes(w.step) ||
+    (i === 5 && (w.hunt || w.chase)) ||
+    w.chase?.holder === i ||
+    (q && (q.lead === i || q.phase === 'snap' || q.phase === 'dispose'))
+  )
+    return
+  if (p.seat >= 0) return { id: 'exit', label: 'Get out', seat: p.seat }
+  const hull = rideHandling[rideOf(w)]
+  let best = Infinity,
+    seat = -1
+  for (let n = 0; n < 6; n++) {
+    if (boarder(w, n) >= 0) continue
+    const b = rel(vehicleOf(w, n), p)
+    const gap = Math.hypot(
+      Math.max(0, Math.abs(b.x) - hull.halfWidth),
+      Math.max(0, Math.abs(b.z) - hull.halfLength),
+    )
+    if (gap > 1.95) continue
+    const cost =
+      gap + (atWheel(w, n) ? 0 : 1) + (p.lastSeat === n ? -0.35 : 0) + dist(p, mountPoint(w, n)) * 0.06
+    if (cost < best) {
+      best = cost
+      seat = n
+    }
+  }
+  if (seat >= 0) return { id: 'board' + seat, label: atWheel(w, seat) ? 'Drive' : 'Get in', seat }
+}
+export function emptyWheel(w: World, seat: number) {
+  if (
+    seat < 0 ||
+    atWheel(w, seat) ||
+    w.zone === 3 ||
+    !(w.step === 'hunt' || w.step === 'road' || w.raid?.pursuit?.kind === 'road')
+  )
+    return -1
+  const k = vehicleIndex(w, seat),
+    n = k * capacity[rideOf(w)]
+  return !w.hunt?.parked[k] && !w.parkedFleet?.[k] && boarder(w, n) < 0 ? n : -1
 }

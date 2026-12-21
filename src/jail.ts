@@ -9,6 +9,7 @@ import {
   exitDoor,
   halfCone,
   intercom,
+  jailAction,
   jailTarget,
   jailTurn,
   keyRacks,
@@ -215,7 +216,7 @@ function label(id: string, text: string) {
 }
 function marker(c: CanvasRenderingContext2D, s: RoomState, w: World, i: number) {
   const p = w.people[i],
-    car = vehicleOf(w, p.seat),
+    car = p.seat < 0 ? p : vehicleOf(w, p.seat),
     gate = jailTurn(w),
     road = w.step === 'road' && !w.incident,
     next = gate.x - car.x,
@@ -255,6 +256,7 @@ function marker(c: CanvasRenderingContext2D, s: RoomState, w: World, i: number) 
   c.restore()
   if (
     road &&
+    p.seat >= 0 &&
     count &&
     !locked &&
     Math.abs(next) < 31 &&
@@ -358,7 +360,10 @@ export function jailHUD(s: RoomState, i: number, now: number, yaw: number) {
     fp = $('fp')
   fp.classList.toggle('jail', !!j)
   const c = ($('map') as HTMLCanvasElement).getContext('2d')!
-  if (!j) return marker(c, s, w, i)
+  if (!j) {
+    fp.classList.remove('exposed')
+    return marker(c, s, w, i)
+  }
   radar(c, w, j, i, yaw)
   const left = (end: number) => Math.max(0, Math.ceil((end - now) / 1000)) + 's'
   const carrying = i === j.carrier,
@@ -395,6 +400,31 @@ export function jailHUD(s: RoomState, i: number, now: number, yaw: number) {
       '  /  ' +
       left(j.deadline),
   )
+  const watch = fp.classList.contains('watch')
+  const touch = fp.classList.contains('touch')
+  const next = jailTarget(w, i)
+  const step = j.carrier < 0 ? (j.radioUntil ? 2 : 1) : j.opened ? 4 : 3
+  const action = jailAction(w, i, s)
+  const verb =
+    next === intercom
+      ? 'Page guards'
+      : next === cellDoor
+        ? 'Unlock cell'
+        : next === exitDoor
+          ? 'Get everyone out'
+          : 'Take cell key'
+  const count = j.prisoners.filter((n) => dist(w.people[n], exitDoor) < 3.2).length
+  const near = dist(w.people[i], next) < 1.85
+  let hint = (touch ? 'Tap ' : 'Press E · ') + verb
+  if (waiting && carrying && count < j.prisoners.length)
+    hint = 'Wait here · ' + count + '/' + j.prisoners.length + ' at the exit'
+  else if (next === intercom && j.rearm)
+    hint = j.radioUntil ? 'Guards distracted · ' + left(j.radioUntil) : 'Page again in ' + left(j.rearm)
+  else if (!near)
+    hint = 'Go ' + Math.ceil(dist(w.people[i], next)) + ' m, then ' + (touch ? 'tap ' : 'E · ') + verb
+  if (!watch && action?.id === 'jailAbort')
+    hint = 'Leave without rescuing? ' + (touch ? 'Tap Abort' : 'E to abort')
+  label('jailHint', watch ? '' : step + '/4   ' + hint)
   label('task', head)
   label('goal', risk > 0 ? names[person] + ' seen · ' + Math.ceil(risk) + '%' : tip)
   label('gauge', w.people[i].stance ? 'Crouched' : '')

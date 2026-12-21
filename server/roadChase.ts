@@ -210,11 +210,10 @@ export function roadPursuit(t: Street, r: RaidState, dt: number) {
       v = w.fleet![k],
       q = c.police[k],
       o = r.officers[k]
-    if (driver < 0) return
     if (intro) {
       const u = clamp((now - r.started - 1150) / 3450, 0, 1)
       Object.assign(q, rollout(a.launch, a.dir, u), { speed: u > 0 ? 9 : 0 })
-    } else tail(q, v, a, limit, now, dt, done[driver])
+    } else tail(q, v, a, limit, now, dt, driver >= 0 && done[driver])
     const gap = dist(q, v),
       h = a.hide
     Object.assign(o, { x: q.x, z: q.z, yaw: q.yaw, alert: !intro && gap < 14 })
@@ -226,7 +225,12 @@ export function roadPursuit(t: Street, r: RaidState, dt: number) {
     const stopped = h && now >= h.start + turnMs
     const u = t.pads[driver]
     const revving =
-      stopped && s.players[driver].online && now - u.time < 410 && Math.abs(u.go) > 0.15 && !u.brake
+      stopped &&
+      driver >= 0 &&
+      s.players[driver].online &&
+      now - u.time < 410 &&
+      Math.abs(u.go) > 0.15 &&
+      !u.brake
     const smoke = w.effects?.some((e) => e.id === 28 && (dist(e, q) < 8 || dist(e, v) < 8))
     // Once the driver breaks contact, SWAT must get close to identify
     // the car again. A noisy phone gives away its position immediately.
@@ -265,6 +269,14 @@ export function roadPursuit(t: Street, r: RaidState, dt: number) {
     }
     if (crew.every((i) => done[i] || !active(s.players[i]))) {
       if (h) {
+        if (driver < 0) {
+          // Leave the empty ride accessible while the crew are on foot.
+          if (now >= r.until || done.every((d, i) => d || !active(s.players[i]))) {
+            Object.assign(v, lanePose(t, k, h.from) ?? h.from, { speed: 0, slide: 0 })
+            delete a.hide
+          }
+          return
+        }
         if (h.exit === undefined) {
           h.exit = now
           h.from = lanePose(t, k, h.from) ?? h.from

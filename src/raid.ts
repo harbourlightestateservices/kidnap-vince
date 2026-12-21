@@ -453,7 +453,7 @@ export class RaidView {
       const { actor, shaft, splash } = (this.team[i] ??= member(this.root, i))
       const g = actor.root
       g.visible =
-        !chase &&
+        (!chase || q.deployed) &&
         dist(cam.position, q) > 0.55 &&
         dist(cam.position, q) < 55 &&
         (q.deployed ||
@@ -500,7 +500,8 @@ function radar(w: World, i: number, yaw: number, now: number) {
   ctx.save()
   ctx.translate(150, 100)
   const chase = r.pursuit
-  const scale = chase ? 2.4 : 9
+  const walking = chase?.kind === 'road' && p.seat < 0
+  const scale = chase && !walking ? 2.4 : 9
   ctx.scale(scale, scale)
   if (chase?.kind === 'sea') yaw += chase.boarded[i] ? chase.craft[i].yaw : Math.PI
   ctx.rotate(-yaw)
@@ -588,7 +589,7 @@ function radar(w: World, i: number, yaw: number, now: number) {
     dot(q, 0.47, '#f64f39')
   }
   for (const a of w.people) if (a !== p && !a.arrestedAt) dot(a, 0.383, '#9ac5c6')
-  if (!chase && !r.hidden[i]) {
+  if ((!chase || walking) && !r.hidden[i]) {
     const q = raidTarget(w, i)
     ctx.setLineDash([0.36, 0.35])
     ctx.lineWidth = 0.196
@@ -681,8 +682,8 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
   const hide = r?.hiding?.[i]
   const road = r?.pursuit?.kind === 'road'
   fp.classList.toggle('chaseFilm', road && w.zone === 1 && !!p && p.seat >= 0 && !r?.escaped?.[i])
-  fp.classList.toggle('carChase', road)
-  fp.classList.toggle('inAlley', !!p && !!r?.pursuit?.roads?.[vehicleIndex(w, p.seat)]?.hide)
+  fp.classList.toggle('carChase', road && !!p && p.seat >= 0)
+  fp.classList.toggle('inAlley', !!p && p.seat >= 0 && !!r?.pursuit?.roads?.[vehicleIndex(w, p.seat)]?.hide)
   fp.classList.toggle('inCover', !!hide)
   fp.classList.toggle('hiding', !!hide?.inside)
   fp.classList.toggle('raiding', !!r)
@@ -743,7 +744,7 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
           : 'C  Crouch   ·   Z  Lie down'
         : (diff < -0.5 ? '◀ ' : diff > 0.5 ? '▶ ' : '▲ ') + 'Cover  ·  ' + Math.ceil(gap) + ' m',
   )
-  if (chase && !sea && !done) {
+  if (chase && !sea && p.seat >= 0 && !done) {
     const k = vehicleIndex(w, p.seat)
     const search = chase.roads?.[k],
       h = search?.hide
@@ -834,7 +835,7 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
     )
     a.querySelector('i')!.style.transform =
       'scaleX(' + (warning ? gauge : haveCover || escaped ? progress : exposure / 100).toFixed(3) + ')'
-  } else if (chase && !done) {
+  } else if (chase && sea && !done) {
     const moving = chase.boarded[i]
     text('strong', escaped ? 'Lost them!' : !moving ? 'Board jet ski' : 'Lose the boats')
     text(
@@ -913,6 +914,9 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
           ? 'Crouch to hide'
           : (diff < -0.5 ? '◀ ' : diff > 0.5 ? '▶ ' : '▲ ') + 'Shelter · ' + Math.ceil(gap) + ' m',
       )
+  }
+  if (chase?.kind === 'road' && p.seat < 0 && !warning && !done && hidden && !escaped && !hide?.inside) {
+    text('em', 'Stay out of sight · ' + Math.ceil(7.2 * (1 - chase.progress[i])) + 's')
   }
   if (now - Number(a.dataset.drawn || -200) > 80 || now < Number(a.dataset.drawn)) {
     radar(w, i, yaw, now)

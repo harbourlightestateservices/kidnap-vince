@@ -16,6 +16,7 @@ import { bedroomTarget } from '../shared/bedrooms'
 import { raidTarget } from '../shared/raid'
 import { effectText, itemEffects } from '../shared/party'
 import {
+  rideOption,
   arrival,
   atWheel,
   vehicleOf,
@@ -74,6 +75,8 @@ const fine = matchMedia('(pointer:fine)').matches
 export function target(w: World, p: Driver, i: number): Point {
   if (w.incident) return incidentTarget(w, i)
   if (w.jail) return jailTarget(w, i)
+  if (p.seat < 0 && (w.step === 'road' || (w.step === 'hunt' && i !== 5)))
+    return vehicleOf(w, rideOption(w, i)?.seat ?? bestSeat(w, p))
   if (w.step === 'hunt') return i === 5 ? w.van : w.people[5]
   if (w.step === 'squad') return raidTarget(w, i)
   if (w.step === 'meet' && w.chase)
@@ -233,7 +236,11 @@ export class Controls {
         if (e.code === 'KeyR') this.act('reset')
         if (e.code === 'KeyH') this.act('honk')
         if (e.code === 'KeyF') this.act('power')
-        if (e.code === 'KeyX') this.act('exit')
+        if (e.code === 'KeyX') {
+          const w = this.state?.world
+          const option = w && rideOption(w, this.me)
+          if (option) this.act(option.id)
+        }
         if (e.code === 'KeyQ') this.face()
       }
     })
@@ -551,12 +558,13 @@ export class Controls {
           !!w.raid?.hiding?.[this.me]?.inside,
         ].join('/')
       : 'watch'
-    const parking = !!p && !!w.raid?.pursuit?.roads?.[vehicleIndex(w, p.seat)]?.hide
+    const parking = !!p && p.seat >= 0 && !!w.raid?.pursuit?.roads?.[vehicleIndex(w, p.seat)]?.hide
     const nextInput = [mode, p?.ring?.id, w.step, !!w.chase, this.active(), parking].join('/')
     if (nextInput !== this.inputMode) {
       // Cancel the approach throttle when the garage takes over. A fresh press
       // while parked still revs the engine and can give the crew away.
-      if (this.inputMode && (parking || $('fp')?.classList.contains('touch'))) this.release(false)
+      if (this.inputMode && (this.mode !== mode || parking || $('fp')?.classList.contains('touch')))
+        this.release(false)
       this.inputMode = nextInput
     }
     if (this.mode !== mode || (!this.key && w.step === 'meet')) {
@@ -584,7 +592,7 @@ export class Controls {
       this.axis = [0, 0]
       $('ui').innerHTML =
         `<section id="fp" class="${fine ? '' : 'touch'}"><div class="padlook" data-role="look"></div>
- <div id="journey"><small id="where"></small><strong id="task"></strong><div id="goal"></div></div>
+ <div id="journey"><small id="where"></small><strong id="task"></strong><div id="goal"></div><div id="jailHint"></div></div>
  <div class="vitals"><div id="stats"></div><button data-act="settings" aria-label="Settings">⚙</button></div>
  <canvas id="map" width="300" height="200"></canvas><div id="navpoint"></div>
  <i class="cross"></i><div id="notice" role="status"></div><div id="action"></div><div id="gauge"></div><div id="guide"></div>
@@ -592,6 +600,7 @@ export class Controls {
  <div id="joystick" data-role="joy" aria-label="Movement stick"><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M45 12L50 7L55 12 M45 88L50 93L55 88"/><path d="M13 44L7 50L13 56 M87 44L93 50L87 56"/></svg><b id="stick"></b></div>
  <div id="pedals"><button data-role="KeyS" aria-label="Reverse">Rev</button><button data-role="Space">Brake</button><button data-role="KeyW">Go</button></div>
  <div id="partyActions"></div><div id="pocket"></div><div id="struggle" hidden><b></b><div><i></i></div></div>
+ <button id="rideToggle" aria-keyshortcuts="X" hidden><kbd>X</kbd><span></span></button>
  ${overlayMarkup}<div id="aux"></div><button id="use" data-role="use"></button><div id="scores"></div></section>`
     }
     const noise = [w.doors.join(), p?.seat, p?.kart, p?.held, w.disco, p?.tag, w.step, w.message].join('/')
@@ -621,6 +630,7 @@ export class Controls {
     const touch = $('fp').classList.contains('touch')
     $('fp').classList.toggle('arrest', age >= 0)
     if (age >= 0) {
+      $('rideToggle').hidden = true
       if (document.pointerLockElement) document.exitPointerLock()
       this.held.clear()
       this.axis = [0, 0]
@@ -645,7 +655,7 @@ export class Controls {
     const a = this.active() && interactionReady ? action(w, i, s) : undefined,
       car = vehicleOf(w, p.seat),
       fleetId = vehicleIndex(w, p.seat),
-      pursuit = w.raid?.pursuit,
+      pursuit = p.seat < 0 && w.raid?.pursuit?.kind === 'road' ? undefined : w.raid?.pursuit,
       skiing = pursuit?.kind === 'sea' && pursuit.boarded[i],
       drive =
         !w.incident &&
@@ -756,6 +766,10 @@ export class Controls {
         '  ·  ' +
         seconds +
         's'
+      if (p.seat >= 0) {
+        head = 'Catch Vince'
+        tip = touch ? 'Tap Get out to join the chase' : 'Press X to join the chase'
+      }
       if (holding) {
         const bar = $('struggle')
         bar.querySelector('i')!.style.width = clamp(chase.grip * 100, 0, 100) + '%'
@@ -866,6 +880,19 @@ export class Controls {
     }
     if (w.step === 'park' && p.seat < 0 && p.z < w.van.z) tip = 'Walk around your ride to the gate'
     const waitingInRide = boarding && !chase && p.seat >= 0
+    const ride = this.active() ? rideOption(w, i) : undefined
+    const onRoad =
+      !w.incident &&
+      !w.jail &&
+      p.seat < 0 &&
+      (w.step === 'road' ||
+        (w.step === 'hunt' && i !== 5 && !w.hunt?.parked[vehicleIndex(w, p.lastSeat ?? 0)]))
+    if (onRoad) {
+      head = 'Back to your ride'
+      tip = ride
+        ? (touch ? 'Tap ' : 'Press X to ') + (touch ? ride.label : ride.label.toLowerCase())
+        : 'Follow the marker · ' + Math.ceil(dist(p, t)) + ' m'
+    }
     const missed = w.step === 'activity' && w.goal && !p.inside
     const recovering = this.active() && w.step === 'house' && me.stirred
     if (missed) {
@@ -957,10 +984,26 @@ export class Controls {
     const canUse = !!a && !missed && !entering
     if (!canUse) this.use = ''
     set('action', canUse ? (touch ? '' : 'E   ') + a.label : '')
-    const focusGrab = touch && !!chase && i !== 5 && this.active()
+    const toggle = $('rideToggle')
+    toggle.hidden = !ride || (touch && canUse && (a.id === 'exit' || a.id === 'dismount'))
+    if (ride) {
+      toggle.dataset.role = ride.id
+      const name = toggle.querySelector('span')!
+      if (name.textContent !== ride.label) name.textContent = ride.label
+    }
+    const focusGrab = touch && !!chase && p.seat < 0 && i !== 5 && this.active()
     const reach = !!a && (a.id === 'grab' || a.id === 'help')
     if (focusGrab && !reach) this.use = ''
-    set('use', focusGrab && !reach ? 'Hold Grab to track' : canUse ? a.label : 'Use')
+    const jailButton = !!a?.id.startsWith('jail')
+    $('fp').classList.toggle('jailAction', jailButton)
+    set(
+      'use',
+      focusGrab && !reach
+        ? 'Hold Grab to track'
+        : canUse
+          ? (!touch && jailButton ? 'E  ·  ' : '') + a.label
+          : 'Use',
+    )
     $('use').hidden = !canUse && !focusGrab
     $('use').classList.toggle('tracking', focusGrab && !reach)
     $('use').classList.toggle('available', (focusGrab && reach) || a?.id === 'alley')
@@ -1154,12 +1197,12 @@ export class Controls {
       (!!w.incident && !!a && p.seat < 0) ||
       recovering ||
       w.step === 'squad' ||
-      (w.step === 'road' && !!w.parkedFleet?.[fleetId]) ||
+      (w.step === 'road' && p.seat >= 0 && !!w.parkedFleet?.[fleetId]) ||
       (!!chase && i === 5) ||
       (p.inside && w.step !== 'house') ||
       (w.step === 'hunt' &&
         !w.incident &&
-        (i === 5 || !!w.hunt?.parked[fleetId] || !!w.hunt?.pulling[fleetId])) ||
+        (i === 5 || (!onRoad && (!!w.hunt?.parked[fleetId] || !!w.hunt?.pulling[fleetId])))) ||
       (!!a && w.step !== 'hunt' && w.step !== 'road' && !(focusGrab && !reach)) ||
       w.step === 'places' ||
       (p.seat >= 0 && w.step !== 'road' && w.step !== 'hunt') ||
@@ -1169,7 +1212,7 @@ export class Controls {
     set(
       'navpoint',
       (diff < -0.68 ? '◀ ' : diff > 0.68 ? '▶ ' : '◆ ') +
-        (w.step === 'hunt' && !w.incident ? 'VINCE  ' : '') +
+        (onRoad ? 'RIDE  ' : w.step === 'hunt' && !w.incident ? 'VINCE  ' : '') +
         Math.round(dist(p, t)) +
         ' m',
     )
@@ -1215,7 +1258,7 @@ export class Controls {
       c.scale(4 / scale, 4 / scale)
       c.translate(-p.x, -p.z)
     } else if (w.step === 'road') {
-      const car = vehicleOf(w, p.seat),
+      const car = p.seat < 0 ? p : vehicleOf(w, p.seat),
         cx = car.x + (!w.stop && car.z > -26 ? 5 : 13)
       c.scale(3.05, 3.05)
       c.translate(-cx, -car.z)

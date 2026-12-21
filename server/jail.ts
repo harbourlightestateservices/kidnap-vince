@@ -15,7 +15,7 @@ import {
 import type { Street } from './street.ts'
 
 export class Jail {
-  private seats: number[] = []
+  private outside: (Point & { seat: number; yaw: number; pitch: number })[] = []
   private paths: Point[][] = []
   constructor(private t: Street) {}
 
@@ -57,7 +57,13 @@ export class Jail {
 
   private enter(leader: number) {
     const { w, s, now, game } = this.t
-    this.seats = w.people.map((p, i) => (active(s.players[i]) ? p.seat : -1))
+    this.outside = w.people.map((p, i) => ({
+      seat: active(s.players[i]) ? p.seat : -1,
+      x: p.x,
+      z: p.z,
+      yaw: p.yaw,
+      pitch: p.pitch,
+    }))
     w.jailVisited = w.trip
     const j: JailState = (w.jail = {
       leader,
@@ -239,11 +245,10 @@ export class Jail {
     for (const [i, p] of w.people.entries()) {
       const live = active(s.players[i])
       Object.assign(p, {
-        seat: live ? this.seats[i] : -1,
+        ...this.outside[i],
+        seat: live ? this.outside[i].seat : -1,
         stance: undefined,
         speed: 0,
-        yaw: 0,
-        pitch: -0.12,
         stamp: now,
       })
     }

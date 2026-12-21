@@ -196,6 +196,8 @@ type Pause = {
 export class Raid {
   private pause?: Pause
   private party: Search[] = []
+  private footTeam = new Map<number, number>()
+  private changed = new Set<number>()
   private cooldown = 0
   private pressure = 0
   private threshold = 0
@@ -294,6 +296,9 @@ export class Raid {
     s.interrupts++
     this.street.step('squad', r.until - now)
     if (startPursuit(this.street, r, indices, this.pause.goal)) {
+      if (r.pursuit?.kind === 'road') {
+        for (const i of indices) if (w.people[i].seat < 0 && !r.escaped?.[i]) this.vehicleChanged(i)
+      }
       w.limit = s.end = r.until
       w.until = 0
       game.log(r.mode === 'boat' ? 'SWAT patrol boats approaching' : 'SWAT pursuit on the road')
@@ -336,11 +341,79 @@ export class Raid {
     this.threshold = this.pressure = 0
   }
 
+  vehicleChanged(i: number) {
+    const { w } = this,
+      r = w.raid!,
+      p = w.people[i]
+    this.changed.add(i)
+    // A foot raid dismounts the crew temporarily. If someone explicitly
+    // takes a saved seat, do not assign it a second time on resume.
+    const prior = this.pause?.people.findIndex((q) => p.seat >= 0 && q.seat === p.seat) ?? -1
+    if (prior >= 0) this.changed.add(prior)
+    r.riders = w.people.flatMap((q, j) => (q.seat >= 0 ? [j] : []))
+    const c = r.pursuit
+    if (c?.kind !== 'road') return
+    c.boarded[i] = p.seat >= 0
+    c.progress[i] = 0
+    r.hidden[i] = false
+    r.escaped![i] = p.seat >= 0 && !c.roads?.[vehicleIndex(w, p.seat)]
+    if (p.seat < 0) {
+      findShelters(w, w.people)
+      r.routes[i] = hidingRoute(w, p)
+    }
+  }
+  private roadWalkers(dt: number, r: RaidState) {
+    const { w, now } = this,
+      c = r.pursuit!
+    const walkers = w.people.flatMap((p, i) =>
+      p.seat < 0 && p.lastSeat !== undefined && active(this.street.s.players[i]) ? [i] : [],
+    )
+    if (!walkers.length) {
+      if (this.footTeam.size) {
+        r.officers.length = c.police.length
+        this.footTeam.clear()
+        this.party = []
+      }
+      return
+    }
+    if (Math.floor((now - r.started) / 1000) !== Math.floor((now - r.started - dt * 1000) / 1000))
+      findShelters(w, w.people)
+    this.moveCrew(dt, r)
+    const seen = w.people.map(() => false)
+    if (now >= r.searchAt)
+      for (const i of walkers) {
+        const p = w.people[i]
+        let j = this.footTeam.get(i)
+        if (j !== undefined && dist(r.officers[j], p) < 48) continue
+        const van = c.police[vehicleIndex(w, p.lastSeat!)]
+        const start = nearest(
+          w,
+          van && dist(van, p) < 18 && dist(van, p) > 6 ? van : offset(p, p.x > 12 ? -10 : 10, 0),
+        )
+        if (j === undefined) {
+          j = r.officers.length
+          this.footTeam.set(i, j)
+        }
+        r.officers[j] = { ...start, y: 0, yaw: toward(start, p), stride: 0, alert: true, deployed: true }
+        this.party[j] = { start, focus: point(p), path: route(w, start, p), lastSeen: 0, delay: 0 }
+      }
+    this.inspect(r, seen)
+    this.party.forEach((q, j) => this.search(r.officers[j], q, j, dt, r, seen))
+    for (const i of walkers) {
+      if (r.escaped?.[i]) continue
+      this.detection(i, r, seen[i], dt)
+      if (now >= r.searchAt && !this.pending.has(i)) {
+        c.progress[i] = r.hidden[i] ? Math.min(1, c.progress[i] + dt / 7.2) : 0
+        if (c.progress[i] >= 1) r.escaped![i] = true
+      }
+    }
+  }
+
   shelter(i: number) {
     const { w, now } = this
     const r = w.raid,
       p = w.people[i]
-    if (!r || r.pursuit || w.zone === 3) return
+    if (!r || r.pursuit?.kind === 'sea' || p.seat >= 0 || w.zone === 3) return
     const hiding = (r.hiding ??= {})
     const h = hiding[i]
     if (h) {
@@ -442,6 +515,7 @@ export class Raid {
     for (const [i, p] of w.people.entries()) {
       const player = s.players[i]
       const hide = r.hiding?.[i]
+      if (p.seat >= 0 || (r.pursuit && p.lastSeat === undefined)) continue
       if (this.pending.has(i) || !active(player) || p.stamp > now || hide?.inside) continue
       if (
         hide &&
@@ -501,7 +575,7 @@ export class Raid {
     if (finding && !inspecting) {
       for (const [j, p] of w.people.entries()) {
         if (!active(this.street.s.players[j]) || (p.hiddenUntil || 0) > now) continue
-        if (r.escaped?.[j] || r.hiding?.[j]?.inside) continue
+        if ((r.pursuit && p.seat >= 0) || r.escaped?.[j] || r.hiding?.[j]?.inside) continue
         const covered = !!p.stance && !!nearbySpot(w, p)
         const rang = (p.phoneNoise || 0) > now
         const known = (r.spotted?.[j] || 0) > now - 3400 && !!r.spotted?.[j]
@@ -615,6 +689,21 @@ export class Raid {
     w.openingAlert = false
     this.pause = undefined
     this.party = []
+    this.footTeam.clear()
+    for (const i of this.changed) {
+      const p = w.people[i]
+      Object.assign(saved.people[i], point(p), {
+        seat: p.seat,
+        inside: false,
+        kart: -1,
+        stance: undefined,
+        speed: 0,
+        yaw: p.yaw,
+        pitch: p.pitch,
+        stamp: 0,
+      })
+    }
+    this.changed.clear()
     if (!game.live.length) {
       if (r.interrupted === 'house') game.morning()
       else game.recap()
@@ -723,6 +812,7 @@ export class Raid {
     this.resolveArrests(r)
     if (now >= r.searchAt) w.zone = 2
     if (r.pursuit) {
+      if (r.pursuit.kind === 'road') this.roadWalkers(dt, r)
       if (pursue(this.street, r, dt) || !game.live.length) this.finish(false)
       return true
     }
