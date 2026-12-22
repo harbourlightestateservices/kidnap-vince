@@ -8,7 +8,7 @@ Evidence comes from the current Vitest suite, asset decoding, an instrumented SD
 |---|---|---|
 | Browser build, server and local launch | verified in automated test | TypeScript, Vite, running local server and Chrome |
 | Reference inspection | implemented but not verified | Sampled nine moments of Water Street.mp4 and inspected the private scene in background Blender. No visual approval or exact likeness claim |
-| Six named cast members, skins, head and hands | verified in automated test | Six GLBs, 23 joints each, 414,608 triangles total |
+| Six named cast members, skins, head and hands | verified in automated test | Six GLBs, 23 joints each, 499,359 triangles total |
 | Cargo van exterior, cab and separate doors and wheels | verified in automated test | Eight exported meshes. Browser frames outside, at door and inside |
 | Natural hand placement, all outfit fits, contact and shadows | implemented but not verified | Procedural poses. Occasional clipping or floating accessories, especially in seats |
 | Private room, 1–6 seats, unique claims, fill, spectators, solo | verified in automated test | In-process seat tests and live Colyseus rooms. Two concurrent drivers on different karts |
