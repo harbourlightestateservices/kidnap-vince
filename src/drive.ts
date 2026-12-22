@@ -631,7 +631,13 @@ export class Controls {
   }
   flush(use = '') {
     if (!this.active()) return
-    if ((this.state?.world?.jail && this.held.has('KeyQ')) || this.held.has('Track') || (this.held.has('TrackGrab') && this.state?.world?.chase)) this.face(false)
+    const w = this.state?.world
+    const trackingVince = w?.step === 'meet' && w.chase && this.me !== 5 && w.people[this.me]?.seat < 0
+    if (
+      (w?.jail && this.held.has('KeyQ')) ||
+      this.held.has('Track') ||
+      (trackingVince && (this.held.has('TrackGrab') || this.held.has('KeyQ')))
+    ) this.face(false)
     const match = (...codes: string[]) => Number(codes.some((c) => this.held.has(c)))
     const u = {
       seq: ++this.seq,
@@ -869,6 +875,11 @@ export class Controls {
             ? p.kart < 0 ? 'Watching the race' : kartGoal(w, p, now)
             : 'Winner picks first'
     const chase = w.step === 'meet' ? w.chase : undefined
+    // Vince gets a short head start after an escape. Both displays count down
+    // to the same server deadline. Holding a tracking input is still useful.
+    const grabDelay = chase && chase.holder < 0 && chase.immune > now
+      ? Math.ceil((chase.immune - now) / 1000)
+      : 0
     $('struggle').hidden = !chase || chase.holder < 0 || i === 5
     if (chase) {
       const holding = chase.holder >= 0,
@@ -894,10 +905,15 @@ export class Controls {
             ? 'Hold ' + (touch ? 'the grab button' : 'E') + ' close to Vince'
             : touch
               ? 'Hold Grab and move toward Vince'
-              : 'Get close · face Vince · hold E') +
+              : 'Hold Q to track · get close and hold E') +
         '  ·  ' +
         seconds +
         's'
+      if (grabDelay) {
+        tip = groom
+          ? 'Head start · ' + grabDelay + 's'
+          : (touch ? 'Track Vince' : 'Hold Q to track') + ' · Grab in ' + grabDelay + 's'
+      }
       if (p.seat >= 0) {
         head = 'Catch Vince'
         tip = touch ? 'Tap Get out to join the chase' : 'Press X to join the chase'
@@ -1173,7 +1189,7 @@ export class Controls {
       else if(!p.work&&now<p.until)a.label='Resetting…'
       else if(!p.work&&-Math.cos(this.yaw)<.52)a.label='Face the water'
     }
-    const canUse = !!a && !missed && !entering
+    const canUse = !!a && !missed && !entering && !(grabDelay && a.id === 'grab')
     if (!canUse) this.use = ''
     set('action', canUse ? (touch ? '' : 'E   ') + a.label : '')
     const search = $('searchSpot') as HTMLButtonElement
@@ -1203,14 +1219,14 @@ export class Controls {
       if (name.textContent !== ride.label) name.textContent = ride.label
     }
     const focusGrab = touch && !!chase && p.seat < 0 && i !== 5 && this.active()
-    const reach = !!a && (a.id === 'grab' || a.id === 'help')
+    const reach = canUse && (a.id === 'grab' || a.id === 'help')
     if (focusGrab && !reach) this.use = ''
     const jailButton = !!a?.id.startsWith('jail')
     $('fp').classList.toggle('jailAction', jailButton)
     set(
       'use',
       focusGrab && !reach
-        ? 'Hold Grab to track'
+        ? grabDelay ? 'Track · ' + grabDelay + 's' : 'Hold Grab to track'
         : canUse
           ? (!touch && jailButton ? 'E  ·  ' : '') + a.label
           : 'Use',
@@ -1350,7 +1366,7 @@ export class Controls {
       !this.active() || w.incident || w.jail || w.step === 'places'
         ? ''
         : (tags.length ? '<small>' + tags.join(' · ') + '</small>' : '') +
-          (focusGrab && a && !reach ? button(a.id, a.label) : '') +
+          (focusGrab && canUse && !reach ? button(a.id, a.label) : '') +
           (p.held >= 0
             ? button(
                 'item',

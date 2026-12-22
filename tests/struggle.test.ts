@@ -101,6 +101,30 @@ it('takes only an active unnamed NPC, preserves host and reconnect, rejects comp
   expect(g.join(names[0], 'back')).toBe(names[2])
 })
 
+it('pauses the remaining head start during a raid and accepts a held grab when it expires', () => {
+  const { t, w, tick, g } = setup()
+  const v = w.people[5]
+  Object.assign(w.people[0], { x: v.x, z: v.z + 1, yaw: 0 })
+  t.party.grab(0)
+  t.party.escape()
+  tick(520, true)
+  const left = w.chase!.immune - g.now
+  expect(left).toBe(1480)
+  t.raid.begin()
+  tick(2200)
+  t.raid.finish()
+  tick(w.limit - g.now + 40, true)
+  expect(w.step).toBe('meet')
+  const remaining = w.chase!.immune - g.now
+  expect(remaining).toBeGreaterThanOrEqual(left - 80)
+  expect(remaining).toBeLessThanOrEqual(left)
+  tick(remaining - 10, true)
+  expect(w.chase?.holder).toBe(-1)
+  tick(80, true)
+  expect(w.chase?.holder).toBe(0)
+  expect(w.people[5].ring?.kind).toBe('vince')
+})
+
 it('preserves progress and gives Vince a fresh input window when a raid interrupts his second sweep', () => {
   const { t, w, tick, hit, g } = setup()
   const v = w.people[5]

@@ -69,7 +69,7 @@ The ride sets top speed and turning. Each player gets one use of an outfit abili
 
 1. **Find Vince.** Start in the chosen ride. Follow the marker, turn left at the lights and pull into the plaza. Hold E for steering help while accelerating, or hold Go and Steer assist on a phone. Slow to 30 km/h or below when the guard warns you. The last turn into the parking space is automatic. Get out to begin the chase.
 
-   **Catch Vince.** Face him and hold E within two metres. A second player can hold E nearby to help. As Vince, run or punch to avoid a grab. Once caught, time two hits on the escape ring. Each new attempt and each extra pair of hands narrows your target. Each escape makes Vince faster, gives him another rush charge and adds one visibility point to everyone else, plus five Sus. After 65 seconds Vince wins the chase and joins the ride voluntarily.
+   **Catch Vince.** Hold Q to track him on foot. Face him and hold E within two metres. On a phone hold Grab while moving toward him. After each escape, the countdown shows his two-second head start. Stay close and keep holding E or Grab to try again. A second player can hold E nearby to help. As Vince, run or punch to avoid a grab. Once caught, time two hits on the escape ring. Each new attempt and each extra pair of hands narrows your target. Each escape makes Vince faster, gives him another rush charge and adds one visibility point to everyone else, plus five Sus. After 65 seconds Vince wins the chase and joins the ride voluntarily.
 2. **Board.** The van has an opening driver door on the left, a passenger door on the right and a sliding door at the back right. In the other rides, aim directly at a seat. Look for Drive or Ride and the vehicle number. Six mopeds, two sedans, three golf carts or three tandem bikes seat the whole group. The other six choices each carry six people. NPCs can drive. You can still stow a pickup in the van and take it from a seat.
 3. **Drive.** Turn right at the traffic lights, then follow the gold route. Near the venue, any passenger or driver can press **E** or tap **Enter**. You can also walk through the front door. The crew meets at the entrance and the rides wait at the curb. To sprint on foot, hold **Shift** or push the touch stick to the edge.
 4. **Compete.** After each event the winner gets first pick from the Bag of Shame. Each player has five seconds to choose from the pictured gear. The timer picks a random remaining item if you miss your turn. The queue shows who chooses next. Gear raises visibility by the amount shown, up to eight points from gear alone. Leave the venue and board again for the next leg.
@@ -231,10 +231,11 @@ Run the rate-limit test last. The 12 seeded routes in `test:days` cover all ten 
 
 To exercise the activity picker against a built game, point `BASE` at its URL and run `node tests/try-browser.mjs`. For browser fixtures that stage a venue, use the Vite development server on loopback. Try `node tests/sport-camera-browser.mjs`, `node tests/golf-browser.mjs 1360x820 390x844` or `node tests/side-online.mjs`. These checks use Chrome. Set `CHROME_EXE` when it is outside the default location.
 
-For the sport controls, use a local development server and run the following in a second terminal.
+To check the chase countdown and the sport controls, use a local development server and run the following in a second terminal.
 
 ```powershell
 $env:BASE='http://127.0.0.1:4383/'
+node tests/regrab-browser.mjs
 node tests/skate-browser.mjs
 node tests/freestyle-browser.mjs
 node tests/flight-chart-browser.mjs

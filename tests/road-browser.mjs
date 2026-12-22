@@ -94,31 +94,64 @@ async function pickup(page, passenger) {
     await click(passenger, '#use')
   }
   await task(page, 'Catch Vince')
-  await page.waitForTimeout(690)
-}
-async function catchVince(page) {
-  await task(page, 'Catch Vince')
-  await walk(page, 'w', async () => {
-    const tracker = page === a ? setInterval(() => page.keyboard.press('q').catch(() => {}), 150) : null
-    try {
-      await prompt(page, 'grab Vince', 8300)
-    } finally {
-      if (tracker) clearInterval(tracker)
+  await page.waitForTimeout(420)
+  // Put down the starter item. Running across the plaza with a prop in
+  // plain sight invites a witness report, which interrupts the door check.
+  for (const crew of [page, passenger].filter(Boolean)) {
+    const drop = crew.locator('#pocket [data-role=drop]')
+    if (await drop.count()) {
+      await crew.keyboard.press('v')
+      await drop.waitFor({ state: 'detached', timeout: 2700 })
     }
-  })
-  if (page === a) await page.keyboard.down('e')
+  }
+  await page.waitForTimeout(160)
+}
+async function catchVince(page, attempt = 1) {
+  await task(page, 'Catch Vince')
+  // Follow Vince on both platforms until the server actually registers a
+  // grab. His two-second head start can overlap the first approach.
   async function grip() {
-    await page.locator('#struggle').waitFor({ timeout: 3200 })
+    await walk(page, 'w', () => page.locator('#struggle').waitFor({ timeout: 12000 }))
     await snap(page, page === a ? 'curb' : 'grabM')
-    await task(page, 'Find a seat')
+    await task(page, /Find a seat|Catch Vince/)
   }
   if (page === a) {
+    await page.keyboard.down('q')
+    await page.keyboard.down('e')
     try {
       await grip()
     } finally {
       await page.keyboard.up('e')
+      await page.keyboard.up('q')
     }
-  } else await hold(page, '#use', 0, 0, grip)
+  } else {
+    const session = await page.context().newCDPSession(page)
+    const finger = async (id, selector) => {
+      const box = await page.locator(selector).boundingBox()
+      assert.ok(box)
+      return { id, x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    }
+    const grab = await finger(1, '#use'),
+      stick = await finger(2, '#joystick')
+    const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
+    try {
+      await send('touchStart', [grab, stick])
+      await send('touchMove', [grab, { ...stick, y: stick.y - 48 }])
+      await page.locator('#struggle').waitFor({ timeout: 12000 })
+      await send('touchMove', [grab, stick])
+      await snap(page, 'grabM')
+      await task(page, /Find a seat|Catch Vince/)
+    } finally {
+      await send('touchEnd', [])
+      await session.detach()
+    }
+  }
+  if ((await page.innerText('#task')).includes('Catch Vince')) {
+    assert.ok(attempt < 5, 'Could not complete a capture in five attempts')
+    console.log('Vince escaped, chasing again')
+    return catchVince(page, attempt + 1)
+  }
+  assert.match(await page.innerText('#task'), /Find a seat/)
   console.log('Chase won', page === a ? 'keyboard' : 'touch')
 }
 // Use positions from an ordinary spectator connection to choose keys, since
@@ -226,7 +259,8 @@ async function board(page, driver) {
   if (page === a) await snap(page, 'door')
   await page.waitForTimeout(460)
   await use()
-  await task(page, /Waiting for the crew|Drive to|Riding with/)
+  await page.waitForSelector('#fp.seated')
+  await page.waitForFunction(() => document.querySelector('#task').textContent !== 'Find a seat')
   console.log('Boarded', driver ? 'driver' : 'passenger', await page.innerText('#goal'))
 }
 try {
@@ -256,6 +290,9 @@ try {
   await click(b, '[data-act=enter]')
   await b.waitForSelector('#roomcode')
 
+  // This route exercises input and reconnect. Keep the random NPC escape
+  // odds low. regrab-browser covers a guaranteed escape and retry.
+  await a.selectOption('#skill', '0')
   await click(a, '[data-act=quick]')
   await click(a, '[data-act=ready]')
   await click(b, '[data-act=ready]')
@@ -266,7 +303,13 @@ try {
   await Promise.all([board(a, true), board(b, false)])
   await snap(a, 'cab')
   await snap(b, 'cabM')
-  await task(a, 'Drive to', 24500)
+  // The new city HUD gives driver and passengers the same GPS destination.
+  // Verify the actual seat controls and that reconnect restores that role.
+  await prompt(a, 'follow GPS', 24500)
+  const destination = await a.innerText('#task')
+  assert.equal(await b.innerText('#task'), destination)
+  await prompt(b, 'Call next turn')
+  await b.waitForSelector('#aux [data-role=honk]')
   await a.keyboard.down('w')
   await a.waitForTimeout(1980)
   await a.keyboard.up('w')
@@ -280,7 +323,10 @@ try {
   await b.waitForSelector('#fp')
   await b.waitForTimeout(1350)
   await snap(b, 'rejoinM')
-  assert.match(await b.innerText('#task'), /Riding with/)
+  await prompt(b, 'Call next turn')
+  await b.waitForSelector('#aux [data-role=honk]')
+  assert.equal(await b.innerText('#task'), destination)
+  assert.equal(await b.locator('#pedals:visible').count(), 0)
   await Promise.all([a.context().close(), b.context().close()])
   const phoneDriver = await browser.newPage(phone)
   check(phoneDriver)
@@ -289,6 +335,7 @@ try {
   await click(phoneDriver, '[data-go=solo]')
   await phoneDriver.fill('#nick', 'Joy')
   await click(phoneDriver, '[data-act=enter]')
+  await phoneDriver.selectOption('#skill', '0')
   await click(phoneDriver, '[data-act=quick]')
   await click(phoneDriver, '[data-act=ready]')
   await click(phoneDriver, '[data-act=start]')
@@ -297,8 +344,15 @@ try {
   await hold(phoneDriver, '.padlook', -22, 6, 120)
   await hold(phoneDriver, '.padlook', 22, -6, 120)
   await board(phoneDriver, true)
-  await task(phoneDriver, 'Drive to', 24500)
-  await hold(phoneDriver, '[data-role=KeyW]', 0, 0, 1020)
+  await prompt(phoneDriver, 'follow GPS', 24500)
+  // Stop at low speed before the crosswalk. The sidewalk is populated,
+  // and a fixed-duration hard turn can start a roadside emergency.
+  const rolling = () =>
+    phoneDriver.waitForFunction(() => parseInt(document.querySelector('#gauge').textContent) >= 5, null, {
+      polling: 40,
+      timeout: 4000,
+    })
+  await hold(phoneDriver, '[data-role=KeyW]', 0, 0, rolling)
   await snap(phoneDriver, 'driveM')
   assert.ok(parseInt(await phoneDriver.innerText('#gauge')) > 0)
   await hold(phoneDriver, '[data-role=Space]', 0, 0, 950)
@@ -318,8 +372,8 @@ try {
     brake = await centre(2, '#pedals [data-role=Space]')
   const slide = (type, ...touchPoints) => pad.send('Input.dispatchTouchEvent', { type, touchPoints })
   await slide('touchStart', wheel, gas)
-  await slide('touchMove', { ...wheel, x: wheel.x + 26, y: wheel.y + 25 }, gas)
-  await phoneDriver.waitForTimeout(870)
+  await slide('touchMove', { ...wheel, x: wheel.x - 21, y: wheel.y + 25 }, gas)
+  await rolling()
   assert.ok(parseInt(await phoneDriver.innerText('#gauge')) > 0)
   await snap(phoneDriver, 'touch-gas')
   await slide('touchMove', wheel, brake)
