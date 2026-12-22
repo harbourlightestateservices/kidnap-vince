@@ -3,6 +3,7 @@ import { group, box, ball, ring, line, shade, tube, pools, softMask } from './ar
 import { metal, amber, cream, glass, red, asphalt, curb, finish, plate, paving } from './town'
 import { stopX, pi, stops, covers } from '../shared/sim'
 import { laserBack, laserWidth, targetZ } from '../shared/activities'
+import { scoringFace } from './axes'
 import { buildCharter } from './charter'
 const wood = 0x986039,
   walnut = 0x503626,
@@ -312,7 +313,20 @@ function dock(a: T.Group, sign: T.Group) {
       ball(a, amber, x, 1.239, z, 0.102)
     }
     for (let k = 0; k < 4; k++)
-      ball(a, 0x3f6267, d * (27 + k * 9), -1.5, 102 + Math.sin(k * 3.4) * 8, 11, 6 + k * 1.3, 12)
+      ball(a, 0x3f6267, d * (101 + Math.cos(k)*3), -1.5, 75 + k*24, 11, 6 + k * 1.3, 17)
+  }
+  // Mark the edge of the navigable bay. The previous headlands at
+  // ±27 m were directly in the jet skis' starting lanes.
+  for(let j=-14;j<=14;j++){
+    const end=Math.abs(j)<=5,d=Math.sign(j)
+    const x=end?j*15:d*84
+    const z=end?206:19+(Math.abs(j)-6)*23
+    const shade=d<0?red:0x127c74
+    tube(a,metal,x,.03,z,.65,.42,.78)
+    tube(a,shade,x,.51,z,.419,.74,.78)
+    tube(a,cream,x,.52,z,.389,.23,.919)
+    tube(a,metal,x,1.29,z,.061,.98)
+    ball(a,amber,x,1.86,z,.147)
   }
   for (let i = 0; i < 4; i++)
     tube(a, i % 2 ? red : white, 8, 1.075 + i * 2.15, 27, 1.306 - i * 0.166, 2.152, 0.86)
@@ -456,12 +470,32 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
           const z = back - 2 - j * 3.15
           box(a, blue, d * (width / 2 - 0.22), 2.65, z, 0.143, 5.149, 0.587)
           box(a, glow, d * (width / 2 - 0.33), 2.55, z, 0.04, 3.793, 0.085)
+          box(a,glow,d*16.48,.16,z,.108,.011,2.91)
+          for(const v of [-1,1]) {
+            box(a,glow,d*15.86,.162,z+.175*v,.86,.011,.086).rotation.y=-v*d*.431
+          }
+        }
+      }
+      for(const d of [-1,1]){
+        const glow=d<0?cyan:0xff438e
+        const col=d<0?'#70f4fc':'#ff8db8'
+        const label=d<0?'01  /  TIDE':'02  /  FLARE'
+        for(const z of [back-.435,-24.19]){
+          plate(sign,label,d*14.4,3.05,z,4.15,.95,z>0?pi:0,'#18132a',col)
+          for(const y of [.8,2.265,3.893])
+            box(a,glow,d*14.38,y,z,5.414,.065,.042)
         }
       }
       for (const [x, z] of covers) {
         box(a, 0x1a283d, x, 1.284, z, 2.65, 2.42, 1.286)
         for (const side of [-1, 1]) {
           box(a, 0x294462, x + side * 1.235, 1.302, z, 0.181, 2.333, 1.375)
+          box(a, 0x294462, x, 1.145, z+side*.652, 1.92,.97,.028)
+          for(const mark of [-1,0,1]) {
+            const color = x < 0 ? cyan : 0xff36a5
+            for(const dir of [-1,1])
+              box(a,color,x+mark*.39,1.145+dir*.143,z+side*.676,.079,.38,.021).rotation.z=dir*side*.65
+          }
           for (const v of [-1, 1])
             box(a, x < 0 ? 0x388aab : 0x9b386b, x + side * 1.237, 1.254, z + v * 0.69, 0.085, 1.92, 0.019)
         }
@@ -482,17 +516,18 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
           box(a, (p + j) % 2 ? wood : 0xac7048, x + p * 0.298, 1.902, -7.69, 0.291, 3.677, 0.514)
         const target = group(root, x, 1.65, targetZ)
         targets.push(target)
-        for (let n = 5; n >= 1; n--)
-          tube(
-            target,
-            [0, red, cream, blue, cream, walnut][n],
-            0,
-            0,
-            (n - 1) * 0.0007 + 0.032,
-            n * 0.208,
-            0.064,
-          ).rotation.x = pi / 2
+        tube(target,walnut,0,0,.063,1.04,.125).rotation.x = pi/2
         finish(target, false)
+        scoringFace(target)
+        for (const side of [-1,1]) {
+          for(let n=0;n<11;n++){
+            const z=-8.03-n*.916
+            const color=n%2?0x774529:0x995b31
+            box(a,color,x+side*.48,.156,z,.93,.01,.898)
+          }
+          box(a,metal,x+side*.994,1.73,-7.988,.071,3.04,.057)
+          for(const y of [.33,2.82,3.12])box(a,cream,x+side*.994,y,-8.021,.046,.035,.022)
+        }
         box(a, amber, x, 0.171, -16.238, 1.997, 0.027, 0.137)
         box(a, cream, x, 0.171, -18.21, 1.96, 0.027, 0.076)
         for (const d of [-1, 1]) box(a, 0x78563d, x + d * 1.036, 0.165, -13.006, 0.037, 0.018, 9.98)
@@ -505,12 +540,17 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
       for (let j = 0; j < 6; j++) {
         const x = ((j % 3) - 1) * 4,
           z = -16.6 + Math.floor(j / 3) * 5
+        const ribbon=[0xf5a432,0x5c9eb9,0xce6555,0x669b7d,0xb38ccf,0xe4c078][j]
         matShadows.push([x, 0.164, z, 2.58, 2.56], [x, 0.684, z, 0.977, 1.459])
         tube(a, 0x262d32, x, 0.315, z, 1.851, 0.321)
         tube(a, 0x75403b, x, 0.508, z, 1.799, 0.221)
         tube(a, 0xa14d3d, x, 0.62, z, 1.64, 0.094)
         ring(a, 0x5a302e, x, 0.556, z, 1.66, 0.122).rotation.x = pi / 2
-        ring(a, 0xc3865a, x, 0.67, z, 1.447, 0.017).rotation.x = pi / 2
+        ring(a, ribbon, x, 0.67, z, 1.447, 0.026).rotation.x = pi / 2
+        for(let mark=0;mark<12;mark++){
+          const theta=mark*pi/6
+          box(a,ribbon,x+Math.sin(theta)*1.328,.672,z+Math.cos(theta)*1.328,.147,.012,.06).rotation.y=theta
+        }
         tube(a, metal, x, 0.829, z, 0.28, 0.478)
         for (let i = 0; i < 4; i++) tube(a, 0x535359, x, 0.704 + i * 0.079, z, 0.304, 0.032)
         const b = group(root, x, 1.201, z)
@@ -518,11 +558,25 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
         ball(b, walnut, 0, 0, 0, 0.372, 0.415, 0.912)
         ball(b, wood, 0, 0.274, 0.852, 0.354, 0.386, 0.421)
         ball(b, 0xa98061, 0, 0.198, 1.135, 0.301, 0.204, 0.246)
+        ball(b, ribbon, 0, .113,.58,.388,.258,.112)
+        for(let tuft=-1;tuft<=1;tuft++)
+          ball(b,walnut,tuft*.085,.632-Math.abs(tuft)*.031,.874,.079,.088,.142).rotation.y=tuft*.353
+        ring(b,amber,0,.128,1.369,.109,.017)
+        ball(b,walnut,0,-.051,-.936,.049,.061,.172).rotation.x=-.31
         box(b, 0x432921, 0, 0.353, -0.056, 0.732, 0.168, 0.835, 1)
         ball(b, 0x874c31, 0, 0.384, -0.409, 0.387, 0.151, 0.097)
         for (const d of [-1, 1]) {
-          line(b, cream, [d * 0.17, 0.425, 0.81], [d * 0.549, 0.641, 0.81], 0.073)
-          line(b, cream, [d * 0.549, 0.641, 0.81], [d * 0.632, 0.791, 0.776], 0.043)
+          // Curved, tapering horn and a stitched saddle strap.
+          line(b,cream,[d*.229,.431,.807],[d*.473,.548,.787],.088)
+          ball(b,cream,d*.473,.548,.787,.088)
+          line(b,cream,[d*.462,.548,.787],[d*.607,.695,.814],.067)
+          ball(b,cream,d*.607,.695,.814,.067)
+          tube(b,cream,d*.642,.789,.831,.056,.226,.107).rotation.set(.19,0,-d*.339)
+          line(b,ribbon,[d*.332,.482,.799],[d*.407,.517,.792],.094)
+          for(let peg=-2;peg<=2;peg++)
+            ball(b,amber,d*.361,.367,peg*.124-.052,.019)
+          box(b,ribbon,d*.372,.213,-.26,.059,.139,.081)
+          ring(b,amber,d*.383,-.202,0,.082,.014).rotation.y=pi/2
           ball(b, metal, d * 0.155, 0.294, 1.32, 0.054)
           ball(b, 0x252424, d * 0.277, 0.396, 1.054, 0.059, 0.067, 0.056)
           ball(b, walnut, d * 0.36, 0.45, 0.8, 0.169, 0.076, 0.071).rotation.z = 0.33 * d
@@ -555,6 +609,12 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
           tube(a, 0xffdf96, d * 6.54, 3.512, z, 0.385, 0.059)
         }
         for (let j = 0; j < 11; j++) box(a, wood, d * 9.84, 1.431, -5 - j * 1.884, 0.166, 2.528, 1.827)
+      }
+      for(let j=-12;j<13;j++){
+        const x=j*.756
+        const y=4.647+.26*(x/9.1)**2
+        box(a,walnut,x,y,-4.395,.778,.029,.033)
+        box(a,j%3===0?cream:j%3===1?0x31758c:0xc35136,x,y-.156,-4.4,.278,.278,.028).rotation.z=pi/4
       }
       plate(sign, 'THE BUCKING COD', 0, 3.22, -4.255, 10.3, 1.826, pi, '#622c1e')
     }

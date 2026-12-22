@@ -1,5 +1,11 @@
+import {asset} from './assets'
 import { dialogue, voicePitch, type Line } from '../shared/dialogue'
 let context: AudioContext | undefined
+export function effectsContext(){return context}
+function savedSettings(){
+  try{return JSON.parse(globalThis.localStorage?.getItem('kvs.settings')||'{}')}
+  catch{return {}}
+}
 export const prefs = Object.assign(
   {
     music: 24,
@@ -8,10 +14,10 @@ export const prefs = Object.assign(
     steering: 1,
     recentre: true,
     bigButtons: false,
-    low: matchMedia('(max-width:680px)').matches,
-    motion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    low: globalThis.matchMedia?.('(max-width:680px)').matches??false,
+    motion: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches??false,
   },
-  JSON.parse(localStorage.getItem('kvs.settings') || '{}'),
+  savedSettings(),
 ) as {
   music: number
   effects: number
@@ -46,6 +52,16 @@ function tone(
   osc.start(t)
   osc.stop(t + sec + 0.003)
 }
+// Short pluck with a softer octave and fifth. Street music follows the music
+// preference while playable cues use effects and also light up on screen.
+export function pluck(note:number,volume=1,street=false){
+ const hz=[196,246.94,293.66,392,329.63][note]
+ if(!hz||volume<=0)return
+ const channel=street?'music':'effects'
+ tone(hz,.58,channel,0,hz*.999,volume*.83)
+ tone(hz*2,.191,channel,.006,hz*1.996,volume*.49)
+ tone(hz*3,.112,channel,.014,hz*3,volume*.22)
+}
 let bar = 0
 export function audio() {
   if (!context && window.AudioContext) {
@@ -61,7 +77,34 @@ export function audio() {
   if (context?.state === 'suspended') context.resume().catch(() => {})
 }
 export function sound(type: string) {
-  if (type === 'pursuit') {
+  if (type==='tag-fire'||type==='tag-hit') {
+    tone(793,.127,'effects',0,132,.53)
+    tone(1010,.079,'effects',.017,250,.34)
+    if(type==='tag-hit') {
+      tone(983,.092,'effects',.074,1010,.73)
+      tone(1360,.147,'effects',.149,1479,.61)
+    }
+  } else if(type==='tagged') {
+    tone(460,.31,'effects',0,186,.87)
+    tone(520,.34,'effects',.07,211,.47)
+  } else if(type==='cast') {
+    tone(346,.23,'effects',0,947,.34)
+    tone(837,.139,'effects',.19,195,.41)
+    tone(520,.126,'effects',.319,92,.25)
+  } else if(type==='splash') {
+    for (let j=0;j<6;j++)tone(175+j*88,.13,'effects',j*.024,665+j*79,.26)
+  } else if(type==='axe') {
+    tone(140,.153,'effects',0,58,.87)
+    tone(765,.049,'effects',0,201,.47)
+    tone(328,.23,'effects',.026,178,.48)
+  } else if(type==='bullseye'||type==='caught-fish') {
+    tone(type==='bullseye'?172:452,.19,'effects',0,91,.82)
+    for (const [j,n] of [628,786,942,1256].entries()) tone(n,.19,'effects',.056+j*.067,n,.61)
+  } else if(type==='fall') {
+    tone(489,.41,'effects',0,121,.71)
+    tone(171,.19,'effects',.376,49,.93)
+    tone(89,.22,'effects',.418,53,.63)
+  } else if (type === 'pursuit') {
     for (const t of [0, 1.23, 2.46, 3.69]) {
       tone(490, 0.61, 'effects', t, 930)
       tone(930, 0.59, 'effects', t + 0.61, 490)
@@ -110,7 +153,7 @@ let cue = 0
 function recording(ctx: AudioContext, line: Line) {
   let clip = recordings.get(line)
   if (!clip) {
-    clip = fetch('/voices/' + line + '.mp3')
+    clip = fetch(asset('/voices/' + line + '.mp3'))
       .then((r) => {
         if (!r.ok) throw new Error('Voice unavailable')
         return r.arrayBuffer()

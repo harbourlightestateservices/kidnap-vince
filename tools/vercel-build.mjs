@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { build as compile } from 'esbuild'
 import { build } from 'vite'
 import { copyFile, mkdir } from 'node:fs/promises'
@@ -14,6 +15,12 @@ if (!fromGit) {
 await compile({
   entryPoints: ['server/index.ts'],
   bundle: true,
+  // Only the private room executable sees the server-issued save key.
+  define: {
+    'process.env.KVS_REST_KEY': JSON.stringify(
+      process.env.KVS_REST_KEY || randomBytes(32).toString('base64url'),
+    ),
+  },
   platform: 'node',
   target: 'node24',
   format: 'cjs',

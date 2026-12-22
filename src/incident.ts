@@ -1,3 +1,7 @@
+import {artist,answer,sample} from '../shared/streetActs'
+import {dressArtist} from './streetBuskers'
+import {pluck} from './audio'
+import {profession,walkPaces} from '../shared/locals'
 import * as T from 'three'
 import { names } from '../shared/data'
 import { disposeMs, snapMs, type Incident } from '../shared/incident'
@@ -99,6 +103,8 @@ function buildPhone(cam: T.PerspectiveCamera) {
 }
 
 export class IncidentView {
+  private strum=-1
+  private canine?:ReturnType<typeof dressArtist>
   private models: StreetPerson[][] = []
   private phone: ReturnType<typeof buildPhone>
   private aid: T.Group
@@ -128,11 +134,15 @@ export class IncidentView {
       { cam } = this
     this.phone.root.visible = this.aid.visible = this.warning.visible = false
     for (const row of this.models) if (row) for (const m of row) m.root.visible = false
-    const walker = (style: number) => {
-      const row = (this.models[style] ??= [])
+    const walker = (style: number,role=0) => {
+      const row = (this.models[role||style] ??= [])
       let m = row.find((a) => !a.root.visible)
       if (!m) {
-        m = new StreetPerson('walker', style)
+        m = new StreetPerson('walker', style,!!role)
+        if(role){
+          const pose=dressArtist(m,role)
+          if(pose)this.canine=pose
+        }
         this.scene.add(m.root)
         row.push(m)
       }
@@ -143,10 +153,25 @@ export class IncidentView {
     const t = reduced ? 0 : now * 0.007
     for (const a of w.crossings || []) {
       if (dist(a, cam.position) > 57) continue
-      const m = walker(a.style)
+      const role=artist(a.id)?.id??0
+      const m = walker(a.style,role)
       m.root.position.set(a.x, pavement(a) ? 0.15 : 0.012, a.z)
       m.root.rotation.y = pi - a.yaw
-      m.pose(t + a.id, q && a.id >= 0 ? 0 : 0.86)
+      const hold=(a.pause??0)>now
+      const phase=role?t*.57+role:t*(w.city?walkPaces[profession(w,a.id)]*.845:1)+a.id
+      const cheer=hold&&w.people.some(p=>(p.dance??0)>now&&dist(p,a)<4)
+      const wave=!reduced&&hold&&!q&&!w.raid?(cheer?1:.62+.28*Math.sin(phase*.623)):0
+      const game=role?w.city?.acts?.[subject]:undefined
+      const cue=game?.id===a.id?(role===11?answer(game):game.pattern[sample(game,now)]??-1):-1
+      m.pose(phase,role||hold||q&&a.id>=0||reduced?0:.86,0,0,0,0,wave,cheer,role,cue)
+      if(role===11)this.canine?.(phase,cue)
+      if(role===9&&!game&&!q&&!w.raid&&dist(a,cam.position)<15){
+        const beat=Math.floor(now/439)
+        if(beat!==this.strum){
+          this.strum=beat
+          pluck([0,1,2,1,0,2,3,4,3,4,2,0,1,0,1,-1][beat%16],Math.max(0,1-dist(a,cam.position)/15)*.71,true)
+        }
+      }
     }
     if (!q) return
     const age = now - q.start,

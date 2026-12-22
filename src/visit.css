@@ -1,0 +1,474 @@
+#fp > #venueHud {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  isolation: isolate;
+}
+#fp.inVenue
+  > :is(#map, #navpoint, #partyActions, #searchSpot, #rideToggle, #sideMission, #guide, #aux, #pedals) {
+  display: none !important;
+}
+#fp:is(.checkingIn, .transferring)
+  > :is(
+    #joystick,
+    #partyActions,
+    #action,
+    #use,
+    #journey,
+    #map,
+    #guide,
+    #notice,
+    .cross,
+    #crewStrip,
+    #rideToggle,
+    #navpoint,
+    #searchSpot,
+    #pocket,
+    #gauge,
+    .vitals,
+    #pack
+  ) {
+  display: none !important;
+}
+#fp.checkingIn > .padlook {
+  display: none !important;
+}
+#fp.inVenue #sideMission {
+  display: none;
+}
+#fp #venueHud button {
+  border: 1px solid #8bb2c059;
+  color: var(--paper, #fff5dd);
+  background: #173447;
+  min-width: 40px;
+  box-shadow: none;
+  border-radius: 10px;
+  letter-spacing: normal;
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: normal;
+  cursor: pointer;
+  min-height: 42px;
+  padding: 10px;
+  gap: 9px;
+}
+#fp #venueHud button:hover,
+#fp #venueHud button:focus-visible {
+  background: #235164;
+  color: white;
+  outline: 2px solid #55dbcc;
+}
+#fp #venueHud button:active {
+  background: #31647b;
+}
+#fp #venueHud button:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+#fp #roomTools,
+#fp #leaveRound {
+  position: absolute;
+  top: var(--top);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+#fp #venueHud #leaveRound {
+  right: calc(var(--gap) + 2px);
+  left: auto;
+  top: calc(var(--top) + 46px);
+  padding: 6px 10px;
+  min-width: 42px;
+  min-height: 33px;
+  font-size: 13px;
+  background: #081d31b8;
+  transform: none;
+}
+#fp #roomTools button {
+  background: #0b263bdc;
+  font-size: 15px;
+  padding: 7px 14px;
+  min-height: 40px;
+}
+#fp #venueHud #roomTools button + button {
+  background: #fdd047;
+  color: #102631;
+}
+#fp #roomService {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  background: linear-gradient(0deg, #08141fbf, #08141f44);
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.roomPanel {
+  width: min(470px, 100%);
+  padding: 18px;
+  background: #0c2537f7;
+  border-radius: 18px;
+  box-shadow: 0 21px 80px #0006;
+  border: 1px solid #6088a8;
+  display: flex;
+  flex-flow: column;
+  gap: 10px;
+  min-height: 0;
+  max-height: calc(100dvh - max(54px, env(safe-area-inset-top)) - env(safe-area-inset-bottom));
+  color: #fff6df;
+  font-size: 15px;
+}
+.roomTitle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  font-size: 13px;
+  color: #ffcf46;
+  font-weight: 900;
+}
+.roomTitle strong {
+  margin-left: auto;
+  color: #69edd4;
+  letter-spacing: 0.02em;
+  font-size: 16px;
+}
+#fp #venueHud .closeRoom {
+  padding: 0;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 50%;
+  font-size: 24px;
+}
+.roomPanel h2 {
+  font-size: clamp(26px, 4.7vh, 38px);
+  line-height: 1.08;
+  text-align: left;
+  letter-spacing: 0;
+  margin: 0;
+  color: #fff5d9;
+}
+.roomPanel p {
+  font-size: 15px;
+  line-height: 1.27;
+  margin: 0;
+  color: #dae7ea;
+  letter-spacing: 0;
+  font-weight: 720;
+  text-transform: none;
+  text-align: left;
+}
+.roomOptions {
+  display: flex;
+  flex-flow: column;
+  overflow-y: auto;
+  touch-action: pan-y;
+  min-height: 0;
+  scrollbar-width: thin;
+  gap: 7px;
+  padding: 3px 3px 4px;
+  margin: -2px;
+  overscroll-behavior: contain;
+}
+#fp #venueHud .roomOptions button,
+.roomStandings > div {
+  flex-shrink: 0;
+  text-align: left;
+  padding: 11px 13px;
+  touch-action: pan-y;
+  font-size: 15px;
+  justify-content: start;
+  line-height: 1.12;
+}
+#fp #venueHud .roomOptions button > strong {
+  color: #6de5d0;
+  font-size: 16px;
+  text-align: right;
+  flex-shrink: 0;
+}
+.roomOptions button span,
+.roomStandings span {
+  flex: 1;
+}
+.roomOptions button b {
+  font-weight: 900;
+  display: block;
+  color: #fff4d2;
+}
+.roomOptions small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.22;
+  color: #c7dae3;
+  margin-top: 3px;
+}
+.roomOptions i {
+  color: #ffcf46;
+  display: grid;
+  place-items: center;
+  width: 34px;
+}
+.roomOptions i svg {
+  width: 36px;
+  height: 36px;
+}
+.roomStandings > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid #ffffff1f;
+}
+.roomStandings > div:first-child {
+  color: #ffd345;
+}
+.roomNote,
+.enroute {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #1d4a52;
+  color: #92f6df;
+  line-height: 1.25;
+  font-weight: 850;
+}
+.roomOptions p.clubRules {
+  font-size: 13px;
+  color: #82d6ce;
+  margin: 4px;
+}
+.enroute {
+  position: absolute;
+  left: 50%;
+  bottom: 18%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 88vw;
+  text-align: center;
+  background: #082132eb;
+}
+.roomTask {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+@media (max-width: 740px) {
+  #fp #roomTools {
+    top: calc(var(--top) + 109px);
+    left: var(--gap);
+    transform: none;
+  }
+  #fp #venueHud #roomTools button {
+    padding: 7px 10px;
+    min-height: 38px;
+    font-size: 14px;
+  }
+  .roomPanel {
+    padding: 12px;
+    gap: 9px;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  #fp #roomTools {
+    top: auto;
+    bottom: var(--bot);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  #fp #venueHud #leaveRound {
+    top: calc(var(--top) + 30px);
+    padding: 3px 6px;
+    min-height: 27px;
+  }
+  #fp #roomService {
+    padding: 7px max(14px, env(safe-area-inset-right)) 7px max(14px, env(safe-area-inset-left));
+  }
+  .roomPanel {
+    width: min(770px, 100%);
+    display: grid;
+    grid-template-columns: minmax(158px, 0.8fr) minmax(224px, 1.45fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    max-height: calc(100dvh - 16px);
+    padding: 10px;
+    gap: 7px 14px;
+  }
+  .roomTitle,
+  .roomPanel h2,
+  .roomPanel p,
+  .roomNote {
+    grid-column: 1;
+  }
+  .roomPanel p,
+  .roomNote {
+    font-size: 13px;
+  }
+  .roomPanel h2 {
+    font-size: 24px;
+  }
+  .roomOptions {
+    grid-column: 2;
+    grid-row: 1/-1;
+  }
+  #fp #venueHud .roomOptions button,
+  .roomStandings > div {
+    padding: 8px;
+    font-size: 14px;
+  }
+  .roomTitle {
+    font-size: 11px;
+  }
+}
+
+.playing-event #fp:has(#leaveRound) #festival header {
+  padding-right: 154px;
+}
+.playing-event #fp #venueHud #leaveRound {
+  right: calc(var(--festRight) + 103px);
+  top: calc(var(--festTop) + 3px);
+  width: 43px;
+  height: 40px;
+  min-height: 40px;
+  min-width: 0;
+  padding: 0;
+  font-size: 12px;
+  background: #544141;
+}
+@media (max-width: 395px) {
+  .playing-event #fp:has(#leaveRound) #festival header div {
+    display: none;
+  }
+  .playing-event #fp:has(#leaveRound) #festival header time {
+    margin-left: auto;
+  }
+}
+
+.readyBanner {
+  position: absolute;
+  top: 21%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #ffce49;
+  color: #152a3c;
+  border-radius: 12px;
+  padding: 8px 13px;
+  font-size: 13px;
+  line-height: 1.2;
+  max-width: min(470px, 84vw);
+  text-align: center;
+  pointer-events: none;
+}
+
+.roomTask {
+  --accent: #64edd2;
+}
+.roomTask.mirror {
+  --accent: #fbb4e2;
+}
+.roomTask.stock {
+  --accent: #91cbff;
+}
+.roomTask .taskClock {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  grid-column: 1/-1;
+}
+.roomTask svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.roomTask progress {
+  height: 10px;
+  border: none;
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.roomTask progress.warning {
+  accent-color: #ff766c;
+}
+.roomTask time {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  font-weight: 900;
+}
+.roomTask button:last-child:nth-child(4) {
+  grid-column: 1/-1;
+}
+#fp #venueHud .roomTask button {
+  gap: 9px;
+  min-height: 63px;
+}
+@media (max-width: 370px), (max-height: 450px) {
+  #fp #venueHud .roomTask button {
+    gap: 4px;
+    padding: 6px;
+    min-height: 53px;
+  }
+}
+
+#fp #stallInfo {
+  position: absolute;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  align-items: center;
+  gap: 2px 12px;
+  grid-template-columns: 1fr auto;
+  width: min(90vw, 385px);
+  background: #092538ee;
+  color: var(--cream);
+  border: 1px solid #82b7c9;
+  border-radius: 15px;
+  padding: 12px 14px;
+  pointer-events: auto;
+  font-size: 14px;
+  line-height: 1.28;
+}
+#fp #stallInfo strong {
+  font:
+    900 22px/1.04 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+}
+#fp #stallInfo progress {
+  grid-column: 1;
+  display: block;
+  width: 100%;
+  accent-color: var(--sea);
+  height: 9px;
+}
+#fp #stallInfo span {
+  grid-column: 1;
+  font-size: 13px;
+}
+#fp #venueHud #stallInfo button {
+  grid-column: 2;
+  grid-row: 1/4;
+  min-height: 46px;
+}
+#fp #venueHud #stallInfo button.flush {
+  background: var(--gold);
+  color: var(--ink);
+}
+@media (max-height: 500px) {
+  #fp #stallInfo {
+    bottom: 6px;
+    padding: 5px 12px;
+  }
+  #fp #stallInfo strong {
+    font-size: 17px;
+  }
+}

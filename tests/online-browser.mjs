@@ -2,7 +2,8 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 await mkdir('.tmp/QA', { recursive: true })
-const base = process.env.BASE || 'http://127.0.0.1:4382'
+const privateOnly = process.env.PRIVATE_ONLY === '1'
+const base = new URL(process.env.BASE || 'http://127.0.0.1:4382').origin
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   headless: true,
@@ -20,7 +21,7 @@ const guest = await browser.newPage({ viewport: { width: 390, height: 844 }, has
 const shot = async (page, name) =>
   page.screenshot({ path: '.tmp/QA/' + name + '.jpg', quality: 86, timeout: 15000 })
 for (const page of [host, guest]) {
-  page.setDefaultTimeout(22000)
+  page.setDefaultTimeout(privateOnly ? 60000 : 22000)
   page.on('pageerror', (e) => {
     errors.push(e.message)
     console.log(e.message)
@@ -78,23 +79,26 @@ try {
   await wait(guest, '.card:has-text("Harbour")')
   assert.notEqual(await host.getAttribute('#ui', 'data-me'), await guest.getAttribute('#ui', 'data-me'))
   await shot(guest, 'online-invite')
-  await leave(guest)
-  await leave(host)
   console.log('Private invite and different player seats passed')
-  await menu(host, 'host')
-  await host.check('#listed')
-  await act(host, 'enter')
-  await wait(host, '#roomcode')
-  const pub = await host.textContent('#roomcode')
-  assert.ok((await list()).some((r) => r.code === pub))
-  await shot(host, 'online-lobby')
-  await menu(guest, 'join')
-  const row = '[data-room="' + pub + '"]'
-  await wait(guest, row)
-  await shot(guest, 'online-find')
-  await click(guest, row)
-  await wait(guest, '#roomcode')
-  assert.equal(await guest.textContent('#roomcode'), pub)
+  if (!privateOnly) {
+    await leave(guest)
+    await leave(host)
+    await menu(host, 'host')
+    await host.check('#listed')
+    await act(host, 'enter')
+    await wait(host, '#roomcode')
+    const pub = await host.textContent('#roomcode')
+    assert.ok((await list()).some((r) => r.code === pub))
+    await shot(host, 'online-lobby')
+    await menu(guest, 'join')
+    const row = '[data-room="' + pub + '"]'
+    await wait(guest, row)
+    await shot(guest, 'online-find')
+    await click(guest, row)
+    await wait(guest, '#roomcode')
+    assert.equal(await guest.textContent('#roomcode'), pub)
+    console.log('Public lobby discovery passed')
+  }
   await act(host, 'quick')
   await wait(host, '#quickride')
   await host.selectOption('#quickride', '2')
@@ -112,7 +116,9 @@ try {
   await shot(host, 'online-world')
   await shot(guest, 'online-return')
   assert.deepEqual(errors, [])
-  console.log('Public lobby, shared ride, two players, live game and rejoin passed')
+  console.log('Shared ride, two players, live game and rejoin passed')
+  await leave(guest)
+  await leave(host)
 } catch (e) {
   await Promise.allSettled([shot(host, 'fail-host'), shot(guest, 'fail-guest')])
   throw e

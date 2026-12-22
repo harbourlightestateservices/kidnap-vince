@@ -1,0 +1,343 @@
+import { it, expect } from 'vitest'
+import { practice, stageName } from '../shared/festival/index'
+import { makeFlick, readFlick, moveFlick, type Stroke, gestures } from '../shared/festival/flick'
+import {
+  entries,
+  across,
+  forward,
+  groundAt,
+  hitWall,
+  nearby,
+  surfaces,
+  world,
+} from '../shared/festival/park-layout'
+import { gridScore, spinError, landingGuide } from '../shared/festival/skater'
+import skate from '../shared/festival/skate'
+
+function park(spot = 0, dt = 20, count = 1) {
+  const m = practice(63, skate.duration)
+  for (const q of m.people) {
+    q.bot = false
+    q.active = q.i < count
+  }
+  const d = skate.init(m),
+    p = d.riders[0],
+    a = m.people[0]
+  const act = (s: string) => skate.act(d, m, 0, s)
+  act('spot:' + spot)
+  function run(ms: number) {
+    while (ms > 0) {
+      const step = Math.min(ms, dt)
+      m.elapsed += step
+      skate.tick(d, m, step / 1000)
+      ms -= step
+    }
+  }
+  return { act, m, run, p, d, a }
+}
+it('routes Dry Dock to its own simulation', () => {
+  expect(stageName(63)).toBe('skate')
+  expect(entries).toHaveLength(11)
+  for (const q of entries) expect(hitWall(q.x, q.z), q.name).toBe(false)
+})
+it('indexes the real banks, steps, ledges, bowls, vert, rails and side quarters', () => {
+  expect(new Set(surfaces.map((q) => q.kind)).size).toBe(9)
+  for (const a of surfaces)
+    for (let j = 0; j <= 6; j++) {
+      const d = a.start + ((a.end - a.start) * j) / 6,
+        r = (a.wide * (j - 3)) / 3
+      const u = world(a, d, r)
+      expect(nearby(u.x, u.z)).toContain(a)
+      expect(forward(a, u.x, u.z)).toBeCloseTo(d)
+      expect(across(a, u.x, u.z)).toBeCloseTo(r)
+    }
+  expect(groundAt(-28, 53.5).h).toBeCloseTo(2.7)
+  expect(groundAt(-28, 29).h).toBeCloseTo(1.19)
+  expect(groundAt(-28, -20).h).toBe(0)
+  expect(groundAt(-28, 3).h).toBeCloseTo(0.61)
+  expect(hitWall(-12, 18)).toBe(true)
+})
+const flicks: [Stroke, number[][]][] = [
+  [
+    'pop',
+    [
+      [0, 1],
+      [0, -1],
+    ],
+  ],
+  ['kick', [[-1, -1]]],
+  ['heel', [[0.62, -0.65]]],
+  [
+    'shove',
+    [
+      [0, 0.6],
+      [-1, 0],
+    ],
+  ],
+  ['front', [[1, 0]]],
+  [
+    'varial',
+    [
+      [0, 1],
+      [-1, 0],
+      [0, -1],
+    ],
+  ],
+  [
+    'hard',
+    [
+      [0, 1],
+      [1, 0],
+      [0, -1],
+    ],
+  ],
+  [
+    'tre',
+    [
+      [0, 1],
+      [-1, 0],
+      [0.7, -1],
+    ],
+  ],
+  [
+    'laser',
+    [
+      [0, 1],
+      [1, 0],
+      [-0.7, -1],
+    ],
+  ],
+]
+it.each(flicks)('reads %s without depending on the pointer event rate', (key, trace) => {
+  for (const scale of [1, 1.3, 3]) {
+    const a = makeFlick()
+    for (const [x, y] of trace) moveFlick(a, x * scale, y * scale)
+    expect(readFlick(a)).toBe(key)
+  }
+})
+it('mirrors a tail stroke to a nose stroke', () => {
+  const a = makeFlick()
+  moveFlick(a, 0, -0.86)
+  moveFlick(a, -0.82, 0.66)
+  expect(a.tail).toBe(-1)
+  expect(readFlick(a)).toBe('kick')
+})
+it('lets the rider cruise, brake, curve and restart on any line', () => {
+  const { a, p, run, act } = park()
+  a.pad.go = 1
+  run(550)
+  expect(p.speed).toBeGreaterThan(7)
+  a.pad.go = -1
+  a.pad.steer = 1
+  run(980)
+  expect(p.x).toBeGreaterThan(-27.9)
+  expect(p.speed).toBe(0)
+  const from = p.yaw
+  run(240)
+  expect(p.yaw).not.toBeCloseTo(from)
+  for (let n = 0; n < entries.length; n++) {
+    act('spot:' + n)
+    expect(p.x).toBe(entries[n].x)
+    expect(p.z).toBe(entries[n].z)
+    run(400)
+  }
+  act('next')
+  expect(p.reset).toEqual(0)
+})
+it.each(gestures)('can land a charged %s on flat concrete', (key) => {
+  const { act, run, p } = park()
+  Object.assign(p, { x: 10, z: 60, y: 0 })
+  act('load')
+  run(610)
+  act('pop:' + key)
+  run(190)
+  expect(p.air).toBe(true)
+  expect(p.y).toBeGreaterThan(0.7)
+  run(760)
+  expect(p.bails).toBe(0)
+  expect(p.tricks).toBe(1)
+  expect(p.points).toBeGreaterThan(60)
+})
+it('requires airtime for doubles, can recover after a bail, rewards a fresh trick more', () => {
+  const { act, run, p } = park()
+  Object.assign(p, { x: 10, z: 60, y: 0 })
+  act('pop:kick')
+  run(80)
+  act('pop:kick')
+  run(720)
+  expect(p.bails).toBe(1)
+  expect(p.points).toBe(0)
+  expect(p.move).toBe('double')
+  run(1100)
+  for (const key of ['kick', 'kick', 'heel']) {
+    act('pop:' + key)
+    run(730)
+  }
+  expect(p.bails).toBe(1)
+  expect(p.streak).toBe(3)
+  expect(p.best).toBe(3)
+  const bank = p.points
+  act('retry')
+  expect(p.points).toBe(bank)
+  expect(p.streak).toBe(0)
+})
+it.each([
+  [1, 580],
+  [2, 800],
+  [7, 820],
+  [8, 1000],
+])('grinds a real obstacle on line %i and pops off it', (line, time) => {
+  for (const step of [10, 40, 75]) {
+    const { act, run, a, p } = park(line, step)
+    a.pad.go = 1
+    act('load')
+    run(time)
+    act('pop:shove')
+    run(779)
+    expect(p.grind, entries[line].name).toBeGreaterThan(-1)
+    expect(p.style).toBe('50-50')
+    expect(p.y).toBeCloseTo(surfaces[p.grind].h(forward(surfaces[p.grind], p.x, p.z)))
+    run(163)
+    act('pop:heel')
+    expect(p.air).toBe(true)
+    run(970)
+    expect(p.bails).toBe(0)
+    expect(p.points).toBeGreaterThan(350)
+    expect(p.best).toBeGreaterThanOrEqual(3)
+  }
+})
+it.each([3, 9])('drops through the coping then goes back and forth in pipe %i', (n) => {
+  const { a, p, run } = park(n)
+  a.pad.go = 1
+  let found = 0
+  for (let j = 0; j < 500; j++) {
+    run(20)
+    if (p.vert) found |= p.z < (n === 3 ? -11 : -5) ? 1 : 2
+    expect(p.y).toBeGreaterThanOrEqual(-0.01)
+  }
+  expect(p.tricks).toBeGreaterThanOrEqual(3)
+  expect(p.bails).toBe(0)
+  expect(found).toBe(3)
+})
+it('manuals bank on release and bail if held too far off balance', () => {
+  const { act, p, run, a } = park()
+  a.pad.go = 1
+  act('tail')
+  run(575)
+  expect(p.manual).toBe(true)
+  act('flat')
+  run(50)
+  expect(p.points).toBeGreaterThan(50)
+  a.pad.steer = 1
+  act('tail')
+  run(870)
+  expect(p.bails).toBe(1)
+})
+it('charges, grabs and spins with independent held input', () => {
+  const { act, p, run, a } = park()
+  Object.assign(p, { x: 10, z: 60, y: 0 })
+  act('load')
+  run(550)
+  act('nose:shove')
+  a.pad.steer = 1
+  a.pad.hold = true
+  run(494)
+  expect(Math.abs(spinError(p))).toBeLessThan(0.49)
+  expect(p.grab).toBe('Indy')
+  a.pad.steer = 0
+  run(459)
+  expect(p.stance).toBe(-1)
+  expect(p.reason).toContain('180')
+  expect(p.reason).toContain('Nollie')
+  expect(p.reason).toContain('Indy')
+})
+it('keeps 6 lines independent and ignores invalid input, spectators, locks and leavers', () => {
+  const { d, act, p, m, run, a } = park(0, 65, 6)
+  a.locked = true
+  act('pop:heel')
+  run(250)
+  expect(p.air).toBe(false)
+  a.locked = false
+  for (const v of [
+    'spot:99',
+    'spot:1e0',
+    'spot:NaN',
+    'pop:toString',
+    'pop:__proto__',
+    'pop:heel:double',
+    'nose:',
+    'infinite',
+  ])
+    act(v)
+  expect(p.air).toBe(false)
+  expect(p.reset).toBe(0)
+  for (let i = 1; i < 6; i++) skate.act(d, m, i, 'pop:kick')
+  run(1280)
+  expect(p.points).toBe(0)
+  expect(d.riders[2].points).toBeGreaterThan(100)
+  m.people[4].active = false
+  run(80)
+  expect(skate.rank(d, m)).toHaveLength(5)
+  expect(d.riders[4]).toBeUndefined()
+  expect(gridScore({ ...p, points: d.goal }, d.goal)).toBe(60)
+  expect(gridScore({ ...p, points: d.goal * 2 }, d.goal)).toBe(100)
+})
+it('constrains a full six-rider session, including walls and mixed input', () => {
+  const { d, m, run } = park(0, 74, 6)
+  for (let n = 0; n < 755; n++) {
+    for (const a of m.people) {
+      a.pad.go = m.random() > 0.91 ? -1 : 1
+      a.pad.steer = m.random() * 2 - 1
+      a.pad.hold = m.random() > 0.84
+      if (m.random() > 0.77)
+        skate.act(
+          d,
+          m,
+          a.i,
+          ['next', 'load', 'pop:pop', 'pop:tre', 'tail', 'flat', 'nose:kick'][Math.floor(7 * m.random())],
+        )
+    }
+    run(148)
+    for (const p of Object.values(d.riders)) {
+      if (
+        !Number.isFinite(p.yaw + p.pitch + p.x + p.z + p.y + p.vy + p.speed + p.points) ||
+        Math.abs(p.x) > 44 ||
+        Math.abs(p.z) > 65 ||
+        p.y < -0.01 ||
+        p.y > 15
+      )
+        throw Error(JSON.stringify(p))
+    }
+  }
+  expect(JSON.stringify(d).length).toBeLessThan(8600)
+  for (const result of skate.rank(d, m)) expect(result.score).toBeLessThanOrEqual(100)
+})
+
+it('predicts a rail catch without changing the authoritative skater', () => {
+  const { p, run, act, m, a } = park(2, 10)
+  a.pad.go = 1
+  act('load')
+  run(800)
+  const before = structuredClone(p)
+  const touchdown = landingGuide(p, m.elapsed)!
+  expect(p).toEqual(before)
+  expect(touchdown.rail).toBe('Flat bar')
+  act('pop:pop')
+  a.pad.go = 0
+  run(touchdown.ms)
+  expect(p.style).toBe('50-50')
+  expect(p.x).toBeCloseTo(touchdown.x)
+  expect(p.z).toBeCloseTo(touchdown.z)
+})
+it('can push up a steep bank from rest or roll back down when coasting', () => {
+  for (const go of [0, 1]) {
+    const { p, a, run } = park(9)
+    p.z = 3.44
+    p.y = groundAt(p.x, p.z).h
+    p.speed = 0
+    a.pad.go = go
+    run(870)
+    expect(p.speed).toBeGreaterThan(0.9)
+    expect(go ? p.z < 3.44 : p.z > 3.44).toBe(true)
+  }
+})

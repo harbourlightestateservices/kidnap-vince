@@ -561,14 +561,14 @@ export class MotorPool {
     this.units.forEach(({ root, wheels, steering }, i) => {
       const car = fleet[i]
       const dist = this.target
-        .set(car.x, w.raid?.pursuit?.roads?.[i]?.hide ? drivewayHeight(car.z) : 0.008, car.z)
+        .set(car.x, w.raid?.pursuit?.roads?.[i]?.hide ? drivewayHeight(car.z,w.raid.pursuit.roads[i].hide!.door) : 0.008, car.z)
         .distanceToSquared(root.position)
       const k = changed || dist > 64 ? 1 : f
       root.position.lerp(this.target, k)
       const yaw = angle(-car.yaw - root.rotation.y)
       root.rotation.y += yaw * k
       const turn =
-        w.step === 'road' ? (i === 0 && w.wheel !== undefined ? w.wheel : clamp(-yaw * 5, -1, 1)) : 0
+        w.step === 'road'||w.step==='hunt' ? car.steering??(i === 0 && w.wheel !== undefined ? w.wheel : clamp(-yaw * 5, -1, 1)) : 0
       for (const wheel of wheels) {
         wheel.spin.rotation.x -= (car.speed * dt) / (wheel.r * 1000)
         if (wheel.front) wheel.axle.rotation.y += (-turn * 0.376 - wheel.axle.rotation.y) * k

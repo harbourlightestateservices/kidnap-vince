@@ -1,8 +1,8 @@
 import type { Body, Point, World } from './sim.ts'
+import { coast as districts, inland, summitZ, nearestRow, west, east, crossWidth, nearestCross, laneHalf, cityEnd } from './blocks.ts'
 
 // The venues keep flat 42 m frontages. Between them the shore meanders.
-const districts = [36, 247, 433, 611, 818, 1004, 1219, 1399, 1597, 1808]
-export const stopX = (trip: number) => districts[trip]
+export const stopX = (trip: number) => districts[trip] ?? inland[trip - districts.length]?.[0]
 export const spans = districts.slice(1).map((x, i) => ({
   start: i ? districts[i] + 21 : 88,
   end: x - 21,
@@ -37,22 +37,29 @@ export function laneZ(x: number) {
   return z
 }
 
-// Speed and acceleration in metres per second and m/s², steering cap in
-// radians per second, dimensions measured out from the vehicle centre.
+// SI units. Peak yaw rate in radians per second, half dimensions from
+// chassis centre, service braking in m/s², tyre recovery and steering
+// response in reciprocal seconds. Faster responses settle more quickly.
 export const rideHandling = [
-  [11.8, 5.8, 1.48, 1.09, 2.74], // van
-  [12.3, 6.1, 1.53, 1, 2.36],
-  [12.8, 7.3, 1.93, 0.35, 0.92],
-  [13.4, 6.8, 1.68, 0.92, 2.04],
-  [10.4, 4.7, 1.31, 1.14, 2.87], // bus
-  [11.6, 5.2, 1.33, 1, 2.84],
-  [10.6, 6.2, 1.84, 0.72, 1.4],
-  [9.6, 4.9, 1.76, 0.34, 1.33],
-  [9.4, 4.4, 1.43, 1.06, 2.34],
-  [11.1, 5.3, 1.46, 1.05, 2.48],
-].map(([speed, acc, turn, halfWidth, halfLength]) => ({ speed, acc, turn, halfWidth, halfLength }))
+  // top   accel  turn   halfW halfL brake grip steering
+  [11.8,   5.8,   1.48,  1.09, 2.74, 14.8,  9.6,  9.4], // van
+  [12.4,   6.4,   1.54,  1,    2.36, 13.7,  7.2, 10.1], // pickup, light tail
+  [12.8,   7.3,   1.93,   .35,  .92, 11.5,  7.8, 14.5], // mopeds
+  [13.4,   6.8,   1.68,   .92, 2.04, 15.7, 10.4, 11.9], // sedan
+  [10.7,   4.8,   1.31,  1.14, 2.87, 12.4, 10.1,  8.4], // bus
+  [11.6,   5.2,   1.33,  1,    2.84, 16.1, 11.2,  8.1], // limo
+  [11.0,   6.2,   1.84,   .72, 1.4,  15.2,  8.1, 12.6], // golf cart
+  [10.1,   5.3,   1.76,   .34, 1.33, 12.7,  8.5, 12.1], // tandem
+  [ 9.8,   4.7,   1.43,  1.06, 2.34, 12.1,  9.5, 10.2], // pedal pub
+  [11.3,   5.5,   1.46,  1.05, 2.48, 13.8,  8.4,  9.7], // ice cream
+].map(([speed,acc,turn,halfWidth,halfLength,brake,grip,response]) => ({
+  speed,acc,turn,halfWidth,halfLength,brake,grip,response
+}))
 
 // The civilian's dimensions stay independent of the crew's selected ride.
+export function touchingTraffic(v:Body,ride:number,cars:World['traffic']){
+ return cars?.some(car=>!!overlap(v,car,rideHandling[ride],{halfWidth:.98,halfLength:2.18},car.yaw))
+}
 export function trafficContact(v: Body, ride: number, cars: World['traffic'], now: number) {
   for (const car of cars || []) {
     const hit = overlap(v, car, rideHandling[ride], { halfWidth: 0.94, halfLength: 2.13 }, car.yaw)
@@ -116,7 +123,24 @@ const obstacles = [
   ...roadBlocks.map((q) => ({ ...q, halfWidth: q.width / 2, halfLength: q.depth / 2 })),
 ]
 
-export function roadContact(v: Body, end: number, ride: number): Contact | undefined {
+// Each tyre samples the union of the waterfront, inland streets and ten
+// crossings. At a corner, resolve toward the nearest drivable strip so the
+// front axle can actually turn the corner before the rear leaves its lane.
+function gridContact(x:number,z:number) : Contact|undefined {
+  const ax=nearestCross(x)
+  const row = nearestRow(z)
+  const dx=Math.abs(x-ax)-crossWidth
+  const dz=Math.abs(z-row)-laneHalf
+  const coast=roadZ(x)-5.98-z
+  if(coast<=0 || (dx<=0&&z>=summitZ) || (dz<=0 && x>=west && x<=east)) return
+  if (z<summitZ-laneHalf) return {x:0,z:1,depth:summitZ-laneHalf-z}
+  if (x<west && dz<=0) return {x:1,z:0,depth:west-x}
+  if (x>east && dz<=0) return {x:-1,z:0,depth:x-east}
+  if (coast<=Math.min(dx,dz)) return {x:0,z:1,depth:coast}
+  if (dz<=dx) return {x:0,z:Math.sign(row-z),depth:dz}
+  return {x:Math.sign(ax-x),z:0,depth:dx}
+}
+export function roadContact(v: Body, end: number, ride: number, city=false): Contact | undefined {
   const size = rideHandling[ride] ?? rideHandling[0]
   for (const obj of obstacles) {
     const hit = overlap(v, obj, size, obj)
@@ -132,6 +156,11 @@ export function roadContact(v: Body, end: number, ride: number): Contact | undef
       if (x > end) return { x: -1, z: 0, depth: x - end }
       if (z > 18) return { x: 0, z: -1, depth: z - 18 }
       const off = z - roadZ(x)
+      if (city && off< -5.98) {
+        const hit=gridContact(x,z)
+        if (hit) return hit
+        continue
+      }
       if (off < -5.98 || (off > 5.98 && x > 3.4)) {
         const depth = Math.abs(off) - 5.98
         if (x - 3.4 < depth && off > 0) return { x: -1, z: 0, depth: x - 3.4 }
@@ -142,7 +171,7 @@ export function roadContact(v: Body, end: number, ride: number): Contact | undef
     }
   }
 }
-export const driveable = (v: Body, end = 75, ride = 0) => !roadContact(v, end, ride)
+export const driveable = (v: Body, end = 75, ride = 0, city=false) => !roadContact(v, end, ride,city)
 
 function along(v: Body, n: Point) {
   const s = Math.sin(v.yaw),
@@ -191,7 +220,8 @@ export function separate(a: Body, b: Body, size: Bounds, now: number, allowed?: 
 export function separateFleet(w: World, ride: number, now: number) {
   const fleet = w.fleet
   if (!fleet || fleet.length < 2) return
-  const allowed = (v: Body) => driveable(v, w.step === 'hunt' ? 230 : stopX(w.trip) + 23, ride)
+  const city=!!w.city && !w.hunt
+  const allowed = (v: Body) => driveable(v, city?cityEnd:w.step === 'hunt' ? 230 : stopX(w.trip) + 23, ride,city)
   const size = rideHandling[ride]
   for (let i = 1; i < fleet.length; i++) {
     for (let j = 0; j < i; j++) {

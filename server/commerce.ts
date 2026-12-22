@@ -1,0 +1,397 @@
+import { active, names, props } from '../shared/data.ts'
+import {
+  assignments,
+  jobFor,
+  canSendCash,
+  citizen,
+  counter,
+  disguise,
+  jobs,
+  limitUse,
+  neighbour,
+  notes,
+  procured,
+  ribbon,
+  risk,
+  stockAt,
+  usableBag,
+  within,
+  type Offer,
+} from '../shared/commerce.ts'
+import { chooseNext, jobStops, place, shops, venueDistance } from '../shared/city.ts'
+import { dist, type Point } from '../shared/sim.ts'
+import { vehicleOf } from '../shared/fleet.ts'
+import { searchSpot, landmarks } from '../shared/hiding.ts'
+import { impaired } from '../shared/buzz.ts'
+import { artist, metLocal } from '../shared/streetActs.ts'
+import { markLocal, streetPlay, checkStreetPlays } from './streetActs.ts'
+import { conversation, localOffer } from '../shared/locals.ts'
+import { conceal } from '../shared/loadout.ts'
+import { pinPersonal, select } from './city.ts'
+import { credit } from './rewards.ts'
+import type { Street } from './street.ts'
+
+export class Commerce {
+  private next = names.map(() => -1)
+  private spoken = names.map(() => 0)
+  constructor(readonly t: Street) {}
+  setup() {
+    const { w, game } = this.t,
+      c = w.city
+    if (!c) return
+    const choices = [
+      shops,
+      shops.filter((_, i) => i % 6 === 3),
+      shops.filter((_, i) => i % 6 === 4),
+      shops,
+      [16, 20, 21],
+      shops.filter((_, i) => i % 6 === 2),
+    ]
+    c.offers = jobStops.map((from, kind) => {
+      const base = place(from)
+      const near = choices[kind].filter(
+        (n) => venueDistance(base, place(n)) > 94 && venueDistance(base, place(n)) < 900,
+      )
+      const list = near.length ? near : choices[kind]
+      return { from, to: list[game.pick(list.length)], kind, code: game.pick(27) }
+    })
+    c.met = []
+  }
+  private receive(i: number, key: string) {
+    const { w } = this.t
+    const shop = counter(w, i)
+    if (!shop || shop.kind !== 'shop') return
+    const item = stockAt(shop.id).find((it) => it.key === key)
+    if (!item) return
+    this.t.party.feed(i, this.purchase(i, item))
+  }
+  purchase(i: number, item: import('../shared/commerce.ts').Product) {
+    const { s, w } = this.t,
+      a = s.players[i],
+      p = w.people[i]
+    const warning = procured(s, i, item)
+    if (warning) return warning
+    if (item.price > (a.cash ?? 0)) return 'Short $' + (item.price - (a.cash ?? 0)) + ' · Try a side job'
+    if (item.prop !== undefined) (a.bag ??= []).push(item.prop)
+    else if (item.key === 'flowers' || item.key === 'chocolate') p.gift = item.key
+    else if (item.key === 'shield') a.safetyPass = true
+    else if (item.key === 'hush') a.silent = true
+    else if (item.key === 'slippers') a.slippers = true
+    else return 'Sold out'
+    credit(a, -item.price)
+    return item.name + ' · −$' + item.price + ' · $' + a.cash + ' left'
+  }
+  private use(i: number, index: number, id: number) {
+    const { s, w, now, party } = this.t,
+      a = s.players[i],
+      p = w.people[i]
+    if (!usableBag(w, i) || !a.bag || a.bag[index] !== id || now < (p.itemAt ?? 0) || limitUse(w, i, id))
+      return
+    if (id === 31 && p.buzz?.heroUntil) return
+    const saved = p.held
+    const pocket = w.loot.find((l) => l.who === i && l.id === saved)
+    if (pocket) pocket.who = -4
+    const item = { x: p.x, z: p.z, id, who: i }
+    w.loot.push(item)
+    p.held = id
+    party.consume(i)
+    if (item.who === -3) a.bag.splice(index, 1)
+    w.loot.splice(w.loot.indexOf(item), 1)
+    if (pocket) pocket.who = i
+    p.held = saved
+  }
+  private meet(i: number, key: string, id: number) {
+    const { w, s, now, game, party, witnesses } = this.t,
+      p = w.people[i],
+      city = w.city!
+    const target = neighbour(w, p, 4.75)
+    if (!target || target.id !== id || (key !== 'tip' && metLocal(city, i, id))) return
+    if (artist(id) && key !== 'tip') {
+      if (key === 'dance' || key === 'pick') return
+      return streetPlay(this.t, i, id, key)
+    }
+    const person = citizen(w, target)
+    if (key === 'tip') {
+      const stop = place(chooseNext(w))
+      party.feed(i, person.name + ' · Head to ' + stop.area + ' for ' + stop.game)
+      return
+    }
+    if (['help', 'left', 'right'].includes(key)) {
+      const offer = localOffer(s, i, target),
+        me = s.players[i]
+      if ((key !== 'help') !== (offer.id === 7)) return
+      if (offer.why) return party.feed(i, offer.why)
+      let reply = ''
+      switch (offer.id) {
+        case 0:
+          game.log('June vouched for ' + names[i], -5)
+          reply = 'You were with me. −5 Group Sus'
+          break
+        case 1:
+          ;(me.bag ??= []).push(25)
+          reply = 'One pizza to go! −$5'
+          break
+        case 2:
+          p.gift = 'flowers'
+          reply = 'Flowers packed. −$12'
+          break
+        case 3:
+          w.scanUntil = Math.max(now + 35000, w.scanUntil ?? 0)
+          reply = 'Keep an ear out. Crew scan for 35s'
+          break
+        case 4: {
+          const item = [32, 14, 20, 25, 19, 34, 28, 33][game.pick(8)]
+          ;(me.bag ??= []).push(item)
+          reply = 'Packed ' + props[item] + '. −$6'
+          break
+        }
+        case 5:
+          credit(me, 11)
+          p.visibility = (p.visibility || 0) + 1
+          p.dance = now + 2200
+          reply = 'Got the shot! +$11, +1 visibility'
+          break
+        case 6:
+          if (!conceal(s, i, 1)) return party.feed(i, 'Already at minimum visibility')
+          reply = 'Sharp! −1 visibility, −$7'
+          break
+        case 7: {
+          const hand = game.pick(2) ? 'left' : 'right'
+          if (key === hand) credit(me, 8)
+          reply = key === hand ? 'You found it! +$5 net' : 'Other hand! −$3'
+          break
+        }
+        default:
+          return
+      }
+      if (offer.price) credit(me, -offer.price)
+      party.feed(i, person.name + ' · ' + reply)
+      target.pause = now + 2390
+    } else if (key === 'dance') {
+      target.pause = now + 2600
+      p.dance = now + 2500
+      const money = game.pick(6) + 2
+      credit(s.players[i], money)
+      party.feed(i, person.name + ' tipped $' + money + ' for the dance!')
+      game.log(names[i] + ' dances in the street', 2)
+      witnesses.observe(p)
+    } else if (key === 'pick') {
+      const caught = game.random() < risk(s, i, target)
+      p.punchAt = now
+      if (caught) {
+        game.log(person.name + ' caught ' + names[i] + ' pickpocketing', 15)
+        this.t.say(person.name + ' called SWAT! +15 Group Sus')
+        witnesses.incident(p, true)
+        this.t.startSquad()
+      } else {
+        const money = person.low + game.pick(person.extra)
+        credit(s.players[i], money)
+        game.log(names[i] + ' lifted $' + money, 4)
+        party.feed(i, 'Found $' + money + ' · +4 Group Sus')
+      }
+    } else return
+    markLocal(this.t, i, id)
+  }
+  private accept(i: number, offer: Offer) {
+    const { w } = this.t,
+      c = w.city!,
+      d = venueDistance(place(offer.from), place(offer.to))
+    const ms = Math.round((d / (offer.kind === 3 ? 8 : 5.1) + (offer.kind === 3 ? 28 : 74)) * 1000)
+    const j: import('../shared/commerce.ts').Errand = {
+      ...offer,
+      owner: i,
+      progress: 0,
+      damage: 0,
+      ms,
+      total: ms,
+      members: [i],
+      lastBump: this.t.now,
+    }
+    if (!c.job) c.job = j
+    else (c.otherJobs ??= []).push(j)
+    if (offer.kind === 0) {
+      const q = place(offer.to)
+      const spot = landmarks()
+        .filter((l) => l.kind === 'Dumpster')
+        .sort((a, b) => dist(q, a) - dist(q, b))[0]
+      j.target = { x: spot.x, z: spot.z }
+    }
+    c.offers = c.offers!.filter((q) => q !== offer)
+    pinPersonal(this.t, i, offer.to)
+    this.t.party.feed(i, place(offer.from).name + ' • ' + jobs[offer.kind].goal)
+  }
+  private end(win: boolean, i: number, text: string) {
+    const { game, w, s } = this.t,
+      city = w.city!,
+      j = jobFor(city, i)
+    if (!j) return
+    if (city.job === j) city.job = city.otherJobs?.shift()
+    else city.otherJobs = city.otherJobs?.filter((other) => other !== j)
+    for (const n of j.members ?? [j.owner]) {
+      if (city.personalPins?.[n] === j.to) delete city.personalPins[n]
+    }
+    let receipt = text
+    if (win) {
+      const money = jobs[j.kind].pay - (j.kind === 2 ? 7 * j.damage : 0)
+      for (const [n, a] of s.players.entries())
+        if (active(a)) credit(a, n === i ? money : j.members?.includes(n) ? 12 : 6)
+      receipt +=
+        ' · ' +
+        names[i] +
+        ' +$' +
+        money +
+        ' · Crew +$6' +
+        ((j.members?.length ?? 1) > 1 ? ' · Helpers +$12 total' : '')
+      game.log(place(j.from).name + ' complete', -7)
+    } else game.log(place(j.from).name + ' missed', 3)
+    this.t.say(receipt)
+    if (city.pin === j.to) select(w, chooseNext(w))
+  }
+  search(i: number, spot: Point) {
+    const c = this.t.w.city,
+      j = c && jobFor(c, i)
+    if (!j || j.kind !== 0 || !j.target || dist(j.target, spot) > 0.1) return false
+    this.end(true, i, 'Ring box recovered')
+    return true
+  }
+  private finish(i: number, choice: number) {
+    const { w, s, party } = this.t,
+      p = w.people[i],
+      a = s.players[i],
+      job = w.city && jobFor(w.city, i)
+    if (!job || job.kind === 0 || !within(p.seat >= 0 ? vehicleOf(w, p.seat) : p, place(job.to), p.seat >= 0))
+      return
+    if (job.kind === 5) {
+      if (disguise(p.held)) {
+        const item = w.loot.find((q) => q.who === i)
+        if (item) item.who = -3
+        p.held = -1
+      } else {
+        const k = a.bag?.findIndex(disguise) ?? -1
+        if (k < 0) return party.feed(i, 'Find a disguise at the market first')
+        a.bag!.splice(k, 1)
+      }
+    }
+    if (job.kind === 1 && choice !== job.code % 3) return this.end(false, i, 'Wrong ribbon · +3 Sus')
+    if (job.kind === 4) {
+      if (choice !== notes(job.code)[job.progress]) return this.end(false, i, 'Wrong song · +3 Sus')
+      if (++job.progress < 3) return
+    }
+    this.end(true, i, 'Wedding saved!')
+  }
+  input(i: number, v: string) {
+    const { w, now } = this.t,
+      c = w.city,
+      p = w.people[i]
+    if (!c || now < this.next[i] || p.ring || v.length > 44) return
+    const recovery = /^bag:[0-3]:(32|35)$/.test(v) && !p.buzz?.blackout
+    if (impaired(p, now) && !recovery) return
+    const args = v.split(':')
+    if (args[0] !== 'local') this.next[i] = now + 110
+    if (args[0] === 'bag' && /^bag:[0-3]:\d{1,2}$/.test(v)) return this.use(i, +args[1], +args[2])
+    const a = this.t.s.players[i]
+    if (/^stow:\d{1,2}$/.test(v) && usableBag(w, i)) {
+      if (p.held < 0 || p.held !== Number(args[1])) return
+      const item = w.loot.find((l) => l.who === i && l.id === p.held)
+      if (!item) return
+      if ((a.bag?.length ?? 0) >= 4) return this.t.party.feed(i, 'Bag full · four items max')
+      ;(a.bag ??= []).push(item.id)
+      p.held = -1
+      item.who = -3
+      this.t.party.feed(i, props[item.id] + ' saved in your pack')
+      return
+    }
+    if (w.step !== 'road' || w.raid || w.incident || w.jail) return
+    if (/^share:[0-5]$/.test(v)) {
+      const j = Number(args[1])
+      if (!canSendCash(this.t.s, i, j)) return this.t.party.feed(i, 'Get closer to your friend')
+      if ((a.cash ?? 0) < 5) return this.t.party.feed(i, 'Need $5 to share')
+      this.next[i] = now + 800
+      credit(a, -5)
+      credit(this.t.s.players[j], 5)
+      this.t.party.feed(i, 'Gave ' + names[j] + ' $5')
+      this.t.party.feed(j, names[i] + ' gave you $5')
+      return
+    }
+    if (args[0] === 'local') {
+      const target = neighbour(w, p)
+      if (args[1] === 'chat' && target) {
+        target.pause = now + 12000
+        target.yaw = Math.atan2(p.x - target.x, target.z - p.z)
+      }
+      const job = jobFor(c, i)
+      if (p.seat >= 0 && (counter(w, i) || (job && within(vehicleOf(w, p.seat), place(job.to), true)))) {
+        const v = vehicleOf(w, p.seat)
+        v.speed = v.slide = 0
+      }
+      return
+    }
+    if (args[0] === 'shop' && counter(w, i)?.id === Number(args[1])) return this.receive(i, args[2])
+    if (args[0] === 'social') {
+      const id = Number(args[2])
+      if (artist(id) && args[1]?.startsWith('play')) this.next[i] = now + 60
+      return this.meet(i, args[1], id)
+    }
+    if (args[0] === 'job') {
+      if (args[1] === 'finish') return this.finish(i, Number(args[2]))
+      const q = counter(w, i)
+      if (!jobFor(c, i) && q?.kind === 'job' && Number(args[1]) === q.id) {
+        const offer = c.offers?.find((a) => a.from === q.id)
+        if (offer) this.accept(i, offer)
+        else {
+          const existing = assignments(c).find((j) => j.from === q.id)
+          if (!existing) return
+          ;(existing.members ??= [existing.owner]).push(i)
+          pinPersonal(this.t, i, existing.to)
+          this.t.party.feed(i, 'Joined ' + names[existing.owner] + ' · ' + jobs[existing.kind].goal)
+        }
+      }
+    }
+  }
+  tick(dt: number) {
+    checkStreetPlays(this.t)
+    const { w, s, now, party } = this.t,
+      c = w.city
+    if (!c || w.step !== 'road' || w.raid || w.incident || w.jail) return
+    for (const [i, p] of w.people.entries()) {
+      if (
+        c.guests?.[i] ||
+        !s.players[i].online ||
+        !active(s.players[i]) ||
+        p.seat >= 0 ||
+        now < this.spoken[i] ||
+        (p.flairUntil ?? 0) > now
+      )
+        continue
+      if (c.acts?.[i]) continue
+      const target = neighbour(w, p, 4.3)
+      if (!target) continue
+      const person = citizen(w, target)
+      party.feed(i, person.name + ' · ' + conversation(s, i, target))
+      this.spoken[i] = now + 13500
+    }
+    for (const j of assignments(c)) {
+      const members = j.members ?? [j.owner]
+      if (members.every((i) => c.guests?.[i])) continue
+      j.ms -= Math.round(dt * 1000)
+      if (j.ms <= 0) {
+        this.end(false, j.owner, 'Out of time · +3 Sus')
+        continue
+      }
+      if (
+        j.kind === 2 &&
+        members.some((i) => {
+          const p = w.people[i]
+          return p.seat >= 0 && (vehicleOf(w, p.seat).bumpAt ?? -1) > (j.lastBump ?? -1)
+        })
+      ) {
+        j.lastBump = now + 1100
+        if (++j.damage >= 3) {
+          this.end(false, j.owner, 'Cake ruined · +3 Sus')
+          continue
+        }
+        for (const i of members) party.feed(i, 'Cake wobble! ' + (3 - j.damage) + ' tiers left')
+      }
+    }
+  }
+}

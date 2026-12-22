@@ -1,4 +1,5 @@
-import { entrances, closestEntrance, nearbyEntrance, turnMs, escapeMs } from '../shared/getaway'
+import { west,east,streets,crossRoads,summitZ } from '../shared/blocks'
+import { cityEntrances,escapeDoor,entrances, closestEntrance, nearbyEntrance, turnMs, escapeMs } from '../shared/getaway'
 import { vehicleIndex, atWheel } from '../shared/fleet'
 import { stopX } from '../shared/road'
 import { Scenery, jetSki, skiHeight } from './hiding'
@@ -417,9 +418,7 @@ export class RaidView {
         }
         ski.root.visible = true
         ski.root.position.set(v.x, skiHeight(i, now, reduced), v.z)
-        ski.root.rotation.set(-0.005 * v.speed, -v.yaw, 0, 'YXZ')
-        ski.wake.visible = v.speed > 1
-        ski.wake.scale.z = Math.min(1, v.speed / 12)
+        ski.update(v.speed,v.yaw,now,reduced,chase.boarded[i])
       })
     }
     const airborne = r.mode === 'helicopter'
@@ -527,14 +526,33 @@ function radar(w: World, i: number, yaw: number, now: number) {
       ctx.fillStyle = '#618192'
       ctx.fillRect(-8, -34, 11.5, 52)
     }
-    for (const e of entrances) {
+    if(w.city){
+      ctx.beginPath()
+      for(const x of crossRoads){
+        ctx.moveTo(x,summitZ)
+        ctx.lineTo(x,roadZ(x))
+      }
+      for(const z of streets){
+        ctx.moveTo(west,z)
+        ctx.lineTo(east,z)
+      }
+      ctx.lineWidth=13.6
+      ctx.strokeStyle='#618192'
+      ctx.stroke()
+      ctx.strokeStyle='#ebe1b2'
+      ctx.setLineDash([3,3])
+      ctx.lineWidth=.48
+      ctx.stroke()
+      ctx.setLineDash([])
+    }
+    for (const e of w.city?cityEntrances:entrances) {
       if (Math.abs(p.x - e.x) > 80) continue
       ctx.strokeStyle = '#36b894'
       ctx.lineWidth = 6
       ctx.beginPath()
-      ctx.moveTo(e.x, -39)
-      ctx.lineTo(e.x, -53)
-      ctx.lineTo(e.center, -53)
+      ctx.moveTo(e.x, e.z+1)
+      ctx.lineTo(e.x, e.z-13)
+      ctx.lineTo(e.center, e.z-13)
       ctx.stroke()
       dot(e, 2.3, '#66ffe1')
     }
@@ -749,7 +767,7 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
     const search = chase.roads?.[k],
       h = search?.hide
     const v = w.fleet?.[k] || w.van
-    const target = closestEntrance(v, r.interrupted === 'hunt' ? 230 : stopX(w.trip) + 23)
+    const target = w.city&&r.interrupted!=='hunt'?search?.destination??escapeDoor(v):closestEntrance(v, r.interrupted === 'hunt' ? 230 : stopX(w.trip) + 23)
     const canTurn = !!nearbyEntrance(v)
     const driver = atWheel(w, p.seat)
     const turnHint = !driver

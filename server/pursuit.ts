@@ -66,7 +66,7 @@ export function startPursuit(t: Street, r: RaidState, indices: number[], goal: n
       const q = { x, z: anchor + 10 + Math.floor(i / 2) * 6 }
       police[i] = { ...q, yaw: toward(q, v), speed: 0 }
     } else if (!r.pursuit.roads![k]) {
-      const a = dispatch(v, r.interrupted === 'hunt' ? -1 : 1)
+      const a = dispatch(v, r.interrupted === 'hunt' ? -1 : Math.sign(Math.sin(v.yaw))||1, !!w.city&&r.interrupted!=='hunt')
       r.pursuit.roads![k] = a
       police[k] = { ...rollout(a.launch, a.dir, 0), speed: 0 }
     }
@@ -80,6 +80,32 @@ export function startPursuit(t: Street, r: RaidState, indices: number[], goal: n
   }
   for (const q of police) r.officers.push({ ...q, y: 1.05, stride: 0, alert: false, deployed: false })
   return true
+}
+
+// Constrain the pilot and pursuing hulls to water. Slide around the
+// lighthouse and shallow rocks rather than passing the camera through them.
+export function keepAfloat(v:{x:number;z:number},centre:number,clearance:number) {
+  const shift=(x:number,z:number,r:number)=>{
+    const dx=v.x-centre-x,dz=v.z-z
+    const need=r+clearance
+    if(dx*dx+dz*dz>=need*need)return
+    const d=Math.hypot(dx,dz)
+    v.x=centre+x+(d?dx/d:1)*need
+    v.z=z+(d?dz/d:0)*need
+  }
+  if(v.z<47){
+    for(const side of [-1,1]){
+      for(let j=0;j<6;j++)shift(side*(12+j*6),32+Math.cos(j)*4,6.22)
+      shift(side*13,9+side*5,2.1)
+    }
+    shift(8,27,1.39)
+  }
+}
+function clearBoat(boat:Body,p:{x:number;z:number},space:number){
+  const x=boat.x-p.x,z=boat.z-p.z,n=Math.hypot(x,z)
+  if(n>=space)return
+  boat.x=p.x+(n?x/n:1)*space
+  boat.z=p.z+(n?z/n:0)*space
 }
 
 function ski(t: Street, i: number, v: Body, dt: number) {
@@ -101,7 +127,8 @@ function ski(t: Street, i: number, v: Body, dt: number) {
   const n = local(v, 0, -v.speed * dt)
   const x = stopX(w.trip)
   v.x = clamp(n.x, x - 83, x + 83)
-  v.z = clamp(n.z, -6, 205)
+  v.z = clamp(n.z, -7.8, 205)
+  keepAfloat(v,x,.94)
   if (v.x !== n.x || v.z !== n.z) v.speed *= 0.73
   if (Math.abs(v.x - x) < 4.1 && Math.abs(v.z - w.raid!.pursuit!.anchor) < 3) {
     v.z = w.raid!.pursuit!.anchor + 3
@@ -132,6 +159,14 @@ export function pursue(t: Street, r: RaidState, dt: number) {
       stop = 3.8
     q.speed = done[rider] ? 0 : Math.min(speed, Math.max(0, gap - stop) / Math.max(0.001, dt))
     Object.assign(q, local(q, 0, -q.speed * dt))
+    // The skipper steers around the other riders, even while pursuing
+    // someone else. Otherwise a passing boat can fill the pilot's view.
+    for(let pass=0;pass<2;pass++){
+      keepAfloat(q,stopX(w.trip),2.38)
+      for(let j=0;j<k;j++)if(c.police[j].x>-200)clearBoat(q,c.police[j],4.28)
+      for(const [j,other] of c.craft.entries())if(c.boarded[j])clearBoat(q,other,4.18)
+      clearBoat(q,target,4.18)
+    }
     const mount = local(q, 0, 0.2)
     Object.assign(o, mount, { yaw: q.yaw, alert: gap < 11, y: 0.62 })
     for (const [i, p] of w.people.entries()) {

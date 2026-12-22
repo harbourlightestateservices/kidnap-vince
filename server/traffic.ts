@@ -1,3 +1,6 @@
+import { crossDistance } from '../shared/blocks.ts'
+import { yieldAt } from './junction.ts'
+import {cityTraffic} from './cityTraffic.ts'
 import { angle, clamp, toward, type World } from '../shared/sim.ts'
 import { roadZ, roadBlocks, stopX } from '../shared/road.ts'
 import type { Crossing } from '../shared/incident.ts'
@@ -9,7 +12,7 @@ const end = stopX(9) + 32
 function roadside(w: World, now: number) {
   const walkers: Crossing[] = []
   const fleet = w.fleet || [w.van]
-  const visible = (x: number) => fleet.some((v) => Math.abs(x - v.x) < 68)
+  const visible = (x: number) => (w.city?[...fleet,...w.people.filter(p=>p.seat<0)]:fleet).some((v) => Math.abs(x - v.x) < 68&&(!w.city||v.z> -93))
   const phase = now * 0.001
   if (visible(0))
     walkers.push({
@@ -21,7 +24,9 @@ function roadside(w: World, now: number) {
     })
   for (let id = 1; id * 34 <= end; id++) {
     const center = id * 34 - 13
-    if (!visible(center) || roadBlocks.some((q) => Math.abs(q.x - center) < 14)) continue
+    // Walkers cover seven metres either side of their centre. Keep the
+    // whole walk on the pavement, including at the new intersections.
+    if (!visible(center) || (w.city&&crossDistance(center)<15) || roadBlocks.some((q) => Math.abs(q.x - center) < 14)) continue
     const u = (phase * 1.3 + id * 8) % 28
     const dir = u < 14 ? 1 : -1
     const x = center + Math.min(u, 28 - u) - 7
@@ -50,12 +55,14 @@ export function lane(x: number, dir: number) {
 
 export function traffic(w: World, now: number, dt: number) {
   if (w.incident) return
+  const prev=w.traffic??[],old=w.crossings??[]
+  if(w.city)w.traffic=prev.filter(a=>!a.street)
   if (w.step === 'road' || w.step === 'hunt') roadside(w, now)
   else delete w.crossings
   const driving = w.step === 'road' || w.step === 'hunt' || w.raid?.pursuit?.kind === 'road'
   const fleet = w.fleet || [w.van]
   const cars = (w.traffic ??= [])
-  const visible = (x: number, r: number) => fleet.some((v) => Math.abs(v.x - x) < r)
+  const visible = (x: number, r: number) => fleet.some((v) => Math.abs(v.x - x) < r&&(!w.city||v.z> -124))
   const keep = driving || w.step === 'meet' || w.step === 'return' || w.step === 'park'
   if (!keep) {
     delete w.traffic
@@ -72,6 +79,7 @@ export function traffic(w: World, now: number, dt: number) {
     const stride = dir > 0 ? 79 : 73
     const time = now * 0.001 * (dir > 0 ? 7.2 : 8.3)
     for (const v of fleet) {
+      if(w.city&&v.z< -121)continue
       const base = Math.round((v.x - seed - dir * time) / stride)
       for (let j = base - 1; j <= base + 1; j++) {
         const x = seed + j * stride + dir * time
@@ -107,6 +115,7 @@ export function traffic(w: World, now: number, dt: number) {
         speed = Math.min(speed, Math.max(0, (dx - 6) * 0.85))
       }
     }
+    if(w.city)speed=yieldAt(w,a,speed,prev)
     for (const b of cars) {
       if (a === b) continue
       const dx = (b.x - a.x) * d
@@ -122,4 +131,5 @@ export function traffic(w: World, now: number, dt: number) {
     a.x = x
     a.z = z
   }
+  if (w.city)cityTraffic(w,now,dt,prev,old)
 }

@@ -1,3 +1,8 @@
+import {credit} from './rewards.ts'
+import {prizeTip} from '../shared/gear.ts'
+import {resumeNight,type Bookmark} from './bookmark.ts'
+import {walletStart} from '../shared/commerce.ts'
+import { normalizeStyle } from '../shared/style.ts'
 import { vehicleStats, outfitStats, kits } from '../shared/loadout.ts'
 import { Street } from './street.ts'
 import {
@@ -83,6 +88,8 @@ function fresh(id: string): Player {
   return {
     id,
     nick: '',
+    style:undefined,
+    cash:walletStart,
     online: false,
     ready: false,
     caught: '',
@@ -192,6 +199,7 @@ export class Game {
   trigger = -1
   readyAt = 0
   street?: Street
+  savedNight?:Bookmark
   constructor(
     seed: number,
     public legacyTest = false,
@@ -223,7 +231,14 @@ export class Game {
   join(key: string, nick: string) {
     const s = this.s
     let p = this.seat(key)
-    if (!p && s.phase === 'LOBBY' && (!s.solo || !this.tokens.size)) p = s.players.find((p) => !p.nick)
+    if (!p && s.phase === 'LOBBY' && (!s.solo || !this.tokens.size)) {
+      const old=this.savedNight?.state
+      if(old&&!this.tokens.size){
+        const previous=old.players.findIndex(q=>q.id===old.host&&active(q))
+        p=s.players[previous>=0?previous:old.players.findIndex(active)]
+      }
+      p??=s.players.find((p,i)=>!p.nick&&!s.resume?.locked?.[i])??s.players.find(p=>!p.nick)
+    }
     if (!p) {
       if (!s.solo) this.waiting.set(key, nick)
       return ''
@@ -239,11 +254,11 @@ export class Game {
     if (!s.host) s.host = p.id
     return p.id
   }
-  drop(key: string) {
+  drop(key: string, temporary = true) {
     this.waiting.delete(key)
     const p = this.seat(key)
     if (!p) return
-    this.street?.drop(names.indexOf(p.id))
+    this.street?.drop(names.indexOf(p.id),temporary)
     p.online = false
     this.disconnected.set(key, this.now)
     if (this.s.phase === 'LOBBY') p.ready = false
@@ -253,7 +268,7 @@ export class Game {
     this.waiting.delete(key)
     const p = this.seat(key)
     if (p) {
-      this.drop(key)
+      this.drop(key,false)
       if (this.s.phase === 'LOBBY') {
         Object.assign(p, fresh(p.id))
         this.tokens.delete(key)
@@ -302,8 +317,13 @@ export class Game {
         if (host) s.host = v
         Object.assign(p, fresh(p.id))
       }
+      if (m.type === 'style') p.style = normalizeStyle(v)
       if (m.type === 'ready') p.ready = !p.ready
-      if (host && m.type === 'option') {
+      if (host && m.type === 'option'&&!this.savedNight) {
+        if (!this.legacyTest && typeof v === 'object' && [3,6,11].includes(v?.night)) {
+          s.night=v.night
+          s.skill=v.night===3?0:v.night===11?2:1
+        }
         if (v === 'quick') s.quick = !s.quick
         if (typeof v === 'object' && ok(v?.ride, rides.length)) s.ride = v.ride
         if (v === 'full' && fullAvailable && this.legacyTest) s.full = !s.full
@@ -311,6 +331,7 @@ export class Game {
       }
       if (host && m.type === 'start' && s.players.filter((a) => a.online).every((a) => a.ready)) {
         for (const [k] of this.disconnected) this.forget(k)
+        if(this.savedNight)return resumeNight(this,this.savedNight)
         if (s.quick) {
           s.ride = this.legacyTest ? this.pick(rides.length) : s.ride
           s.outfit = this.pick(costumes.length)
@@ -349,6 +370,10 @@ export class Game {
       this.street.pads[names.indexOf(p.id)].hold = false
       this.street.reconnect(slot)
       this.street.say(next.nick + ' is playing as ' + next.id)
+      return
+    }
+    if (p.caught && s.phase === 'WORLD' && m.type === 'jailKnock') {
+      this.street?.jail.knock(names.indexOf(p.id))
       return
     }
     if (p.caught) return
@@ -465,11 +490,12 @@ export class Game {
     this.s.solo = old.solo
     this.s.listed = old.listed
     this.s.full = old.full
+    this.s.night = old.night
     this.s.quick = old.quick
     this.s.ride = old.ride
     this.s.skill = old.skill
     for (const p of old.players) {
-      if (p.online) Object.assign(this.s.players[names.indexOf(p.id)], { online: true, nick: p.nick })
+      if (p.online) Object.assign(this.s.players[names.indexOf(p.id)], { online: true, nick: p.nick, style: p.style })
     }
     for (const k of this.disconnected.keys()) this.tokens.delete(k)
     this.disconnected.clear()
@@ -932,7 +958,18 @@ export class Game {
     s.draftPicks = {}
     s.draftTimeouts = []
     s.order = s.order.filter((id) => !s.players.find((a) => a.id === id)?.caught)
-    s.hand = this.shuffle(wear.map((_, i) => i).filter((i) => !this.used.has(i))).slice(0, s.order.length)
+    const all = wear.map((_, i) => i)
+    const fresh = this.shuffle(all.filter(i=>!this.used.has(i)))
+    // Eleven rounds need up to 66 picks. Finish a bag before refilling.
+    // Keep the current hand distinct and avoid items already worn by its first picker.
+    if (fresh.length < s.order.length) {
+      this.used.clear()
+      const first = s.players.find(p=>p.id===s.order[0])
+      const refill=this.shuffle(all.filter(id=>!fresh.includes(id)))
+      refill.sort((a,b)=>Number(!!first?.gear.includes(a))-Number(!!first?.gear.includes(b)))
+      fresh.push(...refill)
+    }
+    s.hand=fresh.slice(0,s.order.length)
   }
   draft() {
     this.prepareDraft()
@@ -958,6 +995,7 @@ export class Game {
     this.used.add(v)
     if (s.draftPicks) s.draftPicks[p.id] = v
     p.gear.push(v)
+    if (s.world?.city) credit(p,prizeTip(v))
     s.hand.splice(s.hand.indexOf(v), 1)
     this.log(p.id + (s.draftTimeouts?.includes(p.id) ? ' timed out and got ' : ' picked ') + wear[v].name)
     this.draftTurn()

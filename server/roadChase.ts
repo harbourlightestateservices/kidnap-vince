@@ -1,3 +1,5 @@
+import { cityEnd, summitZ, nearestCross, onGrid, streets } from '../shared/blocks.ts'
+import { cityAim, rowAt,streetLane } from '../shared/city.ts'
 import type { Street } from './street.ts'
 import { active } from '../shared/data.ts'
 import { atWheel, vehicleIndex, capacity } from '../shared/fleet.ts'
@@ -8,7 +10,7 @@ import type { RaidState } from '../shared/raid.ts'
 import { driveable, rideHandling, stopX } from '../shared/road.ts'
 import {
   alleyPose,
-  entrances,
+  entrances, cityEntrances, escapeDoor,
   facingEntrance,
   nearbyEntrance,
   rollout,
@@ -18,7 +20,15 @@ import {
 } from '../shared/getaway.ts'
 import { lane } from './traffic.ts'
 
-export function dispatch(v: Body, dir: number): RoadSearch {
+export function dispatch(v: Body, dir: number, city=false): RoadSearch {
+  if(city){
+    // A unit leaves a nearby service yard, even on a north/south street.
+    // Prefer one behind the crew with room for the full opening turn.
+    const score=(a:typeof entrances[number])=>Math.abs(a.x-v.x)+Math.abs(a.z+6-v.z)*1.5+
+      ((v.x-a.x)*dir<27?68:0)+(Math.abs(v.x-a.x)<26?36:0)
+    const launch=cityEntrances.reduce((a,b)=>score(a)<score(b)?a:b)
+    return {launch,dir:Math.sign(v.x-launch.x)||dir}
+  }
   // Start around a real corner behind this convoy, even on the opening hunt.
   const roads = entrances.filter((a) => (v.x - a.x) * dir > 26)
   const launch = roads.sort((a, b) => Math.abs(v.x - a.x) - Math.abs(v.x - b.x))[0]
@@ -51,7 +61,24 @@ function lanePose(t: Street, k: number, from: Body): Body | undefined {
   const w = t.w,
     ride = t.s.ride
   const hunting = w.raid?.interrupted === 'hunt'
-  const end = hunting ? 230 : stopX(w.trip) + 23
+  const city=!!w.city&&!hunting
+  const end = hunting ? 230 : city?cityEnd:stopX(w.trip) + 23
+  if(city&&rowAt(from)!==0){
+    const row=rowAt(from)
+    const line=streets[Math.max(0,row-1)]
+    const sign=(row<0? -Math.cos(from.yaw):Math.sin(from.yaw))<0?-1:1
+    const dir=row<0?(from.z<summitZ+9?1:sign):from.x>=1788?-1:from.x<=99?1:sign
+    for(const back of [0,3,7,12,18])for(const side of [dir*2.48,0,-dir*2.48]){
+      const x=row<0?nearestCross(from.x)-side:from.x-back*dir
+      const z=row<0?from.z-back*dir:line+side
+      const pose={x,z,yaw:row<0?(dir>0?Math.PI:0):dir*Math.PI/2,speed:0,slide:0}
+      if(!driveable(pose,end,ride,true))continue
+      if(w.fleet!.some((u,j)=>j!==k&&dist(u,pose)<5.9))continue
+      if(w.traffic?.some(u=>dist(u,pose)<5.5))continue
+      return pose
+    }
+    return
+  }
   if (from.x < 4 && from.z > -27)
     return { x: 0, z: clamp(from.z, -25, 13), yaw: hunting && from.z < -20 ? Math.PI : 0, speed: 0, slide: 0 }
   const dir = hunting || from.x > end - 18 ? -1 : 1
@@ -114,7 +141,13 @@ function drive(t: Street, r: RaidState, k: number, i: number, a: RoadSearch, dt:
       : { ...u, go: 0, steer: 0, brake: true }
   const x = v.x,
     z = v.z
-  t.roll(v, input, dt, false, i)
+  if(assist&&w.city&&!hunting) {
+    const door=a.destination??=escapeDoor(v)
+    t.convoy.gps.drive(k,i,dt,!bot,{x:door.x,road:door.z+6,id:-1-cityEntrances.indexOf(door)})
+  }else{
+    delete a.destination
+    t.roll(v, input, dt, false, i)
+  }
   // At zero speed steering has no leverage. Only recover a sustained push
   // against a blockage. Coasting, braking and waiting do not trigger this.
   if (input.brake || Math.abs(input.go) < 0.3 || Math.hypot(v.x - x, v.z - z) > 0.65 * dt) {
@@ -124,6 +157,7 @@ function drive(t: Street, r: RaidState, k: number, i: number, a: RoadSearch, dt:
     if (now - a.stalledSince >= 1250) {
       const pose = lanePose(t, k, v)
       if (pose) Object.assign(v, pose)
+      if(w.city)t.convoy.gps.reset(k)
       delete a.stalledSince
     }
   }
@@ -179,12 +213,12 @@ function tail(q: Body, v: Body, a: RoadSearch, limit: number, now: number, dt: n
   q.speed = done && !a.hide ? 0 : speed
 }
 
-function sightBroken(q: Body, v: Body) {
+function sightBroken(q: Body, v: Body, city=false) {
   // Occlusion along the shore and around the turn into Vince's street.
   for (let n = 1; n < 10; n++) {
     const x = q.x + ((v.x - q.x) * n) / 10,
       z = q.z + ((v.z - q.z) * n) / 10
-    if (x > 4 && Math.abs(z - roadZ(x)) > 7.6) return true
+    if (x > 4 && Math.abs(z - roadZ(x)) > 7.6 && !(city&&onGrid(x,z,.75))) return true
   }
   return false
 }
@@ -213,7 +247,8 @@ export function roadPursuit(t: Street, r: RaidState, dt: number) {
     if (intro) {
       const u = clamp((now - r.started - 1150) / 3450, 0, 1)
       Object.assign(q, rollout(a.launch, a.dir, u), { speed: u > 0 ? 9 : 0 })
-    } else tail(q, v, a, limit, now, dt, driver >= 0 && done[driver])
+    } else if(w.city&&r.interrupted!=='hunt')cityTail(q,v,a,limit,now,dt,driver>=0&&done[driver])
+    else tail(q, v, a, limit, now, dt, driver >= 0 && done[driver])
     const gap = dist(q, v),
       h = a.hide
     Object.assign(o, { x: q.x, z: q.z, yaw: q.yaw, alert: !intro && gap < 14 })
@@ -234,7 +269,7 @@ export function roadPursuit(t: Street, r: RaidState, dt: number) {
     const smoke = w.effects?.some((e) => e.id === 28 && (dist(e, q) < 8 || dist(e, v) < 8))
     // Once the driver breaks contact, SWAT must get close to identify
     // the car again. A noisy phone gives away its position immediately.
-    if (!h && a.contact && (gap > 40 || (gap > 32 && sightBroken(q, v)))) a.lost = true
+    if (!h && a.contact && (gap > 40 || (gap > 32 && sightBroken(q, v,!!w.city)))) a.lost = true
     if (gap < 28 || noise || h) a.lost = false
     const clear = stopped ? now >= (a.search || 0) && !revving : a.lost
     for (const i of crew) {
@@ -290,4 +325,59 @@ export function roadPursuit(t: Street, r: RaidState, dt: number) {
     }
   })
   return now >= r.until || (!roads.some((a) => a?.hide) && done.every((d, i) => d || !active(s.players[i])))
+}
+
+// Pursuit uses the same connected streets as crew navigation. When the
+// target is between avenues, route to the mouth of that cross street first.
+function intercept(q:Body,target:Body){
+  const end=rowAt(target), start=rowAt(q)
+  if(end>=0){
+    const road=end===0?roadZ(target.x):streets[end-1]
+    if(start===end&&Math.abs(target.x-q.x)<9)return target
+    return cityAim(q,{x:target.x,road},6.3)
+  }
+  const x=nearestCross(target.x)
+  if(Math.abs(q.x-x)<5.5){
+    return {x:x+(target.z<q.z?1.68:-1.68),z:target.z}
+  }
+  const roads=[roadZ(x),...streets]
+  const cost=(z:number)=>Math.abs(z-q.z)+Math.abs(z-target.z)
+  const road=start<0?roads.reduce((a,b)=>cost(a)<cost(b)?a:b):roads[start]
+  return cityAim(q,{x,road},6.3)
+}
+
+export function cityTail(q:Body,v:Body,a:RoadSearch,limit:number,now:number,dt:number,done:boolean) {
+ const target=a.hide?.from??v
+ const gap=dist(q,target)
+ if(gap<38)a.contact??=now
+ const sweep=a.hide&&now-a.hide.start>1800
+ let speed=!a.contact&&gap>38?Math.min(30,limit+2+(gap-38)*.39):limit*(gap<15?.87:.9)
+ if(a.lost)speed*=.76
+ let aim
+ if(sweep&&a.hide&&rowAt(q)===rowAt(target)&&Math.abs(q.x-target.x)<55){
+   const along=(q.x-a.hide.door.x)*a.dir
+   speed=done||along>16?14:along>=-19?4.6:Math.min(26,11+(-along-19)*.49)
+   const x=q.x+6*a.dir
+   aim={x,z:streetLane(x,rowAt(target),a.dir)}
+ }else{
+   if(done){q.speed=0;return}
+   speed=Math.min(speed,Math.max(0,(gap-5.55)/Math.max(dt,.001)))
+   aim=intercept(q,target)
+   if(Math.abs(target.x-q.x)>6)a.dir=Math.sign(target.x-q.x)
+ }
+ const delta=angle(toward(q,aim)-q.yaw)
+ q.yaw=angle(q.yaw+clamp(delta,-dt*2.7,dt*2.7))
+ const step=dt*speed*clamp(1-Math.abs(delta)*.64,0,1)
+ const next={x:q.x+Math.sin(q.yaw)*step,z:q.z-Math.cos(q.yaw)*step}
+ // Keep the unit in the lanes around a tight junction or U-turn.
+ if((Math.abs(next.z-roadZ(next.x))<4.93&&next.x>-7&&next.x<cityEnd-1)||onGrid(next.x,next.z,-1.05)){
+   q.x=next.x;q.z=next.z
+   q.speed=step/Math.max(.001,dt)
+ }else{
+   const row=rowAt(q)
+   const center=row<0?{x:nearestCross(q.x),z:q.z}: {x:q.x,z:row?streets[row-1]:roadZ(q.x)}
+   q.x+=clamp(center.x-q.x,-dt*3,dt*3)
+   q.z+=clamp(center.z-q.z,-dt*3,dt*3)
+   q.speed=0
+ }
 }

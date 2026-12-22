@@ -13,6 +13,7 @@ import {
 } from '../shared/phone'
 import { clamp, dist, type World } from '../shared/sim'
 import { dialogue, type Line } from '../shared/dialogue'
+import { allowance,giftPrice,trustNeeded } from '../shared/commerce'
 import { searchMs, visitMs } from '../shared/gifts'
 import { playLine, stopLine, warmCalls, phoneSound } from './audio'
 import './phone.css'
@@ -136,8 +137,8 @@ export class PhoneView {
       c = p?.phone
     this.remaining = (act) => {
       const f = p?.buzz?.phone
-      if (!p || act === 'answer' || act === 'callback') return 1
-      return phoneTaps(p) - (f?.act === act && now - f.at < 3200 ? f.taps : 0)
+      if (!p || act === 'answer' || act === 'callback' || act === 'funds') return 1
+      return phoneTaps(p,now) - (f?.act === act && now - f.at < 3200 ? f.taps : 0)
     }
     const btn = byId('checkin'),
       alert = byId('incoming'),
@@ -221,8 +222,9 @@ export class PhoneView {
                   : 'No gift · she’ll take you home'
               : p.gift
                 ? '✓ ' + p.gift + ' ready · give when she arrives'
-                : 'Flowers or chocolate · 1 voucher'
+                : 'Flowers $'+giftPrice.flowers+' · Chocolate $'+giftPrice.chocolate
       hud.dataset.state = c.state
+      hud.dataset.paused=String(!!c.paused)
       if (innerWidth <= 900 && innerHeight > 510 && !hud.hidden) {
         const below = byId('journey').offsetHeight + 7 + 'px'
         if (hud.style.getPropertyValue('--below') !== below) hud.style.setProperty('--below', below)
@@ -265,7 +267,7 @@ export class PhoneView {
     btn.dataset.state = alert.dataset.state = c.state
     btn.querySelector('strong')!.textContent = ring ? 'Answer' : 'Phone'
     btn.querySelector('span')!.textContent = ring || message ? seconds + 's' : 'Phone'
-    const key = c.state + '-' + c.due
+    const key = c.state + '-' + c.message
     if (c.sound !== undefined && this.flash !== c.sound) {
       this.flash = c.sound
       alert.classList.remove('pop')
@@ -289,8 +291,13 @@ export class PhoneView {
         : 'Text from ' + wife + (fp.classList.contains('touch') ? ' · ' : ' · P to reply · ') + seconds + 's'
     if (alert.textContent !== text) alert.textContent = text
     if (!this.open) return
+    const trust=p.trust??0
+    const funds = !w.city||ring||!p.phone||message?'':(p.loans??0)>=2?'<p>Both transfers used tonight</p>':
+      trust<trustNeeded?'<p>Trust '+trust+'/'+trustNeeded+' · Check in early to ask for cash.</p>':
+      now<(p.moneyAt??0)?'<p>Try asking again later.</p>':
+      '<button data-phone="funds" '+(cooldown?'disabled':'')+'>☎ Ask for $'+allowance+' · timing ring</button>'
     const id =
-      key +
+      key +funds+
       !!cooldown +
       w.step +
       p.gift +
@@ -321,7 +328,7 @@ export class PhoneView {
              )
              .join('')
      }
-     <p>${p.gift ? 'Packed · ' + p.gift : '1 gift voucher · flowers or chocolate at a street shop'}</p></div>`
+     ${funds}<p>${p.gift ? 'Packed · ' + p.gift : 'Flowers $'+giftPrice.flowers+' · Chocolate $'+giftPrice.chocolate+' at street shops'}</p></div>`
     }
     byId('phoneTime').textContent = ring
       ? 'Pick up · ' + seconds + 's'

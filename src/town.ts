@@ -1,3 +1,6 @@
+import {pierXs} from '../shared/blocks'
+import {asset} from './assets'
+import {crossDistance} from '../shared/blocks'
 import * as T from 'three'
 import { box, ball, line, group, batch, tube, shade, ring, pools } from './art'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -21,18 +24,19 @@ export function plate(
   yaw = 0,
   bg = '#143743',
   fg = '#fff1d4',
+  pixels=768,
 ) {
   const cv = document.createElement('canvas')
-  cv.width = 768
-  cv.height = Math.round((768 * h) / w)
+  cv.width = pixels
+  cv.height = Math.round((pixels * h) / w)
   const c = cv.getContext('2d')!
   c.fillStyle = bg
-  c.fillRect(0, 0, 768, cv.height)
+  c.fillRect(0, 0, pixels, cv.height)
   c.fillStyle = fg
   c.textAlign = 'center'
   c.textBaseline = 'middle'
   c.font = '900 ' + Math.floor(cv.height * 0.72) + 'px "Barlow Condensed",Arial'
-  c.fillText(text, 384, cv.height * 0.465, 735)
+  c.fillText(text, pixels/2, cv.height * 0.465, pixels*.96)
   const map = new T.CanvasTexture(cv)
   map.colorSpace = T.SRGBColorSpace
   map.anisotropy = 4
@@ -167,7 +171,7 @@ function strip(
       pos.push(x, y, z)
       uv.push(x / 3, z / 3)
     }
-    if (i) index.push(j - 2, j - 1, j, j, j - 1, j + 1)
+    if (i && !(left< -5.9 && left> -10 && crossDistance(x-.78)<8.1)) index.push(j - 2, j - 1, j, j, j - 1, j + 1)
   }
   geom.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
   geom.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
@@ -228,11 +232,13 @@ function coastalRoad(root: T.Group, season: number) {
         const next = Math.min(end, x + 4),
           z = roadZ(x),
           nextZ = roadZ(next)
+        if(d<0&&crossDistance(x+2)<9)continue
         beam(g, cream, x, 0.066, z + d * 6, next, 0.066, nextZ + d * 6, 0.15)
         beam(g, 0x6e7373, x, -0.31, z + d * 8.94, next, -0.31, nextZ + d * 8.94, 0.91)
         beam(g, cream, x, 0.016, z + d * 5.48, next, 0.016, nextZ + d * 5.48, 0.082)
         // Keep the approach to the service yard open on the town side.
         if (d < 0 && next > end - 6) continue
+        if (d>0&&pierXs.some(t=>x<t+3.9&&next>t-3.9))continue
         box(g, metal, x, 0.58, z + d * 8.19, 0.115, 0.96, 0.114)
         box(g, cream, x, 1.06, z + d * 8.19, 0.143, 0.127, 0.138)
         for (const h of [0.51, 0.95])
@@ -242,6 +248,7 @@ function coastalRoad(root: T.Group, season: number) {
         // Twin suspension towers, slung cable and vertical hangers.
         const offset = d * 7.88
         for (const x of [mid - 21, mid + 21]) {
+          if(d<0&&crossDistance(x)<9)continue
           const z = roadZ(x)
           box(g, 0xb4422f, x, 6.88, z + offset, 0.78, 13.75, 0.94)
           box(g, cream, x, 0.79, z + offset, 1.45, 1.61, 1.53)
@@ -254,12 +261,14 @@ function coastalRoad(root: T.Group, season: number) {
         for (let u = -42; u < 42; u += 3.5) {
           const x = mid + u,
             z = roadZ(x) + offset
+          if(d<0&&crossDistance(x+1.75)<10)continue
           beam(g, red, x, cable(u), z, x + 3.5, cable(u + 3.5), roadZ(x + 3.5) + offset, 0.154)
           box(g, metal, x, cable(u) / 2, z, 0.055, cable(u), 0.055)
         }
       }
     }
     for (let x = start + 8; x < end - 6; x += 21) {
+      if(crossDistance(x)<9)continue
       const z = roadZ(x) - 7.15
       box(g, metal, x, 2.68, z, 0.108, 5.36, 0.108)
       beam(g, metal, x, 5.28, z, x, 5.77, z + 2, 0.125)
@@ -270,12 +279,12 @@ function coastalRoad(root: T.Group, season: number) {
         z = roadZ(x)
       const p = 1 + Math.sin(x * 13.6),
         h = 5 + 2 * p
-      if (mode !== 2) {
+      if (mode !== 2 && crossDistance(x)>13) {
         const hill = new T.Mesh(new T.IcosahedronGeometry(1, 0), short)
         // Leave the back of each service yard clear, including the overhead chase view.
         hill.position.set(x, 0, Math.min(-76, z - 40 + 7 * p))
         hill.scale.set(21, 8 + h, 16)
-        g.add(hill)
+        if(crossDistance(x)>32) g.add(hill)
         if (mode === 1 || j % 4 === 0) {
           box(g, 0x745440, x, 1.43, z - 11 - p, 0.31, 2.86, 0.31)
           for (let k = 0; k < 3; k++)
@@ -600,12 +609,13 @@ function mirror(parent: T.Object3D, x: number, y: number, z: number, w: number, 
   const map = new T.CanvasTexture(canvas)
   map.colorSpace = T.SRGBColorSpace
   const pane = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map }))
+  pane.name='rearview'
   pane.position.set(x, y, z)
   pane.rotation.y = yaw
   parent.add(pane)
 }
 export async function vanAsset(parent: T.Group) {
-  const glb = await new GLTFLoader().loadAsync('/world/panel-van.glb')
+  const glb = await new GLTFLoader().loadAsync(asset('/world/panel-van.glb'))
   const van = glb.scene
   parent.add(van)
   van.traverse((o) => {

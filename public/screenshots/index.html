@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#091929" />
+    <meta
+      name="description"
+      content="Explore 310 screenshots from Bachelor Party. Swipe through the games, side trips and crew in action."
+    />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta property="og:title" content="Bachelor Party · Gameplay gallery" />
+    <meta
+      property="og:description"
+      content="See the skatepark, basketball court, mountain trails and all eleven competitions."
+    />
+    <meta property="og:image" content="https://kidnap-vince.vercel.app/screenshots/frames/016.webp" />
+    <title>Gameplay gallery · Bachelor Party</title>
+    <link rel="icon" href="/mark.svg" />
+    <link
+      rel="preload"
+      as="font"
+      crossorigin
+      type="font/woff2"
+      href="/screenshots/barlow-condensed-latin-900-italic.woff2"
+    />
+    <link rel="stylesheet" href="/screenshots/style.css" />
+    <script type="module" src="/screenshots/gallery.js"></script>
+  </head>
+  <body>
+    <svg class="symbols" width="0" height="0" aria-hidden="true">
+      <defs>
+        <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></symbol>
+        <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4l13 8-13 8z" /></symbol>
+        <symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></symbol>
+        <symbol id="share" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 12H3v9h18v-9h-2" /></symbol>
+        <symbol id="search" viewBox="0 0 24 24">
+          <circle cx="10" cy="10" r="7.25" />
+          <path d="m16 16 5.75 5.75" />
+        </symbol>
+        <symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4v5m16 0V4h-5M4 15v5h5m6 0h5v-5" /></symbol>
+        <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5" /></symbol>
+      </defs>
+    </svg>
+    <a class="skip" href="#browse">Skip to screenshots</a>
+    <header class="wrap line">
+      <a href="/" class="wordmark"><img src="/mark.svg" width="43" height="43" alt="" />Bachelor Party</a>
+      <div class="line">
+        <button class="icon share" aria-label="Share gallery">
+          <svg><use href="#share" /></svg>
+        </button>
+        <a class="play" href="/"
+          ><svg><use href="#play" /></svg>Play game</a
+        >
+      </div>
+    </header>
+    <main>
+      <div class="hero">
+        <div class="wrap intro">
+          <div class="cover" aria-hidden="true">
+            <img alt="" src="/screenshots/frames/016s.webp" /><img
+              alt=""
+              src="/screenshots/frames/012s.webp"
+            /><img alt="" src="/screenshots/frames/020s.webp" />
+          </div>
+          <div class="stamp">
+            <span><b id="total">310</b> screenshots</span>
+          </div>
+          <h1>Gameplay <em>gallery</em></h1>
+        </div>
+      </div>
+      <div id="browse">
+        <div class="wrap filters">
+          <label class="picker"
+            ><select id="album" aria-label="Choose a collection">
+              <option value="">All collections</option></select
+            ><svg><use href="#arrow" /></svg
+          ></label>
+          <label class="find"
+            ><svg><use href="#search" /></svg
+            ><input
+              type="search"
+              id="filter"
+              placeholder="Find a game or place"
+              aria-label="Search screenshots"
+              autocomplete="off"
+              enterkeyhint="search"
+          /></label>
+        </div>
+      </div>
+      <div class="wrap">
+        <div id="status" role="status">Loading screenshots…</div>
+        <div id="results"></div>
+        <div id="empty" hidden>
+          <h2>No matches</h2>
+          <button class="play" id="clear">Show everything</button>
+        </div>
+        <noscript>Enable JavaScript to open the gallery.</noscript>
+        <footer>
+          Captured in the browser game across several builds. Some scenes were staged for testing. Phone views
+          use Chrome’s device emulator. <a href="/">Play Bachelor Party</a>
+        </footer>
+      </div>
+    </main>
+    <button id="up" class="icon" hidden aria-label="Back to top">
+      <svg><use href="#arrow" /></svg>
+    </button>
+    <dialog id="viewer" aria-labelledby="name">
+      <div class="top line">
+        <div class="count" id="count"></div>
+        <div class="line">
+          <a download class="icon" id="download" aria-label="Download screenshot"
+            ><svg><use href="#save" /></svg
+          ></a>
+          <button class="icon share" aria-label="Share this screenshot">
+            <svg><use href="#share" /></svg>
+          </button>
+          <button class="icon" id="close" aria-label="Close viewer" autofocus>
+            <svg><use href="#cross" /></svg>
+          </button>
+        </div>
+      </div>
+      <div class="stage" id="stage"><img id="picture" alt="" draggable="false" /></div>
+      <div class="bottom line">
+        <button class="icon prev" aria-label="Previous screenshot">
+          <svg><use href="#arrow" /></svg>
+        </button>
+        <div aria-live="polite">
+          <small id="group"></small>
+          <h2 id="name"></h2>
+          <p id="caption"></p>
+        </div>
+        <button class="icon next" aria-label="Next screenshot">
+          <svg><use href="#arrow" /></svg>
+        </button>
+      </div>
+      <output class="notice"></output>
+    </dialog>
+    <output class="notice"></output>
+  </body>
+</html>

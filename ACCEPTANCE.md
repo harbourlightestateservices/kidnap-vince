@@ -1,6 +1,19 @@
-# First-person acceptance matrix
+# Open city checks
 
-This document covers the playable simulator. The previous build used staged cameras and timed button prompts. Its older regression tests exercise some shared rules, but they do not establish that a physical activity works.
+The browser and simulation checks below cover the expanded game. The original matrix farther down records the earlier five-event build. See [README.md](README.md) for controls, scripts and the hosted room limit.
+
+| Area | Automated coverage | Limits |
+|---|---|---|
+| Full nights | Quick, medium and long routes, driving, all eleven events, homes, multiple vehicles and shared street state | Pilot runs and staged game states cannot measure how long a group of friends will take |
+| Split parties | Two private browser clients with separate inputs, independent visits, a shared court and board, different gym stations and reconnects | Tests with six active seats also use simulated teammates |
+| Practice | All 35 choices with six different characters, completion, replay and retaining an existing save | No prizes or progress carry into a full night |
+| Action sports | Desktop and touch controls for flicks, jumps, balance, rails, alternate viewpoints and pause handling | Phone sizes use Chrome emulation |
+| Court, gym, lounge and restrooms | Wins and losses, 1v1 to 6v6, four exercises and the circuit, four board games, stall access, flushing and cooldowns | Staged positions speed up input checks |
+| Rendering | First-person minigames, third-person golf, camera switches, gallery captures and offline page startup | No physical iOS or Android device testing or on-device memory measurements |
+
+## Earlier first-person acceptance matrix
+
+This section records the earlier playable simulator. The previous build used staged cameras and timed button prompts. Its older regression tests exercise some shared rules, but they do not establish that a physical activity works.
 
 Evidence comes from the current Vitest suite, asset decoding, an instrumented SDK pilot using ordinary client inputs, two separate WebSocket clients plus a spectator, and Playwright with desktop and touch-emulated Chrome. No physical phone was available. No row is marked **verified on real devices**.
 

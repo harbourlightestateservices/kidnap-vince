@@ -113,6 +113,8 @@ export function delay(c: Phone, delta: number) {
 }
 export function visit(t: Street, i: number, c: Phone) {
   delete c.talk
+  delete c.asking
+  t.w.people[i].trust=0
   c.state = 'seeking'
   c.due = t.now + searchMs
   c.sound = t.now

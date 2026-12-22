@@ -1,0 +1,282 @@
+.home .footer {
+  gap: 5px;
+}
+.home .footer .flat {
+  font-size: clamp(12px, 1.1vw, 15px);
+  white-space: nowrap;
+  padding: 6px 2px;
+  min-height: 40px;
+  gap: 5px;
+}
+.home .footer .learn {
+  color: #7debd8;
+}
+.home .footer .flat svg {
+  width: 17px;
+  height: 17px;
+}
+@media (max-width: 365px), (max-height: 510px) and (max-width: 998px) {
+  .home .footer .flat svg {
+    display: none;
+  }
+  .home .footer .flat {
+    font-size: clamp(11px, 1.51vw, 13px);
+  }
+}
+body.learning
+  #fp:has(#cell:not([hidden]), #contents:not([hidden]), #streetDesk, #atlas)
+  #lesson:not(.completed) {
+  visibility: hidden;
+}
+body.learning #journey,
+body.learning #notice,
+body.learning #guide {
+  display: none !important;
+}
+#lesson {
+  position: absolute;
+  top: var(--top, 12px);
+  left: var(--left, 12px);
+  width: min(322px, 46vw);
+  appearance: none;
+  pointer-events: auto;
+  z-index: 18;
+  font:
+    800 14px/1.32 'Nunito Sans',
+    sans-serif;
+  background: #102a40f7;
+  color: #fff6df;
+  border-radius: 15px;
+  border: 1px solid #45647a;
+  border-left: 5px solid #66ecd5;
+  padding: 8px 13px 10px 14px;
+  box-shadow: 0 3px 12px #06152348;
+  text-align: left;
+}
+#lesson > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+}
+#lesson > div > b,
+#lesson small {
+  color: #70ead3;
+  font:
+    900 12px/1.15 'Nunito Sans',
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.32px;
+}
+#lesson > strong {
+  display: block;
+  font:
+    900 27px/1 'Barlow Condensed',
+    sans-serif;
+}
+#lesson p {
+  margin: 5px 0 10px;
+  color: inherit;
+  font: inherit;
+  line-height: 1.28;
+}
+#lesson button {
+  color: inherit;
+  box-shadow: none;
+  min-height: 36px;
+  min-width: 42px;
+  display: inline-flex;
+  justify-content: center;
+  font:
+    900 15px/1.08 'Nunito Sans',
+    sans-serif;
+  background: #ffffff18;
+  border: 1px solid #6e8295;
+  padding: 5px 9px;
+  border-radius: 9px;
+  letter-spacing: 0;
+  text-transform: none;
+  pointer-events: auto;
+}
+#lesson button:hover,
+#lesson button:focus-visible {
+  background: #295977;
+}
+#lesson > div:first-child button {
+  border: 0;
+  background: transparent;
+  font-size: 23px;
+  margin: -3px -8px -3px 0;
+}
+#lesson .lessonBtns button[data-lesson='skip'] {
+  margin-left: auto;
+  font-size: 13px;
+  color: #ffcf4b;
+}
+#lesson .lessonBtns [data-lesson='previous'] {
+  font-size: 22px;
+}
+body.learning #fp .practiceTarget:not(:disabled):not([hidden]) {
+  outline: 3px solid #55ffe1;
+  outline-offset: 3px;
+}
+body.learning #fp .practiceTarget:not(:disabled):not([hidden]):focus-visible {
+  outline-color: #fff;
+}
+#lesson.completed {
+  position: fixed;
+  display: grid;
+  inset: 0;
+  width: auto;
+  border: none;
+  border-radius: 0;
+  padding: 16px;
+  place-items: center;
+  background: #081c32ab;
+  z-index: 67;
+  overflow: auto;
+}
+#lesson.completed section {
+  background: #132e46;
+  border: 2px solid #12283e;
+  border-radius: 20px;
+  padding: 24px;
+  text-align: left;
+  width: min(395px, 100%);
+  box-shadow: 0 8px 0 #091a2e;
+}
+#lesson.completed p {
+  margin: 10px 0 18px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+#lesson.completed h2 {
+  color: #ffcf47;
+  font-size: 39px;
+}
+#lesson.completed section > div {
+  display: flex;
+  gap: 8px;
+}
+#lesson.completed button {
+  flex: 1;
+  min-height: 47px;
+  font-size: 15px;
+}
+#lesson.completed [data-lesson='play'] {
+  background: #ffce42;
+  color: #132e46;
+  border-color: #ffce42;
+}
+@media (max-width: 710px), (max-height: 530px) {
+  #lesson {
+    width: min(227px, 50vw);
+    top: max(7px, env(safe-area-inset-top));
+    left: max(7px, env(safe-area-inset-left));
+    font-size: 12.5px;
+    line-height: 1.25;
+    padding: 6px 9px 8px 10px;
+  }
+  #lesson > div > b {
+    font-size: 10px;
+  }
+  #lesson > strong {
+    font-size: 22px;
+  }
+  #lesson button {
+    min-width: 36px;
+    min-height: 34px;
+  }
+  #lesson p {
+    margin: 6px 0 7px;
+  }
+}
+@media (max-width: 725px) and (orientation: landscape) {
+  #lesson {
+    width: 30vw;
+    max-width: 216px;
+    font-size: 11.5px;
+  }
+  #lesson > strong {
+    font-size: 19px;
+  }
+  #lesson .lessonBtns {
+    gap: 3px;
+  }
+  #lesson .lessonBtns button {
+    min-width: 30px;
+    min-height: 31px;
+    padding: 4px 7px;
+  }
+}
+
+/* Keep the lesson over the old objective area and clear the lower
+   half of the screen for movement, even at 320 CSS pixels. */
+body.learning #fp [data-role='power'] {
+  display: none;
+}
+body.learning #fp #lesson:not(.completed) > div:first-child button {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  flex: none;
+}
+body.learning #fp #lesson:not(.completed) .lessonBtns button {
+  min-width: 38px;
+  min-height: 37px;
+  padding: 4px 7px;
+  height: auto;
+}
+@media (max-width: 710px) and (orientation: portrait) {
+  body.learning #fp #lesson:not(.completed) {
+    width: min(230px, calc(100vw - 199px));
+    min-width: 148px;
+    padding: 4px 8px 7px;
+    font-size: 12px;
+  }
+  body.learning #fp #lesson > div > b {
+    font-size: 9px;
+    letter-spacing: 0;
+  }
+  body.learning #fp #lesson .lessonBtns {
+    gap: 3px;
+  }
+  body.learning #fp #raid section {
+    top: calc(max(var(--top), 7px) + 189px);
+  }
+  body.learning #fp #raid em {
+    display: none;
+  }
+}
+@media (max-width: 375px) and (orientation: portrait) {
+  body.learning #fp #lesson:not(.completed) {
+    width: calc(100vw - 167px);
+    min-width: 139px;
+    font-size: 11px;
+    padding: 3px 6px 6px;
+  }
+  body.learning #fp #lesson:not(.completed) .lessonBtns button {
+    min-width: 32px;
+    min-height: 34px;
+    padding: 3px 5px;
+  }
+  body.learning #fp #lesson > strong {
+    font-size: 19px;
+  }
+  body.learning #fp #lesson > div > b {
+    white-space: nowrap;
+    letter-spacing: -0.15px;
+  }
+  body.learning #fp #lesson:not(.completed) .lessonBtns [data-lesson='skip'] {
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  body.learning #fp #lesson:not(.completed) p {
+    line-height: 1.25;
+  }
+  body.learning #fp #raid section {
+    top: calc(max(var(--top), 7px) + 174px);
+  }
+}

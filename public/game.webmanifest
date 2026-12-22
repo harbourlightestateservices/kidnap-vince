@@ -1,0 +1,15 @@
+{
+ "name":"Kidnap Vince Simulator",
+ "short_name":"Kidnap Vince",
+ "description":"Round up the crew, catch Vince and make it home before the wedding.",
+ "start_url":"/",
+ "id":"/",
+ "display":"standalone",
+ "background_color":"#132c40",
+ "theme_color":"#132c40",
+ "icons":[
+   {"src":"/crew-192.png","sizes":"192x192","type":"image/png"},
+   {"src":"/crew-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+   {"src":"/crew-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+ ]
+}

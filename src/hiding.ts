@@ -110,6 +110,7 @@ export class Scenery {
     const counts = new Map<Spot['kind'], number>()
     for (const models of this.models.values()) for (const m of models) m.root.visible = false
     for (const c of landmarks()) {
+      if (w.step === 'race' && c.kind === 'Tires') continue
       if (Math.abs(cam.position.x - c.x) > 63 || dist(c, cam.position) > 63) continue
       const idx = counts.get(c.kind) || 0
       counts.set(c.kind, idx + 1)
@@ -149,7 +150,10 @@ export class Scenery {
         if (c.kind === 'Closet') hinge.rotation.y = (i === 0 ? 1 : -1) * open * 1.81
         else hinge.rotation.x = c.kind === 'Recycling bin' && i === 0 ? 0 : open * 1.96
       }
-      pin.visible = glow.visible =
+      const target=w.city?.job?.target
+      const marked=!!target&&target.x===c.x&&target.z===c.z&&w.step==='road'&&!w.raid&&!q&&!w.jail
+      glow.material.color.setHex(marked?0xffbd44:0x51ffdb)
+      pin.visible = glow.visible = marked ||
         (q?.phase === 'body' && !!q.carrying && c.kind === 'Dumpster' && dist(c, cam.position) < 42) ||
         (!h && !!w.raid && !w.raid.pursuit && w.zone !== 3 && dist(c, cam.position) < 24 && !guarded(w, c))
       if (!pin.visible) continue
@@ -175,12 +179,59 @@ export function jetSki(i: number) {
   ball(body, 0x293b46, 0, 0.587, 0.34, 0.315, 0.178, 0.74)
   box(body, color, 0, 0.603, -0.69, 0.74, 0.465, 0.67, 1).rotation.x = -0.27
   box(body, 0x9fd9e3, 0, 0.855, -0.756, 0.62, 0.224, 0.12, 1).rotation.x = -0.42
-  box(body, 0x243745, 0, 0.89, -0.49, 1.09, 0.069, 0.092, 1)
+
   for (const d of [-1, 1]) {
     box(body, 0xe4fdff, d * 0.54, 0.4, -0.3, 0.071, 0.074, 1.19)
-    box(body, 0x102131, d * 0.43, 0.89, -0.49, 0.287, 0.106, 0.112)
+
+  }
+  // Curl the wind deflector over a recessed dash. Keep the throttle
+  // and both wrists on a single pivot, independent of the seat's bob.
+  const rubber=0x112538,white=0xe8f6f1,amber=0xffb82f
+  for(const d of [-1,1]){
+    box(body,rubber,d*.32,.756,-.93,.106,.13,.633,1).rotation.y=-d*.24
+    box(body,amber,d*.31,.822,-.94,.041,.016,.588,1).rotation.y=-d*.24
+    box(body,white,d*.249,.913,-.73,.071,.044,.47,1).rotation.x=-.23
   }
   batch(body)
+  const handle=group(root,0,.971,-.519),bar=group(handle)
+  box(bar,rubber,0,0,0,.794,.059,.069,1)
+  for(const d of [-1,1]){
+    const hand=group(bar,d*.339,.005,.023)
+    tube(hand,rubber,0,0,0,.05,.264).rotation.z=Math.PI/2
+    box(hand,0x2d4058,0,.014,.024,.138,.134,.123,1)
+    box(hand,white,0,.061,.048,.114,.05,.103,1)
+    box(hand,color,0,.068,.092,.116,.041,.027,1)
+    for(let j=-1;j<=2;j++){
+      const x=(j-.5)*.027
+      box(hand,0x172638,x,.041,-.029,.024,.073,.094,1)
+      box(hand,0x586171,x,.075,-.033,.023,.011,.041)
+    }
+    ball(hand,rubber,-d*.07,.018,.044,.031,.043,.074)
+    ball(hand,white,-d*.07,.042,.035,.031,.026,.062)
+    box(hand,rubber,0,-.023,.127,.131,.139,.155,1).rotation.x=.28
+    box(hand,color,0,-.03,.145,.141,.144,.041,1).rotation.x=.28
+    box(hand,0x213858,d*.028,-.065,.32,.152,.166,.369,1).rotation.set(.213,d*.14,0)
+    box(hand,amber,d*.011,.028,.266,.045,.014,.103).rotation.x=.213
+    box(bar,d===1?amber:0xed5940,d*.201,.033,.012,.062,.079,.064,1)
+    tube(bar,0xc6d5dc,d*.097,-.081,0,.026,.209)
+  }
+  const dash=group(bar,0,.021,.047)
+  dash.rotation.x=-.639
+  box(dash,rubber,0,0,0,.327,.148,.053,1)
+  box(dash,0x37516b,0,0,.028,.284,.111,.008,1)
+  box(dash,0x0a182c,0,0,.033,.27,.086,.008)
+  batch(bar)
+  const lights=Array.from({length:9},(_,j)=>{
+    const lamp=box(handle,j>=7?amber:0x59e7dc,(j-4)*.028,.047,.083,.021,.018+j*.006,.008,1)
+    lamp.rotation.x=-.639
+    return lamp
+  })
+  const spray=group(root)
+  for(let j=0;j<21;j++)for(const d of [-1,1]){
+    const k=(j*17%21)/21
+    ball(spray,j%3?0xc9effc:0xfaffff,d*(.585+k*.737),.091+Math.sin(k*3.1)*(.203+.094*(j%3)),-.76+k*1.386,.043+j*.001,.028+j*.002,.069+(j%3)*.033)
+  }
+  batch(spray)
   const wake = group(root, 0, 0.109, 1)
   for (const d of [-1, 1])
     for (let j = 0; j < 8; j++)
@@ -194,5 +245,25 @@ export function jetSki(i: number) {
         0.052,
         0.4,
       )
-  return { root, wake }
+  batch(wake)
+  let previousYaw=0,previousTime=-1,turn=0
+  function update(speed:number,yaw:number,now:number,reduced:boolean,riding:boolean){
+    const dt=now-previousTime
+    const delta=yaw-previousYaw
+    const steer=dt>0&&dt<220?T.MathUtils.clamp(Math.atan2(Math.sin(delta),Math.cos(delta))*540/dt,-1,1):0
+    turn+=((speed<0?-steer:steer)-turn)*(1-Math.exp(-Math.min(150,Math.max(dt,0))/60))
+    previousTime=now
+    previousYaw=yaw
+    const fast=T.MathUtils.clamp(speed/14,0,1)
+    handle.rotation.y=-turn*.298
+    root.rotation.set(-.0047*speed,-yaw,reduced?0:-turn*.056*fast,'YXZ')
+    lights.forEach((o,j)=>o.visible=j<fast*9)
+    wake.visible=speed>1
+    wake.scale.z=Math.min(1,speed/12)
+    spray.visible=speed>2
+    spray.scale.y=.61+fast*.53+(reduced?0:.067*Math.sin(now*.027))
+    spray.position.z=reduced?0:.143*Math.sin(now*.016)
+    handle.visible=riding
+  }
+  return {root,wake,update}
 }

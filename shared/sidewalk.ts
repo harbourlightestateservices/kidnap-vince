@@ -1,3 +1,4 @@
+import {place} from './city.ts'
 import { stopX } from './road.ts'
 // Waypoints stay on the two pavements even when calls pause a walk.
 export type Witness = {
@@ -33,7 +34,7 @@ export function pedestrianPath(i: number, seconds: number, trip: number, opening
     return { x: a ? 3.92 + 0.15 * (i % 3) : -9.04 - 0.25 * (i % 3), z: k - 5, yaw: t < length ? 0 : Math.PI }
   return {
     x: stopX(trip) + k,
-    z: a ? -27.43 + 0.26 * (i % 3) : -40.72 - 0.41 * (i % 3),
+    z: trip>=10?place(trip).road+(a?-1:1)*(7.34+.37*(i%3)):a ? -27.43 + 0.26 * (i % 3) : -40.72 - 0.41 * (i % 3),
     yaw: t < length ? Math.PI / 2 : -Math.PI / 2,
   }
 }

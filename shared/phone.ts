@@ -27,6 +27,7 @@ export function phonePaused(w: World) {
   return !!w.jail || ['places', 'prizes', 'morning', 'house'].includes(w.step) || w.zone === 3
 }
 export type Phone = {
+  asking?:boolean
   state: 'quiet' | 'text' | 'call' | 'talking' | 'seeking' | 'visit' | 'thanks' | 'home'
   talk?: {
     id: number

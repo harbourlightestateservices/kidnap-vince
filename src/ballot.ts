@@ -1,3 +1,4 @@
+import {prizeTip,replaces} from '../shared/gear'
 import { kitIcon } from './propIcon'
 import { cfg, colors, costumes, costumeIcons, names, rides, wear, type RoomState } from '../shared/data'
 import { rideLabel } from '../shared/fleet'
@@ -48,8 +49,8 @@ function risk(stats: { sus: number; visibility: number; delay: number }) {
   return `<span class="risk"><span>Start Sus ${signed(stats.sus)}</span><span>Visibility ${signed(stats.visibility)}</span><span>Drink effect ${signed(stats.delay, true)}%</span></span>`
 }
 function performanceStats(id: number) {
-  const { speed, turn } = vehicleStats[id]
-  return `${Math.round(speed * 3.6)} km/h · Handling ${Math.round((turn * 180) / Math.PI)}°/s`
+  const { speed, turn, grip, brake } = vehicleStats[id]
+  return `${Math.round(speed * 3.6)} km/h · Handling ${Math.round((turn * 180) / Math.PI)}°/s<span class="roadTest">Stops in ${(speed*speed/(2*brake)).toFixed(1)} m · ${grip>10?'High grip':grip>8.3?'Balanced grip':'Loose tail'}</span>`
 }
 export function quickRide(id: number) {
   return `<div class="quickStats">${rideIcon(id)}<span>${performanceStats(id)}</span>${risk(vehicleStats[id])}</div>`
@@ -108,7 +109,7 @@ export function ballot(s: RoomState, me: string, picked: number | undefined, sec
   const locked = watching || s.locked.includes(me) || s.votesDone
   const voters = s.players.filter((p) => p.id !== 'Vince' && p.nick).length
   const help = [
-    'Higher handling turns faster. A stronger drink effect slows Sus more while aboard.',
+    'Braking distance is from top speed. More grip means less slide. Drink effect slows Sus while aboard.',
     'Drink effect and visibility apply all day. Use your ability once from the Pack.',
     'One kit for everyone. Each player gets one use from the Pack, separate from pocket loot.',
   ][r]
@@ -145,19 +146,28 @@ export function draft(
   const current = normalVisibility(s, mineIndex)
   const extra = (id: number) =>
     mineIndex < 0 ? wear[id].rating : normalVisibility(s, mineIndex, id) - current
+  const loot = (id:number) => {
+    const delta=extra(id)
+    const label=delta>0?'+'+delta:delta<0?'−'+Math.abs(delta):'±0'
+    if(!s.world?.city)return '<small>Visibility '+label+'</small>'
+    const swap=mineIndex<0?undefined:replaces(s.players[mineIndex].gear,id)
+    return '<small class="'+(delta<=0?'subtle':'')+'">Visibility '+label+'</small>'+
+      '<span class="tipBadge">+$'+prizeTip(id)+'</span>'+
+      (swap===undefined?'':'<span class="swapBadge" title="Replaces '+wear[swap].name+'">↻ '+wear[id].slot+'</span>')
+  }
   const message = mine ? 'Your pick!' : `${s.turn} is choosing`
   const next = s.order[index + 1] === me ? 'You’re next! ' : ''
   const last = s.order[index - 1]
   const recent = s.draftPicks?.[last]
   const summary =
     recent == null
-      ? 'Visibility raises detection and bedroom noise.'
+      ? s.world?.city?'Louder prizes pay more. ↻ swaps what you’re wearing.':'Visibility raises detection and bedroom noise.'
       : s.draftTimeouts?.includes(last)
         ? `Time up · ${last === me ? 'You' : last} got ${wear[recent].name}`
         : `${last} picked ${wear[recent].name}`
   return `<section class="sheet draft decisions ${mine ? 'myPick' : ''}">
     ${decisionClock(`Bag of Shame · Pick ${index + 1} / ${s.order.length}`, message, seconds)}
-    <div class="draftNote"><b>${next}${cfg.draft / 1000}s per pick · Random at zero</b><span>${me ? `Visibility ${current}/${visibilityMax}` : 'Spectating'}</span></div>
+    <div class="draftNote"><b>${next}${cfg.draft / 1000}s per pick · Random at zero</b><span>${me ? `Visibility ${current}/${visibilityMax}${s.world?.city?' · $'+s.players[mineIndex]?.cash:''}` : 'Spectating'}</span></div>
     <ol class="pickOrder" aria-label="Pick order">${s.order
       .map((name, n) => {
         const taken = s.draftPicks?.[name]
@@ -174,7 +184,7 @@ export function draft(
       .map(
         (id) => `<button class="tile" data-wear="${id}" ${mine ? '' : 'disabled'}>
       <span class="gearPreview">${prizeArt(id)}</span><b>${id === 9 ? `<span class="sashText">${wear[id].name}</span><span class="sashShort">Party sash</span>` : wear[id].name}</b>
-      <small>Visibility +${extra(id)}</small>
+      ${loot(id)}
     </button>`,
       )
       .join('')}</div>

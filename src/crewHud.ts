@@ -1,6 +1,12 @@
+import {pickupIcon} from './propIcon'
+import {props,names as cast} from '../shared/data'
+import {effectText} from '../shared/party'
+import {perceivedProp} from '../shared/buzz'
+import {usableBag,limitUse,canSendCash} from '../shared/commerce'
 import { kitIcon } from './propIcon'
 import type { RoomState } from '../shared/data'
-import { gates, laps, type World } from '../shared/sim'
+import type { World } from '../shared/sim'
+import { kartHUD } from './kart-hud'
 import { detectionFactor, visibility, visibilityMax, outfitStats, kits } from '../shared/loadout'
 import { susRate, lostCount, beers, blackoutUnits } from '../shared/buzz'
 import { prefs } from './audio'
@@ -85,7 +91,7 @@ function build() {
     template('suspicion', 'Group Sus', 100) + template('personal', 'Visibility', visibilityMax)
   $('fp').insertAdjacentHTML(
     'beforeend',
-    '<button id="pack" aria-expanded="false" aria-controls="contents"></button><div id="contents" hidden><strong>YOUR PACK · ONE USE EACH</strong><button data-role="kit"><b id="kitName"></b><span id="kitText"></span></button><button data-role="outfit"><b id="perkName"></b><span id="perkText"></span></button><div id="packRates"><b id="clockHelp"></b><div id="drinkHelp"></div><div id="riskHelp"></div></div></div><div id="lights" hidden><span></span><span></span><span></span><b id="startCount"></b></div><div id="lap" hidden></div>',
+    '<button id="pack" aria-expanded="false" aria-controls="contents"></button><div id="contents" hidden><strong>SUPPLIES · ONE USE EACH</strong><button data-role="kit"><b id="kitName"></b><span id="kitText"></span></button><button data-role="outfit"><b id="perkName"></b><span id="perkText"></span></button><div id="satchel"></div><div id="packRates"><b id="clockHelp"></b><div id="drinkHelp"></div><div id="riskHelp"></div></div></div><div id="lights" hidden><span></span><span></span><span></span><b id="startCount"></b></div><div id="lap" hidden></div>',
   )
   $('pack').onclick = () => togglePack()
 }
@@ -93,6 +99,7 @@ export function togglePack(show?: boolean) {
   const el = $('contents')
   if (!el) return
   el.hidden = !(show ?? el.hidden)
+  if(!el.hidden&&document.pointerLockElement)document.exitPointerLock()
   $('pack').setAttribute('aria-expanded', String(!el.hidden))
 }
 function talk(w: World, now: number) {
@@ -170,7 +177,24 @@ export function crewHUD(s: RoomState, w: World, i: number, now: number, touch: b
     w.step === 'places' ||
     w.step === 'prizes'
   if ($('pack').hidden) togglePack(false)
-  label('pack', 'Pack ' + (2 - Number(!!me.kitUsed) - Number(!!me.outfitUsed)))
+  label('pack', 'Pack ' + (2 - Number(!!me.kitUsed) - Number(!!me.outfitUsed)+(me.bag?.length??0)))
+  const slot=$('satchel')
+  const friends=cast.map((_,n)=>n).filter(n=>canSendCash(s,i,n))
+  const signature=[touch,me.cash,me.bag,p.held,me.safetyPass,me.slippers,me.silent,p.gift,usableBag(w,i),w.city?.target,limitUse(w,i,10),p.buzz?.doses,p.buzz?.shift,friends].join('/')
+  if(slot.dataset.key!==signature){
+    slot.dataset.key=signature
+    const passive=[me.safetyPass?'Escape ready':'',me.slippers?'Quiet soles':'',me.silent?'Silent mode':'',p.gift].filter(Boolean)
+    const full=(me.bag?.length??0)>=4
+    slot.innerHTML=w.city?'<strong>$'+me.cash+' · BAG '+(me.bag?.length??0)+'/4</strong>'+
+      (passive.length?'<span>'+passive.join(' · ')+'</span>':'')+
+      (me.bag??[]).map((n,j)=>{
+        const id=perceivedProp(p,n),restricted=limitUse(w,i,n)
+        return '<button data-role="bag:'+j+':'+n+'" '+(usableBag(w,i)&&!restricted?'':'disabled')+'><b>'+
+          (touch?'':j+1+' · ')+pickupIcon(id)+' Use '+props[id]+'</b><span>'+(restricted?'Use on foot outside':effectText(id,p.buzz?.doses))+'</span></button>'
+      }).join('')+
+      (p.held<0||!usableBag(w,i)?'':'<button data-role="stow:'+p.held+'" '+(full?'disabled':'')+'><b>'+(full?'Bag full':'Pack '+props[perceivedProp(p,p.held)]+' for later')+'</b></button>')+
+      (friends.length?'<div class="donate">'+friends.map(j=>'<button data-role="share:'+j+'" '+((me.cash??0)<5?'disabled':'')+'>Give '+cast[j]+' $5</button>').join('')+'</div>':''):''
+  }
   const title = $('kitName')
   const key = String(s.kit ?? 0) + touch
   if (title.dataset.kit !== key) {
@@ -182,16 +206,6 @@ export function crewHUD(s: RoomState, w: World, i: number, now: number, touch: b
   label('perkText', me.outfitUsed ? 'Used' : perk.detail)
   ;($('contents').children[1] as HTMLButtonElement).disabled = !!me.kitUsed
   ;($('contents').children[2] as HTMLButtonElement).disabled = !!me.outfitUsed
-  const start = w.step === 'grid' && w.trackStart > 0,
-    green = w.step === 'race' && now - w.since < 1400
-  $('lights').hidden = !start && !green
-  if (start || green) {
-    const sec = Math.max(1, Math.min(3, Math.ceil((w.trackStart - now) / 1000)))
-    $('lights').dataset.signal = green ? 'green' : sec > 1 ? 'red' : 'amber'
-    label('startCount', green ? 'GO!' : String(sec))
-  }
-  $('lap').hidden = p.kart < 0 || w.step !== 'race' || !!p.finish
-  if (!$('lap').hidden)
-    label('lap', 'LAP  ' + Math.min(laps, 1 + Math.floor(Math.max(0, p.gate) / gates)) + ' / ' + laps)
+  kartHUD(w, p, now, touch)
   return talk(w, now)
 }

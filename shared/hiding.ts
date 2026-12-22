@@ -1,3 +1,6 @@
+import {crossDistance,crossRoads,streets,summitZ} from './blocks.ts'
+import {places} from './city.ts'
+import {atYard} from './blocks.ts'
 import { garages } from './getaway.ts'
 import { covers, dist, stopX, track, roadZ, type Point, type World } from './sim.ts'
 
@@ -52,10 +55,13 @@ export function landmarks() {
     add(-9.25, z + 1, 'Recycling bin')
   }
   for (let x = 0; x < stopX(9) + 14; x += 14) {
-    if (!garages.some((center) => Math.abs(x - center) < 22))
+    if (crossDistance(x)>9&&!garages.some((center) => Math.abs(x - center) < 22))
       add(x, roadZ(x) - 7.65, x % 28 ? 'Dumpster' : 'Bush', Math.PI)
     if (x > 12 && !Array.from({ length: 10 }, (_, j) => stopX(j)).some((a) => Math.abs(x - a) < 9))
-      add(x, roadZ(x) + 7.23, 'Bush')
+      {
+       const along=x===714?x+4:x
+       add(along, roadZ(along) + 7.23, 'Bush')
+      }
   }
   for (let n = 0; n < 12; n++) {
     const q = track(n * 12.85, 14.77)
@@ -70,6 +76,19 @@ export function landmarks() {
     }
     if (j === 2) for (const [dx, z] of covers) add(x + dx, z, 'Bunker')
     if (j === 6) add(x + 1.56, -18, 'Recycling bin')
+  }
+  for(const road of streets){
+    for(let x=109;x<1790;x+=13){
+      if(crossDistance(x)<10||places.some(q=>q.road===road&&Math.abs(q.x-x)<3.4))continue
+      const d=x%2?1:-1
+      if(d<0&&atYard(x,road,1))continue
+      add(x,road+d*9.1,x%5===1?'Closet':x%3?'Dumpster':'Bush',d>0?0:Math.PI)
+    }
+  }
+  for(const x of crossRoads)for(let z=summitZ+18;z<roadZ(x)-12;z+=17){
+    if(streets.some(r=>Math.abs(r-z)<=12))continue
+    const d=z%2?1:-1
+    add(x+9.3*d,z,z%4?'Bush':'Dumpster',-d*Math.PI/2)
   }
   return (map = out)
 }

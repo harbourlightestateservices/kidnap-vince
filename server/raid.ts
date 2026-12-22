@@ -1,3 +1,5 @@
+import {lureRange} from '../shared/propRules.ts'
+import { streets,marketZ,nearestCross,east } from '../shared/blocks.ts'
 import {
   doorway,
   guarded,
@@ -47,7 +49,7 @@ import type { Street } from './street.ts'
 const point = (p: Point) => ({ x: p.x, z: p.z })
 const offset = (p: Point, x: number, z: number) => ({ x: p.x + x, z: p.z + z })
 const free = (w: World, p: Point) => canWalk(p, w.van, w) && !insideCover(w, p)
-const playable = (w: World) => !['squad', 'places', 'prizes', 'morning'].includes(w.step)
+const playable = (w: World) => !(w.city&&w.step==='house') && !w.festival?.results && !['squad', 'places', 'prizes', 'morning'].includes(w.step)
 function nearest(w: World, to: Point) {
   if (free(w, to)) return point(to)
   for (let n = 1; n <= 30; n++)
@@ -120,7 +122,17 @@ function hidingRoute(w: World, p: Point) {
 function deployment(w: World, lead: Point, flight: boolean) {
   const x = stopX(w.trip)
   let mode: Arrival, approach: Point[]
-  if (w.stop === 6 && lead.z > -25) {
+  if (w.city&&lead.z<roadZ(lead.x)-12) {
+    mode=flight?'helicopter':'van'
+    const row=streets.find(z=>Math.abs(lead.z-z)<15)
+    if(row===undefined) {
+      const x=nearestCross(lead.x),dir=lead.z<marketZ-5?1:-1
+      approach=[{x:x+dir*2.5,z:lead.z+dir*42},{x:x+dir*2.5,z:lead.z+dir*9}]
+    }else{
+      const dir=lead.x>east-44?-1:1,z=row+(lead.z<row?2.8:-2.8)
+      approach=[{x:lead.x+dir*42,z},{x:lead.x+dir*9,z}]
+    }
+  } else if (w.stop === 6 && lead.z > -25) {
     mode = 'boat'
     approach = [
       { x: x + 4.7, z: 21 },
@@ -206,6 +218,10 @@ export class Raid {
     this.pressure = 0
   }
   private previous?: Arrival
+  clockState(){return {cooldown:this.cooldown,pressure:this.pressure,threshold:this.threshold,previous:this.previous}}
+  restoreClock(clock:ReturnType<Raid['clockState']>){
+    this.cooldown=clock.cooldown;this.pressure=clock.pressure;this.threshold=clock.threshold;this.previous=clock.previous
+  }
   constructor(private street: Street) {}
   private get w() {
     return this.street.w
@@ -220,6 +236,14 @@ export class Raid {
       p = w.people[i]
     if (!w.raid || !active(s.players[i]) || this.pending.has(i)) return
     this.release(i, w.raid)
+    if(s.players[i].safetyPass){
+      delete s.players[i].safetyPass
+      w.raid.exposure[i]=0
+      if(w.raid.escaped)w.raid.escaped[i]=true
+      p.hiddenUntil=Math.max(p.hiddenUntil??0,this.now+7000)
+      this.street.say(s.players[i].id+' used a clean getaway • Safe this raid')
+      return
+    }
     p.speed = 0
     p.arrests = (p.arrests || 0) + 1
     rings.start(i, 'swat', 0.64 + 0.145 * (p.arrests - 1))
@@ -595,7 +619,7 @@ export class Raid {
     o.alert = !!target || !!inspecting
     // Avoid converging into a single stack when the whole team hears
     // the same sound. Keep a second and third officer sweeping their lanes.
-    const lure = w.effects?.find((e) => [1, 13, 14, 23, 27].includes(e.id) && dist(e, o) < 12)
+    const lure = w.effects?.find((e) => e.end>now && dist(e, o) < lureRange(e.id))
     const clue = !inspecting && (target || noisy || lure)
     const occupied =
       clue &&

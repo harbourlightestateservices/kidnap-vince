@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { giftPrice } from '../shared/commerce'
 import { approachMs, shops, visitMs, type Gift } from '../shared/gifts'
 import { phonePaused, wifeOf, partnerLook } from '../shared/phone'
 import { clamp, dist, roadZ, type World } from '../shared/sim'
@@ -58,7 +59,7 @@ function counter(kind: Gift) {
     flowers ? '#993352' : '#542b36',
     '#ffedb5',
   )
-  plate(g, '1  GIFT VOUCHER', 0, 0.58, -0.01, 2.18, 0.36, Math.PI, '#203d44')
+  plate(g, (flowers ? 'BOUQUET  $' : 'GIFT BOX  $') + giftPrice[kind], 0, 0.58, -0.01, 2.18, 0.36, Math.PI, '#203d44')
   return g
 }
 function partner(i: number) {

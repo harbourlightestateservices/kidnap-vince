@@ -17,7 +17,7 @@ const fabric = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 
 const metal = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.49, metalness: 0.26 })
 const partCache = new Map<string, T.Mesh>()
 type Build = (g: T.Group) => void
-function part(parent: T.Object3D, key: string, build: Build, mat = fabric) {
+export function part(parent: T.Object3D, key: string, build: Build, mat = fabric) {
   let sample = partCache.get(key)
   if (!sample) {
     const root = new T.Group(),
@@ -94,17 +94,17 @@ function loft(g: T.Group, c: number, rows: Row[], fold = 0, count = 18) {
   return m
 }
 const darken = (c: number, k: number) => new T.Color(c).multiplyScalar(k).getHex()
-const skin = [0xc28865, 0x91573a, 0xe1b28f, 0x75432e, 0xde9f74, 0xbd8567, 0xcc8d65]
-const coats = [0xab452e, 0x20656d, 0xcc8a30, 0x516280, 0x577455, 0x66334a, 0x6e98ac]
+const skin = [0xc28865, 0x91573a, 0xe1b28f, 0x75432e, 0xde9f74, 0xbd8567, 0xcc8d65, 0x925638]
+const coats = [0xab452e, 0x20656d, 0xcc8a30, 0x516280, 0x577455, 0x66334a, 0x6e98ac, 0x483167]
 const cloth = [0x333e4a, 0x3c4549, 0x273542]
-const trousers = [0x324258, 0x41434e, 0x3d5560, 0x62544a, 0x394153, 0x283747, 0x252935]
+const trousers = [0x324258, 0x41434e, 0x3d5560, 0x62544a, 0x394153, 0x283747, 0x252935, 0x222033]
 const fade = (a: number, b: number, t: number) => {
   const n = clamp((t - a) / (b - a), 0, 1)
   return n * n * (3 - 2 * n)
 }
-function civilianHead(g: T.Group, id: number) {
+function civilianHead(g: T.Group, id: number,neutral=false) {
   const face = skin[id],
-    hair = [0x462e24, 0x211b19, 0x644232, 0x231a1b, 0x8a7157, 0x39241b, 0x39261e][id],
+    hair = [0x462e24, 0x211b19, 0x644232, 0x231a1b, 0x8a7157, 0x39241b, 0xbfc0b6, 0x201820][id],
     lip = darken(face, 0.5)
   const facial = loft(
     g,
@@ -213,8 +213,8 @@ function civilianHead(g: T.Group, id: number) {
       }
     }
   }
-  if (id === 2 || id === 5) {
-    const hat = id === 2 ? 0x332d26 : 0x743d30
+  if (id === 2) {
+    const hat = 0x21374d
     loft(
       g,
       hat,
@@ -244,7 +244,32 @@ function civilianHead(g: T.Group, id: number) {
     ball(g, hair, 0, 0.015, -0.065, 0.088, 0.101, 0.06)
     for (const d of sides) ball(g, hair, 0.084 * d, 0.042, -0.016, 0.013, 0.05, 0.057)
     if (id === 1 || id === 3) ball(g, hair, 0, -0.024, -0.119, 0.064, 0.134, 0.054)
-    if (id === 4) for (const d of sides) ring(g, black, 0.036 * d, 0.007, 0.103, 0.027, 0.0027)
+    if (id === 4||id===6) for (const d of sides) ring(g, black, 0.036 * d, 0.007, 0.103, 0.027, 0.0027)
+  }
+  if(neutral&&id!==6&&id!==3)return
+  // Recognizable profiles at conversational distance.
+  if(id===0){
+    tube(g,0xfff6e2,0,.151,0,.121,.104)
+    for(let j=-1;j<=1;j++)ball(g,0xfff6e2,.067*j,.197,0,.083,.075,.115)
+  }else if(id===1){
+    tube(g,0xd7ab71,0,.079,0,.165,.023)
+    tube(g,0xefd898,0,.129,0,.105,.101)
+    tube(g,0xca6041,0,.114,0,.108,.031)
+  }else if(id===2){
+    box(g,0xffc949,0,.093,.107,.04,.041,.009,1)
+  }else if(id===3||id===6){
+    ball(g,hair,0,id===6?.096:.052,-.11,.073,.078,.065)
+    for(const d of sides){
+      ball(g,hair,d*.078,.031,-.045,.036,.094,.055)
+      ball(g,0xffdfa1,d*.086,-.053,.017,.012,.015,.012)
+    }
+    if(id===3)ball(g,0xf49da5,.091,.064,0,.029,.032,.037)
+    else box(g,black,0,.006,.106,.03,.005,.005)
+  }else if(id===7){
+    tube(g,0x211d2a,0,.101,0,.152,.029)
+    tube(g,0x31263e,0,.189,0,.109,.194)
+    tube(g,0xdd4264,0,.14,0,.112,.043)
+    box(g,0xffcb61,.072,.146,.088,.035,.037,.006).rotation.z=.76
   }
 }
 // Original helmet shell, fabric hood, wraparound tinted goggles and headset.
@@ -381,7 +406,7 @@ function patch(g: T.Group, y: number, z: number) {
     }),
   )
 }
-function jacket(g: T.Group, id: number, swat: boolean) {
+function jacket(g: T.Group, id: number, swat: boolean,neutral=false) {
   const shirt = swat ? cloth[id] : coats[id],
     band = darken(shirt, 0.55)
   loft(
@@ -421,6 +446,56 @@ function jacket(g: T.Group, id: number, swat: boolean) {
       const zip = group(g, d * 0.055, 0.441, 0.126)
       line(zip, 0xe6d9bf, [0, 0.037, -0.018], [0, -0.098, 0.03], 0.004)
       line(g, band, [d * 0.063, 0.075, 0.132], [d * 0.134, 0.144, 0.083], 0.007)
+    }
+    if(neutral)return
+    const cream=0xffebc2,red=0xe34d51,blue=0x30516a
+    if(id===0){
+      box(g,cream,0,.229,.143,.315,.452,.038)
+      for(const d of sides)line(g,cream,[d*.087,.477,.094],[d*.122,.291,.161],.024)
+      box(g,0x9f5340,0,.186,.169,.18,.117,.016)
+      box(g,cream,0,.219,.183,.148,.015,.012)
+    }else if(id===1){
+      for(const d of sides)line(g,black,[d*.129,.48,.082],[d*.066,.229,.161],.009)
+      box(g,black,0,.204,.174,.234,.147,.052,1)
+      tube(g,steel,0,.207,.225,.059,.079).rotation.x=pi/2
+      tube(g,blue,0,.207,.274,.044,.025).rotation.x=pi/2
+      box(g,cream,.089,.244,.207,.037,.018,.014)
+    }else if(id===2){
+      for(const d of sides){
+        box(g,0xf39a23,d*.117,.326,.132,.133,.317,.079,1)
+        box(g,cream,d*.117,.33,.179,.132,.046,.02)
+      }
+      box(g,black,0,.22,.188,.336,.027,.008)
+    }else if(id===3){
+      for(const d of sides)line(g,cream,[d*.095,.472,.084],[0,.239,.173],.009)
+      box(g,cream,0,.176,.161,.115,.138,.019)
+      box(g,0xe49b76,0,.212,.178,.097,.028,.012)
+      for(let j=-2;j<3;j++)ball(g,j%2?0xffb1c3:cream,-.162+.022*j,.362+Math.sin(j*4)*.022,.147,.03)
+    }else if(id===4){
+      for(const d of sides){
+        const a=group(g,d*.076,.292,.155)
+        a.rotation.z=-d*.18
+        box(a,cream,0,0,0,.113,.159,.014)
+        box(a,d===1?red:blue,0,.016,.011,.09,.086,.009)
+        box(a,cream,0,.016,.016,.047,.047,.007).rotation.z=.785
+      }
+    }else if(id===5||id===7){
+      box(g,cream,0,.362,.149,.142,.264,.024)
+      for(const d of sides){
+        box(g,id===5?black:0xe94f6f,d*.042,.458,.165,.076,.055,.028).rotation.z=-d*.24
+        box(g,id===5?0x382a37:black,d*.113,.359,.14,.069,.245,.043).rotation.z=-d*.4
+      }
+      if(id===5){
+        box(g,0xffcf50,-.141,.313,.168,.092,.041,.009)
+        for(const d of sides)box(g,0x9e3437,d*.133,.469,.015,.129,.035,.169)
+      }else{
+        box(g,cream,-.131,.314,.172,.062,.101,.013).rotation.z=.19
+        box(g,red,-.131,.326,.18,.033,.033,.007).rotation.z=.81
+      }
+    }else if(id===6){
+      tube(g,0x853940,0,.474,.014,.161,.083)
+      box(g,0xa43241,.061,.32,.167,.067,.301,.045).rotation.z=.195
+      box(g,cream,.084,.218,.198,.073,.022,.014)
     }
     if (id === 1 || id === 4) {
       line(g, 0x513722, [-0.19, 0.453, 0.058], [0.18, -0.016, 0.079], 0.016)
@@ -571,17 +646,18 @@ export class StreetPerson {
   constructor(
     public role: 'officer' | 'walker',
     public id: number,
+    neutral=false,
   ) {
     const armed = role === 'officer',
       c = armed ? cloth[id] : coats[id],
       denim = armed ? darken(c, 0.78) : trousers[id],
-      k = role + id
+      k = role + id+(neutral?" plain":"")
     this.root.name = armed ? 'SWAT officer' : 'Pedestrian'
-    const h = armed ? [1.006, 1.04, 0.981][id] : [1, 0.94, 1.034, 0.956, 0.984, 0.993, 0.92][id]
-    this.root.scale.set(armed ? [1.02, 1.05, 0.97][id] : [1.05, 0.89, 1.05, 0.91, 0.97, 1, 0.9][id], h, h)
+    const h = armed ? [1.006, 1.04, 0.981][id] : [1, 0.94, 1.034, 0.956, 0.984, 0.993, 0.92, 1.02][id]
+    this.root.scale.set(armed ? [1.02, 1.05, 0.97][id] : [1.05, 0.89, 1.05, 0.91, 0.97, 1, 0.9, 1.02][id], h, h)
     shade(this.root, 0, 0.035, 0.35, 0.226, 0.012)
-    part(this.torso, k + ' jacket', (g) => jacket(g, id, armed))
-    part(this.head, k + ' head', (g) => (armed ? helmet(g, id) : civilianHead(g, id)))
+    part(this.torso, k + ' jacket', (g) => jacket(g, id, armed,neutral))
+    part(this.head, k + ' head', (g) => (armed ? helmet(g, id) : civilianHead(g, id,neutral)))
     part(this.hips, k + ' hips', (g) =>
       loft(
         g,
@@ -757,7 +833,7 @@ export class StreetPerson {
     a.scale.y = this.v.length()
     a.quaternion.setFromUnitVectors(this.axis, this.v.normalize())
   }
-  pose(phase: number, stride: number, calling = 0, look = 0, escort = 0, opening = 0) {
+  pose(phase: number, stride: number, calling = 0, look = 0, escort = 0, opening = 0, greeting=0, cheer=false, performer=0,gesture=-1) {
     const wave = Math.sin(phase) * stride,
       armed = !!this.rifle
     this.hips.position.y = 1 - 0.046 * stride * (1 - Math.abs(wave))
@@ -807,9 +883,37 @@ export class StreetPerson {
           wrist.set(0.246, 0.31, 0.376)
         }
       }
+      if(greeting>0 && !armed && (j===1||cheer)){
+        const swing=Math.sin(phase*1.65)
+        this.elbow.lerp(this.v.set(.342*d,.322+.063*swing,.177),greeting)
+        wrist.lerp(this.v.set((.42+.092*swing)*d,.612+.038*swing,.26),greeting)
+        if(j===1)this.head.rotation.z+=swing*greeting*.096
+      }
       if (opening && j === 0) {
         this.elbow.lerp(this.v.set(-0.26, 0.16, 0.27), opening)
         wrist.lerp(this.v.set(-0.04, 0.19, 0.58), opening)
+      }
+      if(performer===9){
+        // Fingertips stay on the fretboard. The other arm strums across the strings.
+        const pick=Math.sin(phase*1.76)
+        this.elbow.set(d*.297,j?.122:.207,j?.031:.106)
+        if(j)wrist.set(.325+.039*Math.cos(phase*.51),.291+.009*Math.cos(phase*.51),.251)
+        else wrist.set(-.087+.018*pick,.223-.064*pick,.329)
+        this.head.rotation.x+=.046+.023*Math.sin(phase*.866)
+      }else if(performer===8&&j===0){
+        this.elbow.set(-.31,.2,.13)
+        wrist.set(-.125,.416,.293)
+      }else if(performer===10){
+        const side=gesture<0?.16*Math.sin(phase*.5):gesture===0?-.23:gesture===1?.23:0
+        const up=gesture<0?.11*Math.cos(phase*.52):gesture===2?.29:gesture===3?-.24:0
+        this.elbow.set(d*.312+side*.56,.18+up*.8,.11)
+        wrist.set(.223*d+side,.397+up,.373)
+      }else if(performer===11&&j===0){
+        this.elbow.set(-.31,.187,.074)
+        wrist.set(-.35,.028,.204)
+      }else if(performer===12&&j===0){
+        this.elbow.set(-.29,.116,.077)
+        wrist.set(-.231,.227,.348)
       }
       this.segment(this.arms[j], this.shoulder, this.elbow)
       this.segment(this.sleeves[j], this.elbow, wrist)

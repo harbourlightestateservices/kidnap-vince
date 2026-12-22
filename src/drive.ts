@@ -1,3 +1,11 @@
+import {roadAudio} from './road-audio'
+import {VisitHud} from './visitHud'
+import {restrooms} from '../shared/city'
+import {attendant,visiting,stallX,stallZ,stallBusy} from '../shared/visits'
+import { ShopView,shopOpen } from './shops'
+import { Atlas,atlasOpen,localChart,cityGoal,cityTip,onFootGPS } from './atlas'
+import { place } from '../shared/city'
+import { festivalKey, inFestival } from './festival'
 import { jailTarget } from '../shared/jail'
 import { jailHUD } from './jail'
 import { incidentTarget } from '../shared/incident'
@@ -10,7 +18,8 @@ import { overlayMarkup, standins, updateCheck } from './struggle'
 import { enterMs, searchSpot, spotKey } from '../shared/hiding'
 import { pickupIcon } from './propIcon'
 import { PhoneView } from './phone'
-import { activityHUD } from './activities'
+import { activityHUD, sportCue } from './activities'
+import { axePitch } from '../shared/activities'
 import { raidHUD } from './raid'
 import { bedroomHUD, bedroomHeading } from './bedrooms'
 import { bedroomTarget } from '../shared/bedrooms'
@@ -27,7 +36,8 @@ import {
   capacity,
   rideLabel,
 } from '../shared/fleet'
-import { laps, roadAim, roadBlocks, roadZ, boarder } from '../shared/sim'
+import { roadAim, roadBlocks, roadZ, boarder } from '../shared/sim'
+import { kartChart, kartGoal } from './kart-hud'
 import {
   pads,
   safePad,
@@ -75,6 +85,7 @@ const fine = matchMedia('(pointer:fine)').matches
 export function target(w: World, p: Driver, i: number): Point {
   if (w.incident) return incidentTarget(w, i)
   if (w.jail) return jailTarget(w, i)
+  if (w.city&&w.step==='road')return cityGoal(w,p)
   if (w.step === 'road' && (nearVenue(w, p) || (p.seat < 0 && dist(p, entrance(w)) < 33))) return entrance(w)
   if (p.seat < 0 && (w.step === 'road' || (w.step === 'hunt' && i !== 5)))
     return vehicleOf(w, rideOption(w, i)?.seat ?? bestSeat(w, p))
@@ -100,7 +111,7 @@ export function target(w: World, p: Driver, i: number): Point {
     return dist(v, q) < 12 ? q : roadAim(w, v, 14)
   }
   if (w.step === 'park' || w.step === 'grid') {
-    if (p.z < -22.68) return gate
+    if (p.z < -22.68) return { x: gate.x, z: -21.6 }
     const free = Array.from({ length: 6 }, (_, k) => k).filter((k) => !w.people.some((q) => q.kart === k))
     return grid(free.sort((a, b) => dist(grid(a), p) - dist(grid(b), p))[0] ?? 0)
   }
@@ -108,6 +119,10 @@ export function target(w: World, p: Driver, i: number): Point {
   return gate
 }
 export class Controls {
+  mirrorOn=localStorage.getItem('kvs.mirrorOn')==='1'
+  atlas=new Atlas(this)
+  visits=new VisitHud(this)
+  shops=new ShopView(this)
   state?: RoomState
   me = -1
   yaw = 0
@@ -163,19 +178,50 @@ export class Controls {
       const [yaw, pitch] = touch
         ? touchLook(dx, dy, innerWidth, stop === '4' || stop === '6')
         : [dx * 0.00245, -dy * 0.00224]
-      this.yaw = angle(this.yaw + yaw * this.sensitivity)
-      this.pitch = clamp(this.pitch + pitch * this.sensitivity, -1.24, 1.24)
+      const axe = stop === '4'
+      const fine = axe ? (touch ? .53 : .72) : 1
+      this.yaw = angle(this.yaw + yaw * this.sensitivity * fine)
+      this.pitch = clamp(this.pitch + pitch * this.sensitivity * fine, -1.24, 1.24)
+      if (axe && (this.state?.world?.people[this.me]?.tries ?? 0) < 9) {
+        this.yaw = angle(Math.PI + clamp(angle(this.yaw - Math.PI), -.175, .175))
+        this.pitch = clamp(this.pitch, .05, .448)
+      }
+      if(stop==='6' && this.state?.world?.people[this.me]?.carry===6)
+        this.pitch=clamp(this.pitch,-.546,.325)
+      if(stop==='8' && this.state?.world?.people[this.me]?.inside)
+        this.pitch=clamp(this.pitch,-.74,.33)
       if (touch) this.lookAt = performance.now()
     }
     addEventListener('keydown', (e) => {
       if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock()
       if (!can() || e.repeat || e.ctrlKey || e.metaKey) return
+      if(shopOpen()){this.shops.key(e.code);e.preventDefault();return}
+      if (!atlasOpen()&&this.visits.key(e.code)){e.preventDefault();return}
+      if (atlasOpen()){
+       if(e.code==='Escape'||e.code==='KeyM'){this.atlas.close();e.preventDefault()}
+       return
+      }
+      if(e.code==='KeyM'&&this.state?.world?.city&&!inFestival(this.state)){this.atlas.toggle();e.preventDefault();return}
       const timing = controlRing(this.state?.world, this.me)
       if (timing && (e.code === 'KeyE' || e.code === 'Space')) {
         e.preventDefault()
         audio()
         this.act(ringInput(timing))
         return
+      }
+      if(e.code==='KeyI'&&$('pack')&&!$('pack').hidden){
+        if(!e.repeat)togglePack()
+        e.preventDefault()
+        return
+      }
+      if($('contents')&&!$('contents').hidden){
+        if(e.code==='Escape'){togglePack(false);e.preventDefault();return}
+        const slot=/^(?:Digit|Numpad)([1-4])$/.exec(e.code)
+        if(slot){
+          if(!e.repeat)$('satchel')?.querySelectorAll<HTMLButtonElement>('[data-role^="bag:"]')[Number(slot[1])-1]?.click()
+          e.preventDefault()
+          return
+        }
       }
       if (e.code === 'KeyP') {
         e.preventDefault()
@@ -189,6 +235,19 @@ export class Controls {
       if (e.code === 'Escape' && $('cell') && !$('cell').hidden) {
         this.phone.toggle()
         return
+      }
+      if(inFestival(this.state)){
+        if(e.code==='Tab'||e.metaKey||e.altKey)return
+        e.preventDefault()
+        if(!timing&&$('cell')?.hidden&&$('contents')?.hidden){
+          this.held.add(e.code)
+          festivalKey(e.code,true)
+        }
+        return
+      }
+      if(e.code==='KeyC'){
+        const p=this.state?.world?.people[this.me]
+        if(p&&(p.seat>=0||p.kart>=0)){this.switchView();e.preventDefault();return}
       }
       const bind: Record<string, string> = {
         KeyK: 'kit',
@@ -250,7 +309,10 @@ export class Controls {
         if (e.code === 'KeyQ') this.face()
       }
     })
-    addEventListener('keyup', (e) => this.held.delete(e.code))
+    addEventListener('keyup', (e) => {
+      this.held.delete(e.code)
+      if(inFestival(this.state))festivalKey(e.code,false)
+    })
     const release = () => this.release()
     addEventListener('orientationchange', release)
     addEventListener('pagehide', release)
@@ -296,14 +358,9 @@ export class Controls {
       if (!can()) return
       const fp = $('fp')
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-role]')
-      if (!(e.target as HTMLElement).closest('#pack,#contents')) togglePack(false)
-      if (el?.closest('#contents')) {
-        if (!el.matches(':disabled')) {
-          this.act(el.dataset.role!)
-          togglePack(false)
-        }
-        return
-      }
+      // The pack scrolls. Only a completed click spends an item or an ability.
+      if((e.target as HTMLElement).closest('#contents'))return
+      if (!(e.target as HTMLElement).closest('#pack')) togglePack(false)
       let role = el?.dataset.role
       if (!el || !role || el.matches(':disabled') || (e.pointerType === 'mouse' && e.button !== 0)) return
       const finger = e.pointerType !== 'mouse'
@@ -363,6 +420,7 @@ export class Controls {
         touches.set(e.pointerId, { x: e.clientX, y: e.clientY, role: 'pocket:' + role })
         return
       }
+      if(role==='camera'){this.switchView();return}
       if (role === 'centre') this.face()
       else if (!['joy', 'look', 'use', 'Space', 'KeyW', 'KeyS'].includes(role)) {
         if (el.closest('#partyActions div')) {
@@ -464,6 +522,10 @@ export class Controls {
     document.addEventListener('pointerup', up)
     document.addEventListener('pointercancel', up)
     document.addEventListener('lostpointercapture', up)
+    document.addEventListener('click',e=>{
+      const b=(e.target as HTMLElement).closest<HTMLButtonElement>('#contents [data-role]')
+      if(b&&!b.disabled&&b.dataset.role){this.act(b.dataset.role);togglePack(false)}
+    })
     document.addEventListener('input', (e) => {
       const target = e.target as HTMLInputElement
       if (target.id === 'sensitivity') {
@@ -489,6 +551,14 @@ export class Controls {
       } else if ($('fp')?.classList.contains('arrest')) this.display()
     }, 60)
   }
+  private switchView() {
+    const w=this.state?.world,p=w?.people[this.me]
+    if(!w||!p||w.raid||w.jail||w.incident||(p.seat<0&&p.kart<0))return
+    this.mirrorOn=!this.mirrorOn
+    try{localStorage.setItem('kvs.mirrorOn',this.mirrorOn?'1':'0')}catch{}
+    this.face(false)
+    this.display()
+  }
   active() {
     const s = this.state,
       p = s?.players[this.me]
@@ -506,7 +576,8 @@ export class Controls {
     )
   }
   private goal(w: World, p: Driver, i: number) {
-    if (p.phone?.state === 'seeking' && !p.phone.paused && !p.gift) return closestShop(p)
+    if (w.jail) return jailTarget(w,i)
+    if (p.phone?.state === 'seeking' && !p.phone.paused && !p.gift) return closestShop(p,!!w.city)
     if (this.guideDriver(w, i)) {
       const q = rel(w.van, p)
       return local(w.van, ...vanApproach(q.x, q.z))
@@ -517,18 +588,50 @@ export class Controls {
     const w = this.state?.world,
       p = w?.people[this.me]
     if (!w || !p) return
+    const guest=visiting(w,this.me)
+    if(guest){
+       const wc=restrooms.includes(guest.place)
+       const side=guest.x<0?-1:1,dir=wc&&stallBusy(w.city!,guest.place,side)?-side:side
+       this.yaw=toward(guest,wc?{x:dir*stallX,z:stallZ}:{x:0,z:-3.4})
+       this.pitch=wc?-.14:-.075
+       if(send)this.flush()
+       return
+    }
     this.yaw = p.seat >= 0 || p.kart >= 0 ? 0 : toward(p, this.goal(w, p, this.me))
     this.pitch = p.seat >= 0 || p.kart >= 0 ? -0.12 : -0.2
     if (w.step === 'house' && p.inside) this.pitch = -0.42
+    if (w.step==='activity'&&p.inside&&w.stop===6) {
+      this.yaw=p.work?p.angle:Math.PI
+      this.pitch=p.work?(p.extra-11)/14:-.23
+    }
+    if (w.step==='activity'&&p.inside&&w.stop===8) {
+      this.yaw=Math.PI
+      this.pitch=-.36
+    }
+    if (w.step==='activity'&&p.inside&&w.stop===4) {
+      this.yaw=Math.PI
+      this.pitch=axePitch(1.65)
+    }
     if (send) this.flush()
   }
   act(id = '') {
     if (!this.active()) return
-    this.flush(id || this.use)
+    const cmd=id||this.use
+    if(cmd==='cast'){
+      const w=this.state?.world
+      const p=w?.people[this.me]
+      if(w?.step==='activity'&&w.stop===6&&p?.carry===6&&!p.work&&-Math.cos(this.yaw)<.52){
+        this.face()
+        return
+      }
+    }
+    if (cmd === 'reset' && this.state?.world?.step === 'race') this.face(false)
+    if(cmd.startsWith('local:'))return this.shops.begin(cmd)
+    this.flush(cmd)
   }
   flush(use = '') {
     if (!this.active()) return
-    if (this.held.has('Track') || (this.held.has('TrackGrab') && this.state?.world?.chase)) this.face(false)
+    if ((this.state?.world?.jail && this.held.has('KeyQ')) || this.held.has('Track') || (this.held.has('TrackGrab') && this.state?.world?.chase)) this.face(false)
     const match = (...codes: string[]) => Number(codes.some((c) => this.held.has(c)))
     const u = {
       seq: ++this.seq,
@@ -544,9 +647,17 @@ export class Controls {
     this.send('control', u)
   }
   set(s: RoomState | undefined, id: string) {
+    if(this.state?.lesson?.instance!==s?.lesson?.instance){
+      this.atlas.close()
+      this.shops.close()
+      if($('contents'))togglePack(false)
+    }
     this.state = s
     this.me = names.indexOf(id)
     if (!s?.world || s.phase !== 'WORLD') {
+      this.atlas.close()
+      this.shops.close()
+      this.visits.clear()
       if (this.key && document.pointerLockElement) document.exitPointerLock()
       this.key = ''
       this.deferredNotice = ''
@@ -560,7 +671,9 @@ export class Controls {
     const mode = p
       ? [
           this.me,
+          s.lesson?.page,s.lesson?.instance,
           w.trip,
+          visiting(w,this.me)?.place,
           !!w.jail,
           !!w.incident,
           !!w.raid?.pursuit?.boarded[this.me],
@@ -576,14 +689,20 @@ export class Controls {
     if (nextInput !== this.inputMode) {
       // Cancel the approach throttle when the garage takes over. A fresh press
       // while parked still revs the engine and can give the crew away.
-      if (this.inputMode && (this.mode !== mode || parking || $('fp')?.classList.contains('touch')))
+      // Let a held Go pedal launch from the grid. All seat, raid and
+      // pointer ownership changes still cancel the previous input.
+      const green = w.step === 'race' && p?.kart >= 0 &&
+        this.inputMode === [mode, p?.ring?.id, 'grid', !!w.chase, this.active(), parking].join('/')
+      if (this.inputMode && !green && (this.mode !== mode || parking || $('fp')?.classList.contains('touch')))
         this.release(false)
       this.inputMode = nextInput
     }
     if (this.mode !== mode || (!this.key && w.step === 'meet')) {
       const board = this.mode !== '' && p && (p.seat >= 0 || p.kart >= 0 || w.raid?.pursuit?.boarded[this.me])
-      this.yaw = board ? 0 : !w.raid && p?.inside && [4, 6, 8].includes(w.stop) ? Math.PI : (p?.yaw ?? 0)
-      this.pitch = board ? -0.15 : !w.raid && p?.inside && w.stop === 4 ? 0.13 : (p?.pitch ?? 0)
+      // Restore the actual aim after check-in, a patrol interruption or a reconnect.
+      const here=visiting(w,this.me)
+      this.yaw = board ? 0 : (here?.yaw??p?.yaw ?? 0)
+      this.pitch = board ? -0.15 : (here?.pitch??p?.pitch ?? 0)
       if (w.step === 'house' && p?.inside && this.pitch > -0.2) this.pitch = -0.27
       this.mode = mode
     }
@@ -605,7 +724,7 @@ export class Controls {
       this.axis = [0, 0]
       $('ui').innerHTML =
         `<section id="fp" class="${fine ? '' : 'touch'}"><div class="padlook" data-role="look"></div>
- <div id="journey"><small id="where"></small><strong id="task"></strong><div id="goal"></div><div id="jailHint"></div></div>
+ <div id="journey"><small id="where"></small><strong id="task"></strong><div id="goal"></div><div id="jailHint"></div><button id="sideMission" hidden></button></div>
  <div class="vitals"><div id="stats"></div><button data-act="settings" aria-label="Settings">⚙</button></div>
  <canvas id="map" width="300" height="200"></canvas><div id="navpoint"></div>
  <i class="cross"></i><div id="notice" role="status"></div><div id="action"></div><div id="gauge"></div><div id="guide"></div>
@@ -617,10 +736,14 @@ export class Controls {
  <button id="rideToggle" aria-keyshortcuts="X" hidden><kbd>X</kbd><span></span></button>
  ${overlayMarkup}<div id="aux"></div><button id="use" data-role="use"></button><div id="scores"></div></section>`
     }
-    const noise = [w.doors.join(), p?.seat, p?.kart, p?.held, w.disco, p?.tag, w.step, w.message].join('/')
-    if (this.lastSound && noise !== this.lastSound)
+    $('sideMission').onclick=()=>this.atlas.toggle()
+    const playing = w.step==='activity' && p?.inside && w.goal && [2,4,6,8].includes(w.stop)
+    const cue = playing ? sportCue(w.stop,p) : ''
+    const noise = playing ? [w.stop,p?.tag,p?.tries,w.stop===2?p?.extra:''].join('/') :
+      [w.doors.join(), p?.seat, p?.kart, p?.held, w.disco, p?.tag, w.step, w.message].join('/')
+    if (this.lastSound && noise !== this.lastSound && (!playing || cue))
       sound(
-        w.message.includes('squeee') || p?.tag.includes('stirring')
+        cue ? cue : w.message.includes('squeee') || p?.tag.includes('stirring')
           ? 'squeak'
           : w.step === 'squad'
             ? 'ENCOUNTER'
@@ -637,6 +760,9 @@ export class Controls {
     const s = this.state,
       w = s?.world
     if (!s || !w || !$('fp')) return
+    this.atlas.update()
+    this.shops.update()
+    this.visits.update()
     crewStrip(s, this.me, this.portraits)
     updateCheck(s, this.me, $('fp').classList.contains('touch'))
     standins(s, this.me, this.portraits)
@@ -662,8 +788,15 @@ export class Controls {
       }
       return
     }
-    const i = this.active() ? this.me : Math.max(0, s.players.findIndex(active)),
+    const i = this.active() ? this.me : w.jail?.leader??Math.max(0, s.players.findIndex(active)),
       p = w.people[i]
+    if(inFestival(s)){
+      this.use=''
+      this.phone.update(w,i,this.clock(),this.active())
+      crewHUD(s,w,i,this.clock(),touch,this.active())
+      buzzHUD(w,this.active()?i:-1,this.clock())
+      return
+    }
     const interactionReady =
       !w.incident || (this.clock() >= p.stamp && (p.seat >= 0 || this.clock() >= w.incident.ready))
     const a = this.active() && interactionReady ? action(w, i, s) : undefined,
@@ -679,8 +812,9 @@ export class Controls {
           w.step === 'road' ||
           (w.step === 'hunt' && !w.hunt?.parked[fleetId] && !w.hunt?.pulling[fleetId])),
       racing = p.kart >= 0 && w.step === 'race',
+      launching = p.kart >= 0 && w.step === 'grid' && !!w.trackStart,
       tied = racing && w.people.some((q) => q !== p && q.kart >= 0 && compareKarts(q, p) === 0),
-      vehicle = drive || racing || !!skiing
+      vehicle = drive || (racing && !p.finish) || launching || !!skiing
     this.use = a?.id || ''
     const now = this.clock(),
       time = Math.max(0, Math.ceil((w.limit - now) / 1000)),
@@ -729,24 +863,10 @@ export class Controls {
           : 'Follow the gold route · dodge roadworks'
         : w.step === 'park' || w.step === 'grid'
           ? w.trackStart
-            ? 'Start in ' + Math.min(3, Math.max(1, Math.ceil((w.trackStart - now) / 1000)))
+            ? launching ? (touch ? 'Hold Go' : 'Hold W') + ' for green · 3 laps' : 'Race starting'
             : 'Walk through the open gate  ·  ' + ready + ' / ' + s.players.filter(active).length + ' seated'
           : w.step === 'race'
-            ? p.finish
-              ? (p.finish / 1000).toFixed(2) + ' seconds'
-              : p.kart < 0
-                ? 'Watching the race'
-                : 'Lap ' +
-                  Math.min(laps, 1 + Math.floor(Math.max(0, p.gate) / gates)) +
-                  ' / ' +
-                  laps +
-                  '  ·  Gate ' +
-                  (Math.max(0, p.gate) % gates) +
-                  ' / ' +
-                  gates +
-                  '  ·  ' +
-                  time +
-                  ' s'
+            ? p.kart < 0 ? 'Watching the race' : kartGoal(w, p, now)
             : 'Winner picks first'
     const chase = w.step === 'meet' ? w.chase : undefined
     $('struggle').hidden = !chase || chase.holder < 0 || i === 5
@@ -832,7 +952,7 @@ export class Controls {
                 : car.x < 33
                   ? 'Turn left at the lights'
                   : drive
-                    ? (touch ? 'Hold Go + steer assist' : 'Hold W + E for assist') + ' · ' + time + 's'
+                    ? (w.city?(touch?'Drive or hold GPS':'WASD or hold E'):(touch ? 'Hold Go + steer assist' : 'Hold W + E for assist')) + ' · ' + time + 's'
                     : scenes[s.scene] + ' · Call the turn'
     }
     if (w.step === 'return') {
@@ -926,6 +1046,21 @@ export class Controls {
       } else if (waitingInRide) tip = aboard + '  ·  Leaving now'
     }
     if (w.step === 'places') head = w.sign + ' results'
+    if(w.city&&w.step==='road'&&!w.raid&&!w.jail&&!w.incident){
+      const selected=place(w.city.pin)
+      if(a?.id==='enterVenue'){
+       head=a.label
+       tip=(touch?'Tap Enter':'Press E')+' to bring everyone in'
+      }else if(p.seat<0){
+       const next=onFootGPS(w,p),near=dist(p,selected)<34
+       head=near||next?selected.name:'On foot'
+       tip=ride?.id.startsWith('board')?'Board or keep exploring':near?'Walk to the door · '+Math.round(dist(p,selected))+' m':next?'Follow GPS · hail a taxi on the map':'Follow the arrow to your ride'
+      }else{
+       head=selected.name
+       tip=cityTip(w,p,car.yaw)
+      }
+    }
+    if(w.city?.receipt&&w.city.receipt.until>now&&w.step==='return')tip=w.city.receipt.rewards[i]+' · '+aboard
     const set = (id: string, v: string) => {
       const el = $(id)
       if (el && el.textContent !== v) el.textContent = v
@@ -937,6 +1072,8 @@ export class Controls {
             '   /   ' +
             (w.step === 'hunt' || w.step === 'meet' || w.openingAlert
               ? 'STAG DAY'
+              : w.city
+                ? w.step==='house'?'HOME':w.city.done.length+' / '+w.city.target+' DONE  ·  $'+(s.players[i].cash??0)
               : w.stop === 9
                 ? 'HOME'
                 : w.stop % 2
@@ -968,10 +1105,24 @@ export class Controls {
       head = 'She found you'
       tip = p.gift ? 'Hand over your gift' : 'Find a gift before time runs out'
     }
+    const here=visiting(w,i)
+    if(here&&!p.ring&&p.phone?.state!=='visit'){
+      head=place(here.place).name
+      tip=a?.label??(restrooms.includes(here.place)?'Walk to an open stall or the sinks':'Walk to '+attendant(here.place)[0]+' or a side shelf')
+    }
+    const regroup=w.city?.gather
+    if(regroup&&w.step==='road'&&!w.raid&&!w.jail&&!w.incident&&!here&&regroup.until>now&&p.phone?.state!=='visit'&&p.phone?.state!=='seeking'){
+      const wait=s.players.filter((a,j)=>a.online&&active(a)&&(w.city?.guests?.[j]||w.city?.acts?.[j])).map(a=>a.id)
+      if(wait.length){
+        head='Next · '+place(regroup.place).game
+        tip=(regroup.host===i?'Stay nearby · ':'')+'Waiting for '+wait.join(', ')+' · '+Math.ceil((regroup.until-now)/1000)+'s'
+      }
+    }
     set('task', head)
     set('goal', tip)
     this.phone.update(w, i, now, this.active())
     const spoken = crewHUD(s, w, i, now, touch, this.active())
+    if(p.seat>=0&&!w.jail&&!w.incident&&(w.step==='hunt'||w.step==='road'||pursuit?.kind==='road')) roadAudio(car,w.ride??0)
     const hit = racing ? p : car
     if (vehicle && hit.bumpAt !== undefined && this.bumpAt !== hit.bumpAt) {
       this.bumpAt = hit.bumpAt
@@ -1015,7 +1166,13 @@ export class Controls {
       set('task', s.players.some(active) ? 'Watching ' + names[i] : 'Crew results')
       set('goal', s.players.some(active) ? w.sign + '  ·  ' + head : w.sign)
     }
-    if (a?.id === 'cast' && p.work && now < p.until) a.label = 'Wait for a bite'
+    if(a?.id==='brace')a.label=p.saddle?.locked?'Release grip':p.saddle?.gripping?'Gripping':'Hold grip'
+    if (a?.id==='cast') {
+      if(p.work&&now<p.until)a.label='Wait for a bite'
+      else if(p.work&&p.energy>=.732)a.label='Release!'
+      else if(!p.work&&now<p.until)a.label='Resetting…'
+      else if(!p.work&&-Math.cos(this.yaw)<.52)a.label='Face the water'
+    }
     const canUse = !!a && !missed && !entering
     if (!canUse) this.use = ''
     set('action', canUse ? (touch ? '' : 'E   ') + a.label : '')
@@ -1078,11 +1235,16 @@ export class Controls {
       'guide',
       !this.active()
         ? 'Spectating ' + names[i]
+        : p.kart >= 0 && w.step === 'grid'
+          ? launching ? 'Hold W to launch    A / D Steer    Space Brake    C Mirror'
+            : 'Wait for green    E Step out    C Mirror    Stay on the gas through bends to charge a drift'
+        : racing && p.finish
+          ? 'Chequered flag    C Mirror    Waiting for the pack'
         : vehicle
-          ? 'W / S   Drive & reverse      A / D   Steer      Space   Brake      R   Reset      Q   Face forward'
+          ? 'W / S Drive     A / D Steer     Space Brake     R Reset     Q Centre     C Mirror'
           : p.seat >= 0
             ? w.step === 'road'
-              ? 'Drag to look   ·   H   Squeak   ·   Q   Face forward'
+              ? 'Drag to look   ·   H   Squeak   ·   Q   Centre   ·   C   Mirror'
               : 'Look around   ·   E   Step out   ·   Q   Face forward'
             : 'WASD Move   ·   Shift Sprint   ·   Q Aim   ·   E Use   ·   Space Jump   ·   J Punch   ·   C Crouch   ·   Z Lie down',
     )
@@ -1095,7 +1257,7 @@ export class Controls {
     )
     $('fp').classList.toggle('chasing', !!chase && i !== 5 && this.active())
     $('fp').classList.toggle('watch', !this.active())
-    activityHUD(w, s, i, now, touch)
+    activityHUD(w, s, i, now, touch, i === this.me ? this : p)
     if (w.step === 'squad')
       set(
         'guide',
@@ -1175,6 +1337,7 @@ export class Controls {
     const timed = (end: number | undefined, text: string) => {
       if (end && end > now) tags.push(text + ' ' + Math.ceil((end - now) / 1000) + 's')
     }
+    timed(p.focusUntil, 'Easier texts')
     timed(p.boostUntil, 'Boost')
     timed(p.hiddenUntil, 'Hidden')
     timed(p.wobbleUntil, 'Wobble')
@@ -1211,17 +1374,25 @@ export class Controls {
       inventory.dataset.content = pocket
       inventory.innerHTML = pocket
     }
+    const viewButton= !w.raid && (p.seat>=0||p.kart>=0) ?
+      '<button data-role="camera" aria-label="Rear-view mirror" aria-pressed="'+this.mirrorOn+'">Mirror</button>':''
     const aux =
       pursuit || w.incident || w.jail
         ? ''
         : w.step === 'house' && p.seat < 0 && touch
           ? '<button data-role="Space">Tiptoe</button>'
           : vehicle
-            ? '<button data-role="centre">Centre</button><button data-role="reset">Reset</button>'
+            ? '<button data-role="centre" aria-label="Face forward">Centre</button>'+viewButton+'<button data-role="reset" aria-label="Reset vehicle">Reset</button>'
             : p.seat >= 0 && w.step === 'road'
-              ? '<button data-role="honk">Squeak</button>'
-              : ''
-    if ($('aux').innerHTML !== aux + boost) $('aux').innerHTML = aux + boost
+              ? viewButton+'<button data-role="honk">Squeak</button>'
+              : viewButton
+    // Compare against the original string. Browsers normalize SVG markup
+    // when serializing, which could replace a button under a held pointer.
+    const controls=$('aux')
+    if(controls.dataset.markup!==aux+boost){
+      controls.dataset.markup=aux+boost
+      controls.innerHTML=aux+boost
+    }
     $('aux').classList.toggle('power', !!boost)
     if (w.step !== 'places' && $('scores').childElementCount) $('scores').replaceChildren()
     if (w.step === 'places' && !$('scores').childElementCount)
@@ -1234,7 +1405,7 @@ export class Controls {
             const index = names.indexOf(id)
             const racer = w.people[index]
             const { score, secondary } = s.players[index]
-            const result =
+            const result = w.festival?.results?.find(r=>r.i===index)?.detail??(
               w.stop === 8
                 ? (score / 10).toFixed(1) + ' s · ' + Math.abs(secondary).toFixed(2) + ' lean error'
                 : w.stop === 6
@@ -1245,8 +1416,8 @@ export class Controls {
                       ? score + ' pts · ' + racer.tries + ' shots'
                       : racer.finish
                         ? (racer.finish / 1000).toFixed(2) + ' s'
-                        : 'Gate ' + racer.gate
-            return `<div><span>${j + 1}　${id}</span><b>${result}</b></div>`
+                        : 'Gate ' + Math.max(0, racer.gate))
+            return `<div><span>${j + 1}　${id}</span><b>${result}${w.city?.payday?.[index] ? " · +$"+w.city.payday[index]:""}</b></div>`
           })
           .join('')
     const n = $('navpoint'),
@@ -1270,6 +1441,7 @@ export class Controls {
       (p.kart >= 0 && !racing) ||
       (racing && !!p.finish)
     const shopping = p.phone?.state === 'seeking' && !p.phone.paused && !p.gift
+    if(w.city?.job?.target&&w.step==='road'&&!w.jail&&!w.incident)n.hidden=false
     if (this.active() && shopping) n.hidden = !!a?.id.startsWith('buy:')
     if (p.phone && ['visit', 'thanks', 'home'].includes(p.phone.state)) n.hidden = true
     n.style.left = clamp(50 + diff * 49, w.step === 'hunt' ? 20 : 13, w.step === 'hunt' ? 80 : 87) + '%'
@@ -1281,7 +1453,7 @@ export class Controls {
           : walkingIn
             ? 'ENTER  '
             : onRoad
-              ? 'RIDE  '
+              ? w.city&&w.step==='road'&&onFootGPS(w,p)?'GPS  ':'RIDE  '
               : w.step === 'hunt' && !w.incident
                 ? 'VINCE  '
                 : '') +
@@ -1291,7 +1463,7 @@ export class Controls {
     if (!w.raid && !(w.step === 'house' && p.inside)) this.map(w, p, t, y, now)
     bedroomHUD(w, i, touch, y)
     raidHUD(w, i, now, y)
-    jailHUD(s, i, now, y)
+    jailHUD(s, i, now, y, this.use, this.me, () => this.send('jailKnock', { seq: ++this.seq, yaw: 0, pitch: 0, steer: 0, go: 0 }))
   }
   map(w: World, p: Driver, t: Point, yaw: number, now: number) {
     const c = ($('map') as HTMLCanvasElement).getContext('2d')!
@@ -1329,6 +1501,8 @@ export class Controls {
       c.translate(p.x, p.z)
       c.scale(4 / scale, 4 / scale)
       c.translate(-p.x, -p.z)
+    } else if(w.city&&(w.step==='road'||(w.trip>=10&&w.step==='return'))){
+      localChart(c,w,p,t)
     } else if (w.step === 'road') {
       const car = p.seat < 0 ? p : vehicleOf(w, p.seat),
         cx = car.x + (!w.stop && car.z > -26 ? 5 : 13)
@@ -1357,16 +1531,8 @@ export class Controls {
       }
       for (const v of w.fleet!) dot(v, '#fff1da', 1.35)
       dot(t, '#ffd04c', 1.6)
-    } else if (['grid', 'race', 'places'].includes(w.step)) {
-      c.scale(4.4, 4.4)
-      c.translate(-47, -1)
-      line(
-        Array.from({ length: 101 }, (_, i) => track((loop * i) / 100)),
-        '#617383',
-        8,
-      )
-      for (const a of w.people) dot(a, '#fb9081', 0.96)
-      dot(t, '#ffc530', 1.3)
+    } else if (!w.stop && ['grid', 'race', 'places'].includes(w.step)) {
+      kartChart(c, w, p, t)
     } else if (w.stop) {
       const cx = stopX(w.trip),
         scale = 3.95
@@ -1444,5 +1610,13 @@ export class Controls {
     c.lineWidth = 0.4
     c.stroke()
     c.restore()
+    if(w.city&&$('fp')?.classList.contains('atlas-available')){
+      c.save()
+      const touch=$('fp').classList.contains('touch')
+      c.fillStyle='#5fe5ce';c.beginPath();c.roundRect(4,159,touch?132:114,37,11);c.fill()
+      c.font='900 24px "Barlow Condensed",sans-serif';c.fillStyle='#0c2134';c.textAlign='left'
+      c.fillText(touch?'TAP FOR MAP':'M  •  MAP',14,186,114)
+      c.restore()
+    }
   }
 }

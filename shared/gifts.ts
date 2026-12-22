@@ -1,3 +1,6 @@
+import {pierXs} from './blocks.ts'
+import {shops as businesses,place} from './city.ts'
+import {giftPrice} from './commerce.ts'
 import { roadBlocks, roadZ, stopX, spans } from './road.ts'
 import type { World, Point, Action } from './sim.ts'
 
@@ -12,6 +15,7 @@ function addPair(x: number) {
     // Leave room to walk up from the street without crossing bushes or road works.
     let at = x + side * 10
     while (
+      pierXs.some(x=>Math.abs(at-x)<12)||
       Math.abs(at - 14 * Math.round(at / 14)) < 2.8 ||
       roadBlocks.some((b) => b.side === 1 && Math.abs(at - b.x) < 3)
     )
@@ -22,7 +26,7 @@ function addPair(x: number) {
 for (let n = 0; n <= 9; n++) addPair(stopX(n))
 for (const { start, end } of spans) addPair((start + end) / 2)
 
-export function closestShop(p: Point) {
+export function closestShop(p: Point,city=false) {
   let best = shops[0],
     distance = Infinity
   for (const shop of shops) {
@@ -30,6 +34,14 @@ export function closestShop(p: Point) {
     if (d < distance) {
       distance = d
       best = shop
+    }
+  }
+  if(city)for(const [i,id] of businesses.entries()){
+    if(i%6!==3&&i%6!==4)continue
+    const q=place(id),d=Math.hypot(p.x-q.x,p.z-q.z)
+    if(d<distance){
+      distance=d
+      best={x:q.x,z:q.z,gift:i%6===3?'flowers':'chocolate'}
     }
   }
   return best
@@ -65,5 +77,5 @@ export function giftAction(w: World, i: number, now?: number): Action | undefine
   if (p.seat >= 0 || p.gift || c.state === 'talking' || c.state === 'thanks') return
   const shop = closestShop(p)
   if (Math.hypot(p.x - shop.x, p.z - shop.z) > 3.3) return
-  return { ...shop, id: 'buy:' + shop.gift, label: 'Buy ' + shop.gift + ' · 1 voucher', y: 1.4, range: 3.3 }
+  return { ...shop, id: 'buy:' + shop.gift, label: 'Buy ' + shop.gift + ' · $'+giftPrice[shop.gift], y: 1.4, range: 3.3 }
 }

@@ -1,0 +1,306 @@
+import type { Competition, Entrant, Match } from './index.ts'
+import {
+  airRadius,
+  clearance,
+  deployment,
+  leapBy,
+  limit,
+  maxWaves,
+  recharge,
+  rollTime,
+  sample,
+  steerAt,
+  tau,
+  waveAt,
+  type Wave,
+} from './dive-course.ts'
+
+export interface Diver {
+  x: number
+  z: number
+  vx: number
+  vz: number
+  jump: number // negative until leaving the aircraft
+  roll: number
+  hit: number // the first bump uses the safety vest
+  out: number // knockout sequence, 0 while flying
+  when: number
+  passed: number
+  locked: boolean
+  aim?: { x: number; z: number; until: number }
+}
+export interface DiveState {
+  seed: number
+  crew: Diver[]
+  wave: number
+  outs: number
+  winner: number
+  won: number
+}
+const { round, min, max, hypot, cos, sin, exp } = Math
+const fixed = (v: number) => round(v * 1000) / 1000
+const clamp = (v: number) => min(1, max(-1, v))
+const formation = [
+  [-2.724, 2.442],
+  [2.724, 2.442],
+  [0, 3.691],
+  [-3.481, -1.525],
+  [3.481, -1.525],
+  [0, -3.643],
+]
+export const readyAt = (p: Diver, edge: number) => p.roll + recharge - 280 * edge
+const draw = (seed: number, i: number) => ((seed % 6) + (seed % 7 < 3 ? 5 : 1) * i) % 6
+
+// Each bot looks for a nearby clear pocket, then flies into it under the
+// same turn and speed limits as everyone else. They can hesitate, misread
+// a flight path, recover after a disconnect, and need their own roll to
+// cross the whole formation in one late wave.
+function pilot(d: DiveState, p: Diver, a: Entrant, m: Match, w: Wave, t: number) {
+  const think = (k: number) => sample(d.seed, w.index, 100 + a.i * 8 + k)
+  const level = m.difficulty,
+    late = min(1, w.index / 19)
+  const delay = [0.38, 0.255, 0.167][level] + [0.38, 0.285, 0.218][level] * think(1) + a.impairment * 0.079
+  const reaction = (w.at - w.open) * delay
+  const slip = [0.497, 0.292, 0.11][level] + late * 0.111 + a.impairment * 0.101
+  if (t - w.open < reaction || (think(2) < slip && w.kind !== 'eye')) return [0, 0]
+  if (w.kind !== 'eye' && clearance(w, p.x, p.z) > 0.47 - a.impairment * 0.155) return [0, 0]
+  let destX = 0,
+    destZ = 0
+  if (w.kind === 'eye' || w.kind === 'storm') {
+    const center = w.zones[0],
+      miss = think(3) * (1.648 - level * 0.353)
+    destX = center.x + cos(tau * think(4)) * miss
+    destZ = center.z + sin(tau * think(4)) * miss
+  } else {
+    let best = -Infinity
+    const tilt = think(5) * tau
+    for (let j = 0; j < 37; j++) {
+      const r = j === 0 ? 0 : j <= 8 ? 1.95 : j <= 20 ? 3.624 : 5.331
+      const angle = tilt + (tau * j) / (j < 9 ? 8 : j < 21 ? 12 : 16)
+      const x = r * cos(angle),
+        z = r * sin(angle)
+      const distance = hypot(x - p.x, z - p.z)
+      const quality = min(1.49, clearance(w, x, z)) - distance * 0.172
+      if (quality > best) {
+        best = quality
+        destX = x
+        destZ = z
+      }
+    }
+  }
+  const dist = hypot(destX - p.x, destZ - p.z)
+  if (t >= readyAt(p, a.edge) && dist > (w.at - t) * 0.0052 && think(6) < 0.34 + 0.22 * level)
+    p.roll = round(t)
+  const scale = [1.65, 1.27, 1.12][level]
+  return [(destX - p.x) / scale, (destZ - p.z) / scale]
+}
+
+function advance(d: DiveState, m: Match, w: Wave, start: number, t: number) {
+  if (t <= start) return
+  const dt = (t - max(start, steerAt)) * 0.001
+  for (const a of m.people) {
+    const p = d.crew[a.i]
+    if (!a.active || p.out) continue
+    p.locked = a.locked
+    if (p.jump < 0) {
+      const leave = a.bot ? 264 + sample(d.seed, 0, a.i + 47) * 1180 : leapBy
+      if (t >= leave) p.jump = round(leave)
+    }
+    if (dt <= 0) continue
+    let dx = 0,
+      dz = 0
+    if (p.aim && (a.locked || a.bot || a.pad.go || a.pad.steer || p.aim.until <= t)) delete p.aim
+    if (!a.locked) {
+      if (a.bot) [dx, dz] = pilot(d, p, a, m, w, t)
+      else if (p.aim) {
+        // A tap sets a destination, never a new position. Brake here so a
+        // stalled client cannot coast past it while awaiting a snapshot.
+        const x = p.aim.x - p.x,
+          z = p.aim.z - p.z
+        if (hypot(x, z) < 0.04 && hypot(p.vx, p.vz) < 0.52) delete p.aim
+        else {
+          dx = (x - 0.078 * p.vx) / 0.81
+          dz = (z - 0.078 * p.vz) / 0.81
+        }
+      } else {
+        dx = clamp(a.pad.steer)
+        dz = -clamp(a.pad.go)
+      }
+    }
+    const amount = max(1, hypot(dx, dz))
+    const phase = (t - p.roll) / rollTime
+    const boost = phase >= 0 && phase <= 1 ? 1.56 * sin(Math.PI * phase) : 0
+    const speed = ((5.731 - 0.68 * a.impairment + 0.253 * a.edge) * (1 + boost)) / amount
+    const wind = 0.66 * a.impairment
+    const x = speed * dx + sin(0.00227 * t + a.i) * wind,
+      z = speed * dz + cos(0.00278 * t + a.i) * wind
+    // Exponential drag with integrated displacement avoids a different turn
+    // radius on a long 80 ms tick and four short 20 ms ticks.
+    const drag = 12.65 - 2.3 * a.impairment,
+      damp = 1 - exp(-dt * drag)
+    p.x += x * dt + ((p.vx - x) * damp) / drag
+    p.z += z * dt + ((p.vz - z) * damp) / drag
+    p.vx += (x - p.vx) * damp
+    p.vz += (z - p.vz) * damp
+    const r = hypot(p.x, p.z)
+    if (r > airRadius) {
+      const ux = p.x / r,
+        uz = p.z / r
+      const outward = max(0, p.vx * ux + p.vz * uz)
+      p.x = ux * airRadius
+      p.z = uz * airRadius
+      p.vx -= outward * ux
+      p.vz -= outward * uz
+    }
+    p.x = fixed(p.x)
+    p.z = fixed(p.z)
+    p.vx = fixed(p.vx)
+    p.vz = fixed(p.vz)
+  }
+}
+
+function openChute(d: DiveState, i: number, time: number) {
+  d.winner = i
+  d.won = round(time)
+  const p = d.crew[i]
+  p.out = p.when = p.vx = p.vz = 0
+}
+function contenders(d: DiveState, m: Match) {
+  return m.people.filter((a) => a.active && !d.crew[a.i].out)
+}
+function finishIfAlone(d: DiveState, m: Match, t: number) {
+  if (t < steerAt) return
+  const flying = contenders(d, m)
+  if (flying.length === 1) {
+    if (d.winner !== flying[0].i) openChute(d, flying[0].i, t)
+  } else if (!flying.length) {
+    // A raid can remove the provisional winner during deployment. The last
+    // remaining runner-up inherits the finish, preserving the elimination log.
+    const next = m.people.filter((a) => a.active).sort((a, b) => d.crew[b.i].out - d.crew[a.i].out)[0]
+    if (next) openChute(d, next.i, t)
+  }
+}
+
+function strike(d: DiveState, m: Match, w: Wave) {
+  const flight = contenders(d, m)
+    .map((a) => {
+      const p = d.crew[a.i]
+      const roll = w.at - p.roll < rollTime ? 0.211 : 0
+      return { p, i: a.i, space: clearance(w, p.x, p.z) + (w.kind === 'eye' ? 0 : roll + a.edge * 0.123) }
+    })
+    .sort((a, b) => a.space - b.space || a.p.passed - b.p.passed || draw(d.seed, a.i) - draw(d.seed, b.i))
+  let remaining = flight.length
+  for (const [k, { p, space }] of flight.entries()) {
+    const collision = w.kind === 'eye' ? k === 0 : space <= 0
+    if (collision && remaining > 1) {
+      if (w.kind !== 'eye' && p.hit < 0) p.hit = w.at
+      else {
+        p.out = ++d.outs
+        p.when = w.at
+        remaining--
+      }
+    } else p.passed++
+  }
+  d.wave++
+  finishIfAlone(d, m, w.at)
+}
+
+const dive: Competition<DiveState> = {
+  duration: limit,
+  init(m) {
+    return {
+      seed: Math.floor(m.random() * 1000000),
+      wave: 0,
+      outs: 0,
+      winner: -1,
+      won: -1,
+      crew: m.people.map(({ i, locked }) => ({
+        x: formation[i][0],
+        z: formation[i][1],
+        vx: 0,
+        vz: 0,
+        jump: -1,
+        roll: -10000,
+        hit: -1,
+        out: 0,
+        when: 0,
+        passed: 0,
+        locked,
+      })),
+    }
+  },
+  act(d, m, i, cmd) {
+    const a = m.people[i],
+      p = d.crew[i]
+    if (
+      !p ||
+      !a?.active ||
+      a.locked ||
+      a.bot ||
+      p.out ||
+      d.winner >= 0 ||
+      m.elapsed < 0 ||
+      m.elapsed >= m.duration
+    )
+      return
+    if (cmd === 'jump' && p.jump < 0 && m.elapsed <= leapBy) p.jump = round(m.elapsed)
+    else if (cmd === 'roll' && p.jump >= 0 && m.elapsed >= steerAt && m.elapsed >= readyAt(p, a.edge))
+      p.roll = round(m.elapsed)
+    else if (m.elapsed >= steerAt && p.jump >= 0) {
+      const point = /^aim:(-?\d{1,3}):(-?\d{1,3})$/.exec(cmd)
+      if (!point) return
+      const x = Number(point[1]) * 0.01,
+        z = Number(point[2]) * 0.01
+      if (hypot(x, z) <= airRadius + 0.008) p.aim = { x, z, until: round(m.elapsed) + 2450 }
+    }
+  },
+  tick(d, m, dt) {
+    const t = m.elapsed
+    if (t < 0 || dt <= 0) return
+    if (!m.people.some((a) => a.active)) return true
+    let start = t - dt * 1000
+    if (d.winner < 0) {
+      while (d.wave < maxWaves) {
+        const w = waveAt(d.seed, d.wave)
+        advance(d, m, w, start, min(t, w.at))
+        if (t < w.at) break
+        strike(d, m, w)
+        start = w.at
+        if (d.winner >= 0) break
+      }
+    }
+    finishIfAlone(d, m, t)
+    return t >= m.duration || (d.winner >= 0 && t >= d.won + deployment)
+  },
+  rank(d, m) {
+    const order = m.people
+      .filter((a) => a.active)
+      .map((a) => a.i)
+      .sort((i, j) => {
+        if (i === d.winner || j === d.winner) return i === d.winner ? -1 : 1
+        const a = d.crew[i],
+          b = d.crew[j]
+        return (
+          Number(!!a.out) - Number(!!b.out) ||
+          b.out - a.out ||
+          b.passed - a.passed ||
+          draw(d.seed, i) - draw(d.seed, j)
+        )
+      })
+    return order.map((i, k) => {
+      const p = d.crew[i]
+      return {
+        i,
+        score: order.length - k,
+        perfect: i === d.winner && p.hit < 0,
+        detail:
+          i === d.winner
+            ? 'Chute open · ' + p.passed + ' clear'
+            : p.out
+              ? 'Out #' + p.out + ' · ' + (p.when / 1000).toFixed(1) + ' s'
+              : p.passed + ' clear',
+      }
+    })
+  },
+}
+export default dive

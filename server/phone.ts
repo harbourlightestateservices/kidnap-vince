@@ -1,3 +1,5 @@
+import {allowance,giftPrice,trustNeeded} from '../shared/commerce.ts'
+import {credit} from './rewards.ts'
 import { giftAction } from '../shared/gifts.ts'
 import { connect, speak, delay, tickConversation, visit } from './conversation.ts'
 import type { Street } from './street.ts'
@@ -23,6 +25,7 @@ function ping(t: Street, i: number, phone: Phone | undefined, duration: number) 
   const p = t.w.people[i]
   if (phone) phone.sound = t.now
   else p.inboxAt = t.now
+  if(t.s.players[i].silent)return
   p.phoneNoise = t.now + duration
   p.noisyUntil = Math.max(p.noisyUntil || 0, p.phoneNoise)
   const raid = t.w.raid
@@ -41,12 +44,12 @@ function ready(t: Street, i: number, act: string) {
   const prev = b.phone
   if (prev && now - prev.at < 105) return false
   const taps = (prev?.act === act && now - prev.at < 3200 ? prev.taps : 0) + 1
-  if (taps >= phoneTaps(p)) {
+  if (taps >= phoneTaps(p,now)) {
     delete b.phone
     return true
   }
   b.phone = { act, taps, at: now }
-  t.party.feed(i, 'Fumbled · tap again ×' + (phoneTaps(p) - taps))
+  t.party.feed(i, 'Fumbled · tap again ×' + (phoneTaps(p,now) - taps))
   return false
 }
 
@@ -85,12 +88,20 @@ export function reply(t: Street, i: number, act: string, at?: number) {
       delete p.gift
       t.party.feed(i, wifeOf(i) + ' loved the gift!')
     } else {
-      p.gift = act === 'buy:flowers' ? 'flowers' : 'chocolate'
-      t.party.feed(i, 'Voucher spent · ' + p.gift + ' ready')
+      const gift=act==='buy:flowers'?'flowers':'chocolate',price=giftPrice[gift],a=t.s.players[i]
+      if((a.cash??0)<price)return t.party.feed(i,'Need $'+price+' · Search or try a side job')
+      credit(a,-price)
+      p.gift=gift
+      t.party.feed(i,'−$'+price+' · '+p.gift+' ready')
     }
     return
   }
   if (!['call', 'text', 'quiet'].includes(c.state) || t.now >= c.due) return
+  const money=act==='funds'
+  if(money){
+    if(!t.w.city||c.state!=='quiet'||(p.trust??0)<trustNeeded||(p.loans??0)>=2||t.now<(p.moneyAt??0))return
+    act='callback'
+  }
   const answering = act === 'answer'
   if (answering !== (c.state === 'call') || (!answering && act !== 'callback' && !/^text[012]$/.test(act)))
     return
@@ -100,7 +111,11 @@ export function reply(t: Street, i: number, act: string, at?: number) {
   if (p.buzz) delete p.buzz.phone
   if (p.noisyUntil === p.phoneNoise) p.noisyUntil = 0
   p.phoneNoise = 0
-  if (call) return connect(t, i, c)
+  if (call) {
+    if(money)c.asking=true
+    return connect(t, i, c)
+  }
+  if(t.w.city)p.trust=Math.min(5,(p.trust??0)+(c.state==='quiet'?2:1))
   p.phone = { ...fresh(t, i, c.message + 1), last: t.now, reply: Number(act.at(-1)) }
   t.party.feed(i, 'Update sent · all clear')
 }
@@ -129,6 +144,15 @@ export function checkPhones(t: Street, dt: number) {
     const c = (p.phone ??= fresh(t, i))
     if (['talking', 'seeking', 'visit', 'thanks', 'home'].includes(c.state)) {
       tickConversation(t, i, c, dt, () => {
+        if(w.city){
+          if(c.asking&&c.state==='talking'){
+            p.trust=Math.max(0,(p.trust??0)-trustNeeded)
+            p.loans=(p.loans??0)+1
+            p.moneyAt=now+150000
+            credit(a,allowance)
+            t.party.feed(i,wifeOf(i)+' sent $'+allowance)
+          }else p.trust=Math.min(5,(p.trust??0)+(c.state==='thanks'?1:2))
+        }
         p.phone = { ...fresh(t, i, c.message + 1), last: now, reply: 3 }
       })
       continue

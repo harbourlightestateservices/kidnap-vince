@@ -1,213 +1,25 @@
-import * as T from 'three'
-import { names, type RoomState } from '../shared/data'
+import { active, names, type RoomState } from '../shared/data'
 import { vehicleOf } from '../shared/fleet'
 import { clamp, dist, nearVenue, pi, type Point, type World } from '../shared/sim'
 import {
   beamLength,
+  breaker,
   cabinets,
   cellDoor,
+  contact,
   exitDoor,
   halfCone,
   intercom,
   jailAction,
-  jailTarget,
+  jailObjective,
+  jailRoute,
   jailTurn,
   keyRacks,
-  type Jailer,
+  patrols,
   type JailState,
 } from '../shared/jail'
-import { box, ball, group, ring, tube, pools } from './art'
-import { plate, finish, metal, cream, amber, glass } from './town'
-import { StreetPerson } from './street-people'
+export { JailView } from './jail-block'
 import './jail.css'
-
-const teal = 0x317578,
-  navy = 0x21374a,
-  mint = 0x83ffda,
-  orange = 0xff7740
-function roadside(scene: T.Scene) {
-  const root = group(scene),
-    g = group(root)
-  box(g, 0x51616c, 0, 0.18, -1.85, 8, 0.22, 4)
-  box(g, navy, 0, 1.8, -3, 7.65, 3.4, 1.35)
-  box(g, teal, 0, 3.67, -3, 8, 0.3, 2.35)
-  for (const sign of [-1, 1]) {
-    box(g, 0x7ea6ac, sign * 2.51, 1.93, -2.25, 1.8, 1.34, 0.12)
-    for (let x = -0.9; x <= 0.91; x += 0.3) box(g, metal, sign * 2.51 + x, 1.93, -2.16, 0.055, 1.42, 0.08)
-    tube(g, metal, sign * 1.78, 1.05, -0.26, 0.085, 1.68)
-    ball(g, sign < 0 ? orange : mint, sign * 1.78, 1.91, -0.26, 0.125)
-    box(g, glass, sign * 0.68, 1.51, -2.16, 1.28, 2.51, 0.19)
-    box(g, cream, sign * 0.18, 1.46, -2.04, 0.06, 0.4, 0.1)
-  }
-  for (let n = -5; n <= 5; n++) box(g, n % 2 ? orange : cream, n * 0.31, 1.22, -0.25, 0.31, 0.23, 0.11)
-  finish(g)
-  plate(root, 'DISTRICT JAIL', 0, 3.15, -2.1, 4.25, 0.58, 0, '#173249', '#a7ffdc')
-  const sign = group(root, -2.81, 0, -0.63)
-  sign.rotation.y = -1.08
-  tube(sign, metal, 0, 1.85, 0, 0.08, 3.7)
-  plate(sign, '←  JAIL', 0, 3.36, 0.1, 3.55, 1.07, 0, '#ffb545', '#122536')
-  return root
-}
-
-function bars(parent: T.Group, x: number, z: number, width: number, yaw = 0) {
-  const g = group(parent, x, 0, z)
-  g.rotation.y = yaw
-  for (let k = 0; k <= Math.round(width * 5); k++) tube(g, metal, -width / 2 + k / 5, 1.77, 0, 0.038, 3.49)
-  for (const y of [0.21, 1.1, 2.64, 3.49]) box(g, metal, 0, y, 0, width, 0.089, 0.101)
-}
-
-function buildBlock(scene: T.Scene) {
-  const root = group(scene, 0, 0.14),
-    g = group(root)
-  // Two-tone concrete, floor tile joints, conduit and fluorescent strips.
-  box(g, 0x9da9ad, 16, -0.074, -141, 20, 0.14, 14)
-  for (let i = 0; i < 20; i++) box(g, 0x757f88, 6 + i, 0.003, -141, 0.015, 0.008, 14)
-  for (let i = 0; i < 14; i++) box(g, 0x757f88, 16, 0.003, -134 - i, 20, 0.008, 0.015)
-  box(g, 0x394550, 16, 3.9, -141, 20.5, 0.3, 14.5)
-  for (const d of [-1, 1]) {
-    for (const [y, h, col] of [
-      [1.85, 3.82, 0xb4c6be],
-      [0.82, 1.64, teal],
-      [1.67, 0.09, amber],
-      [0.08, 0.16, navy],
-    ]) {
-      box(g, col, 16, y, -141 + d * 7.08, 20.1, h, h > 3 ? 0.18 : 0.21)
-      box(g, col, 16 + d * 10.08, y, -141, h > 3 ? 0.18 : 0.21, h, 14.1)
-    }
-    for (const y of [3.42, 3.62]) tube(g, metal, 16 + d * 9.79, y, -141, 0.069, 14).rotation.x = pi / 2
-    for (const z of [-146, -141, -136]) {
-      box(g, navy, 16 + d * 9.93, 2.54, z, 0.145, 1.26, 3.16)
-      box(g, 0x83adbb, 16 + d * 9.83, 2.54, z, 0.081, 1.06, 2.96)
-      for (let l = -1.44; l <= 1.5; l += 0.32) box(g, metal, 16 + d * 9.73, 2.54, z + l, 0.06, 1.15, 0.044)
-    }
-  }
-  for (const x of [8.5, 13.5, 18.5, 23.5]) {
-    for (const z of [-144, -137.5]) {
-      box(g, metal, x, 3.61, z, 2.44, 0.2, 0.56)
-      for (const d of [-1, 1]) box(g, 0xe1fff7, x, 3.493, z + 0.14 * d, 2.34, 0.054, 0.097)
-    }
-  }
-  // Metal archive stacks provide full-height cover on both sides.
-  for (const { x, z, w, d } of cabinets) {
-    box(g, navy, x, 1.02, z, w, 2.04, d)
-    for (const sign of [-1, 1]) {
-      const face = z + (sign * d) / 2
-      for (let k = -1; k <= 1; k++) {
-        const cx = x + (k * w) / 3
-        box(g, 0x536d7e, cx, 1.04, face, w / 3 - 0.045, 1.94, 0.05)
-        for (const y of [1.75, 1.81, 1.87]) box(g, metal, cx, y, face + 0.03 * sign, w * 0.2, 0.025, 0.04)
-        box(g, cream, cx, 1.48, face + 0.03 * sign, 0.27, 0.115, 0.04)
-        box(g, metal, cx - 0.21, 0.93, face + 0.046 * sign, 0.056, 0.261, 0.076)
-      }
-    }
-  }
-  bars(g, 21, cellDoor.z, 2)
-  bars(g, 25, cellDoor.z, 2)
-  bars(g, 20, -146.23, 3.4, pi / 2)
-  box(g, navy, 23, 3.48, -144.5, 6, 0.66, 0.33)
-  box(g, 0x856545, 23, 0.42, -147.35, 5.5, 0.14, 0.66)
-  for (const x of [20.55, 25.45]) box(g, metal, x, 0.2, -147.35, 0.12, 0.4, 0.58)
-  for (const rack of keyRacks) {
-    box(g, navy, rack.x, 1.44, -147.8, 1.63, 1.97, 0.3)
-    box(g, 0x668192, rack.x, 1.45, -147.64, 1.47, 1.65, 0.057)
-    for (const dx of [-0.54, -0.27, 0, 0.27, 0.54])
-      for (const y of [0.9, 1.51, 2]) box(g, cream, rack.x + dx, y, -147.57, 0.056, 0.09, 0.09)
-  }
-  box(g, navy, 8, 1.43, -134.13, 1.12, 1.48, 0.21)
-  box(g, orange, 8, 1.43, -134.26, 1, 1.34, 0.088)
-  for (let i = 0; i < 5; i++) box(g, navy, 8, 1.59 + i * 0.07, -134.31, 0.67, 0.034, 0.03)
-  tube(g, cream, 8, 1.18, -134.33, 0.199, 0.11).rotation.x = pi / 2
-  for (const d of [-1, 1]) {
-    box(g, navy, 16 + d * 0.77, 1.43, -134.1, 1.55, 2.86, 0.17)
-    box(g, teal, 16 + d * 0.77, 1.41, -134.23, 1.44, 2.75, 0.14)
-    box(g, 0x93b9c3, 16 + d * 0.77, 2, -134.32, 0.85, 0.81, 0.06)
-    box(g, cream, 16 + d * 0.77, 1.2, -134.42, 1.18, 0.09, 0.15)
-  }
-  finish(g, false)
-  pools(
-    root,
-    0x172434,
-    0.65,
-    cabinets.map((c) => [c.x, 0.018, c.z, c.w * 0.74, c.d * 1.14]),
-  )
-  pools(root, 0x9fffe2, 0.55, [
-    [8, 0.019, -134.61, 1.76, 1.65],
-    [16, 0.019, -134.61, 2.09, 1.65],
-  ])
-  plate(root, 'C  /  HOLDING', 23, 3.47, -144.32, 5.84, 0.52, 0, '#183245', '#ffbc4c')
-  plate(root, 'EXIT', 16, 3.11, -134.19, 2.1, 0.49, pi, '#186053', '#bcffe3')
-  plate(root, 'INTERCOM', 8, 2.42, -134.26, 2.36, 0.43, pi, '#f9a24a', '#152936')
-  plate(root, 'INTERCOM', 8, 2.96, -134.97, 1.82, 0.41, pi / 2, '#f9a24a', '#152937')
-  keyRacks.forEach((q, i) => plate(root, 'KEYS   /   ' + (i ? 'B' : 'A'), q.x, 2.7, -147.59, 2, 0.43))
-  const key = group(root)
-  ring(key, amber, 0, 0.14, 0, 0.136, 0.04)
-  box(key, amber, 0, -0.2, 0, 0.068, 0.46, 0.086)
-  for (const dy of [-0.3, -0.415]) box(key, amber, 0.059, dy, 0, 0.17, 0.061, 0.08)
-  plate(key, 'CELL', 0.24, 0.14, 0, 0.35, 0.14, 0, '#ffc44e', '#152937')
-  const slider = group(root, cellDoor.x, 0, cellDoor.z + 0.08)
-  bars(slider, 0, 0, 2)
-  box(slider, amber, -0.84, 1.14, 0.063, 0.31, 0.38, 0.115)
-  box(slider, navy, -0.84, 1.14, 0.13, 0.047, 0.1, 0.02)
-  finish(slider, false)
-  return { root, key, slider, guards: [0, 1].map((i) => guard(root, i)) }
-}
-
-// Sample the actual clipped beam; a cone drawn through cover would mislead runners.
-const segments = 48
-function guard(root: T.Group, id: number) {
-  const actor = new StreetPerson('officer', id)
-  root.add(actor.root)
-  const shape = new T.BufferGeometry()
-  const points = new T.BufferAttribute(new Float32Array((segments + 2) * 3), 3)
-  shape.setAttribute('position', points)
-  shape.setIndex(Array.from({ length: segments }, (_, i) => [0, i + 1, i + 2]).flat())
-  const beam = new T.Mesh(
-    shape,
-    new T.MeshBasicMaterial({
-      color: orange,
-      opacity: 0.44,
-      transparent: true,
-      side: T.DoubleSide,
-      depthWrite: false,
-    }),
-  )
-  beam.frustumCulled = false
-  root.add(beam)
-  return (g: Jailer, t: number, diverted: boolean) => {
-    actor.root.position.set(g.x, 0, g.z)
-    actor.root.rotation.y = pi - g.yaw
-    actor.pose(t * 0.009 + id, 0.53)
-    beam.material.color.setHex(diverted ? 0xffb44e : 0xff523a)
-    beam.position.set(g.x, 0.029, g.z)
-    for (let i = 0; i <= segments; i++) {
-      const a = g.yaw + halfCone * ((2 * i) / segments - 1),
-        d = beamLength(g, a)
-      points.setXYZ(i + 1, d * Math.sin(a), 0, -d * Math.cos(a))
-    }
-    points.needsUpdate = true
-  }
-}
-
-export class JailView {
-  private frontage: T.Group
-  private block?: ReturnType<typeof buildBlock>
-  constructor(private scene: T.Scene) {
-    this.frontage = roadside(scene)
-  }
-  update(w: World, now: number) {
-    const j = w.jail,
-      at = jailTurn(w)
-    this.frontage.visible = !j
-    this.frontage.position.set(at.x, 0, at.z - 6.48)
-    if (this.block) this.block.root.visible = !!j
-    if (!j) return
-    const block = (this.block ??= buildBlock(this.scene))
-    block.key.visible = j.carrier < 0
-    block.key.position.set(j.key.x, 1.55, j.key.z + 0.12)
-    block.slider.position.x = cellDoor.x + (j.opened ? 2 : 0)
-    block.guards.forEach((move, i) => move(j.guards[i], now - j.started, !!j.radioUntil))
-  }
-}
 
 const $ = (id: string) => document.getElementById(id)!
 function label(id: string, text: string) {
@@ -284,25 +96,30 @@ function marker(c: CanvasRenderingContext2D, s: RoomState, w: World, i: number) 
   }
 }
 
-function radar(c: CanvasRenderingContext2D, w: World, j: JailState, i: number, yaw: number) {
-  const p = w.people[i]
+function radar(c: CanvasRenderingContext2D, s: RoomState, w: World, j: JailState, i: number, yaw: number) {
+  const p = w.people[i],
+    target = jailObjective(w, i)
   c.save()
   c.clearRect(0, 0, 300, 200)
   c.translate(150, 100)
   c.scale(13.5, 13.5)
   c.translate(-16, 141)
-  c.fillStyle = '#223a4c'
+  c.fillStyle = '#142d3e'
   c.fillRect(6, -148, 20, 14)
   c.beginPath()
   c.rect(6, -148, 20, 14)
   c.clip()
-  c.lineWidth = 0.15
-  c.strokeStyle = '#738a9f'
+  c.lineWidth = 0.16
+  c.strokeStyle = '#7c9cae'
   c.strokeRect(6, -148, 20, 14)
-  c.fillStyle = '#152636'
+  c.fillStyle = '#28475f'
   c.fillRect(20, -148, 6, 3.5)
   c.strokeRect(20, -148, 6, 3.5)
-  c.fillStyle = '#587185'
+  if (j.opened) {
+    c.fillStyle = '#28475f'
+    c.fillRect(22, -145, 2, 1)
+  }
+  c.fillStyle = '#58738a'
   for (const q of cabinets) c.fillRect(q.x - q.w / 2, q.z - q.d / 2, q.w, q.d)
   const dot = (pt: Point, color: string, r: number) => {
     c.fillStyle = color
@@ -310,78 +127,177 @@ function radar(c: CanvasRenderingContext2D, w: World, j: JailState, i: number, y
     c.arc(pt.x, pt.z, r, 0, 2 * pi)
     c.fill()
   }
+  c.setLineDash([0.35, 0.25])
+  c.strokeStyle = '#f69a7799'
+  for (const route of patrols) {
+    c.beginPath()
+    for (const q of route) c.lineTo(q.x, q.z)
+    c.closePath()
+    c.stroke()
+  }
+  c.setLineDash([])
   for (const g of j.guards) {
-    c.fillStyle = j.radioUntil ? '#ffa5486e' : '#ff604984'
+    c.fillStyle = j.radioUntil ? '#ffb64e81' : '#ff553d9b'
     c.beginPath()
     c.moveTo(g.x, g.z)
-    for (let n = 0; n <= 24; n++) {
-      const a = g.yaw + halfCone * (n / 12 - 1),
+    for (let n = 0; n <= 32; n++) {
+      const a = g.yaw + halfCone * (n / 16 - 1),
         d = beamLength(g, a)
       c.lineTo(g.x + Math.sin(a) * d, g.z - Math.cos(a) * d)
     }
     c.fill()
-    dot(g, '#ff7158', 0.43)
+    dot(g, '#f15f5166', contact)
+    dot(g, '#ff6c58', 0.43)
+    dot({ x: g.x + 0.33 * Math.sin(g.yaw), z: g.z - 0.33 * Math.cos(g.yaw) }, '#ffeddb', 0.17)
   }
-  const target = jailTarget(w, i)
-  for (const pt of [intercom, cellDoor, exitDoor, ...(j.carrier < 0 ? [j.key] : [])]) {
-    const x = pt.x,
-      z = clamp(pt.z, -147.22, -134.78)
-    c.fillStyle = target === pt ? '#ffcf4e' : '#92a9ba'
-    c.fillRect(x - 0.61, z - 0.61, 1.22, 1.22)
-    if (target === pt) {
-      c.strokeStyle = '#fff'
-      c.strokeRect(x - 0.68, z - 0.68, 1.36, 1.36)
-    }
+  c.beginPath()
+  c.moveTo(p.x, p.z)
+  for (const q of jailRoute(w, i)) c.lineTo(q.x, q.z)
+  c.setLineDash([0.52, 0.28])
+  c.lineWidth = 0.185
+  c.strokeStyle = '#ffd972'
+  c.stroke()
+  c.setLineDash([])
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  const symbol = (point: Point, mark: string, color: string) => {
+    const q = { x: point.x, z: clamp(point.z, -147.13, -134.9) }
+    const current = point === target
+    dot(q, current ? '#fff6d9' : '#091923', current ? 0.882 : 0.757)
+    dot(q, current ? '#ffce53' : color, current ? 0.71 : 0.615)
+    c.font = '900 1.05px "Barlow Condensed",sans-serif'
+    c.fillStyle = '#122132'
+    c.fillText(mark, q.x, q.z + 0.01, 1.13)
   }
+  symbol(intercom, '!', '#ffab69')
+  if (!j.darkUntil) symbol(breaker, 'ϟ', '#a5dcff')
+  symbol(cellDoor, 'C', j.opened ? '#64edcb' : '#9cb7ca')
+  symbol(exitDoor, '↑', '#84e8c6')
+  if (j.carrier < 0) symbol(j.key, 'K', '#ffcd60')
   w.people.forEach((q, k) => {
-    if (k !== i)
-      dot(
-        q,
-        j.exposure[k] > 0
-          ? '#ff7957'
-          : j.prisoners.includes(k)
-            ? '#95caff'
-            : k === j.carrier
-              ? '#ffdc51'
-              : '#fff8e5',
-        0.32,
-      )
+    if (k === i || (!active(s.players[k]) && !j.prisoners.includes(k))) return
+    if (j.members && !j.members.includes(k) && !j.prisoners.includes(k) && k !== j.radioBot) return
+    const col =
+      j.exposure[k] > 0
+        ? '#ff7050'
+        : j.prisoners.includes(k)
+          ? '#87caff'
+          : k === j.carrier
+            ? '#ffdc51'
+            : '#fff8e5'
+    dot(q, '#102538', 0.434)
+    dot(q, col, 0.342)
   })
   c.translate(p.x, p.z)
   c.rotate(yaw)
-  c.fillStyle = '#5bffda'
-  c.lineWidth = 0.12
+  c.fillStyle = '#61ffdb'
+  c.lineWidth = 0.16
   c.strokeStyle = '#0f2638'
   c.beginPath()
-  c.moveTo(0, -0.92)
-  c.lineTo(0.55, 0.6)
+  c.moveTo(0, -0.99)
+  c.lineTo(0.646, 0.684)
   c.lineTo(0, 0.36)
-  c.lineTo(-0.55, 0.6)
+  c.lineTo(-0.646, 0.684)
   c.closePath()
   c.fill()
   c.stroke()
   c.restore()
 }
 
-export function jailHUD(s: RoomState, i: number, now: number, yaw: number) {
+// Only spectators in the locked cell have this extra control. They cannot
+// send the regular on-foot input, and the server validates the rescue epoch.
+function captiveControl(fp: HTMLElement, knock?: () => void) {
+  let button = $('jailKnock') as HTMLButtonElement | null
+  if (!knock) {
+    button?.remove()
+    return
+  }
+  if (!button) {
+    button = document.createElement('button')
+    button.id = 'jailKnock'
+    button.setAttribute('aria-keyshortcuts', 'E')
+    fp.append(button)
+  }
+  button.onclick = knock
+  label('jailKnock', fp.classList.contains('touch') ? 'Rattle pipes' : 'E  ·  Rattle pipes')
+}
+
+if (typeof document !== 'undefined')
+  document.addEventListener('keydown', (e) => {
+    if (e.code !== 'KeyE' || e.repeat || e.ctrlKey || e.metaKey || $('overlay')?.textContent) return
+    const button = document.querySelector<HTMLButtonElement>('#fp.jail.watch #jailKnock')
+    if (!button) return
+    e.preventDefault()
+    button.click()
+  })
+
+function exposure(fp: HTMLElement, j: JailState) {
+  let meter = $('jailExposure')
+  if (!meter) {
+    meter = document.createElement('div')
+    meter.id = 'jailExposure'
+    meter.setAttribute('role', 'meter')
+    meter.setAttribute('aria-label', 'Crew exposure')
+    meter.setAttribute('aria-valuemin', '0')
+    meter.setAttribute('aria-valuemax', '100')
+    meter.innerHTML = '<span id="jailRisk"></span><i></i>'
+    $('journey').append(meter)
+  }
+  const risk = Math.max(...j.exposure)
+  const name = names[j.exposure.indexOf(risk)]
+  const v = Math.ceil(risk)
+  meter.setAttribute('aria-valuenow', String(v))
+  meter.style.setProperty('--seen', v + '%')
+  label('jailRisk', v ? name + ' · ' + v + '%' : 'Undetected')
+  fp.classList.toggle('exposed', v > 0)
+  return v
+}
+
+export function jailHUD(s: RoomState, i: number, now: number, yaw: number, use: string, me = i, knock?: () => void) {
   const w = s.world!,
     j = w.jail,
     fp = $('fp')
   fp.classList.toggle('jail', !!j)
   const c = ($('map') as HTMLCanvasElement).getContext('2d')!
   if (!j) {
-    fp.classList.remove('exposed')
-    return marker(c, s, w, i)
+    fp.classList.remove('exposed', 'lockdown')
+    captiveControl(fp)
+    if (!w.city) marker(c, s, w, i)
+    else if (use === 'jailEnter') {
+      // The city minimap already includes the lockup. Replace the return-to-
+      // vehicle marker when the displayed action is at the door.
+      label('task', 'Jail entrance')
+      label('goal', 'One try · anyone spotted gets caught')
+      $('navpoint').hidden = true
+      $('use').classList.add('available')
+    }
+    return
   }
-  radar(c, w, j, i, yaw)
+  radar(c, s, w, j, i, yaw)
+  const watch = fp.classList.contains('watch'),
+    touch = fp.classList.contains('touch')
+  const captive = watch && j.prisoners.includes(me) && !j.opened
+  const ready = captive && !j.knocked && !j.rearm
+  captiveControl(fp, ready ? knock : undefined)
   const left = (end: number) => Math.max(0, Math.ceil((end - now) / 1000)) + 's'
-  const carrying = i === j.carrier,
-    waiting = j.opened && dist(w.people[i], exitDoor) < 1.85
-  const head =
-    j.carrier < 0
+  const p = w.people[i],
+    carrying = i === j.carrier,
+    waiting = j.opened && dist(p, exitDoor) < 1.85
+  const action = jailAction(w, i, s)
+  const target = jailObjective(w, i)
+  const route = jailRoute(w, i)
+  const count = j.prisoners.filter((n) => dist(w.people[n], exitDoor) < 3.2).length
+  const signal = action?.id === 'jailCall'
+  const risk = exposure(fp, j)
+  const step = j.opened ? 4 : j.carrier >= 0 ? 3 : j.radioUntil || j.dropped || signal ? 2 : 1
+  const headline = j.dropped
+    ? 'Recover the key'
+    : j.carrier < 0
       ? j.radioUntil
-        ? 'Take the gold key'
-        : 'Page the guards'
+        ? 'Key rack ' + (j.key.x === keyRacks[0].x ? 'A' : 'B')
+        : signal
+          ? 'Signal the lookout'
+          : 'Page the guards'
       : !carrying
         ? 'Cover ' + names[j.carrier]
         : !j.opened
@@ -389,61 +305,76 @@ export function jailHUD(s: RoomState, i: number, now: number, yaw: number) {
           : waiting
             ? 'Get everyone out'
             : 'Lead them to the exit'
-  const tip = j.radioUntil
-    ? 'Guards distracted · ' + left(j.radioUntil)
-    : j.carrier < 0
-      ? j.rearm
-        ? 'Intercom resets in ' + left(j.rearm)
-        : 'Use the orange intercom'
-      : !carrying
-        ? 'Page the guards again'
-        : j.opened
-          ? 'Keep the blue dots safe'
-          : 'Stay behind the lockers'
-  const risk = Math.max(...j.exposure),
-    person = j.exposure.indexOf(risk)
-  fp.classList.toggle('exposed', risk > 0)
-  label(
-    'where',
-    (fp.classList.contains('watch') ? 'WATCHING ' + names[i].toUpperCase() : 'JAILBREAK') +
-      '  /  ' +
-      left(j.deadline),
-  )
-  const watch = fp.classList.contains('watch')
-  const touch = fp.classList.contains('touch')
-  const next = jailTarget(w, i)
-  const step = j.carrier < 0 ? (j.radioUntil ? 2 : 1) : j.opened ? 4 : 3
-  const action = jailAction(w, i, s)
+  const timer = [
+    j.radioUntil ? 'Distracted · ' + left(j.radioUntil) : '',
+    now < j.darkUntil ? 'Dim · ' + left(j.darkUntil) : '',
+  ]
+    .filter(Boolean)
+    .join('   /   ')
+  const tip = ready
+    ? 'Distract the guards for 7s'
+    : timer ||
+      (j.dropped
+        ? 'The carrier went offline'
+        : j.rearm && !carrying
+          ? 'Intercom resets in ' + left(j.rearm)
+          : j.carrier < 0
+            ? signal
+              ? 'Your lookout is at the radio'
+              : 'Orange intercom · 7s diversion'
+            : !carrying
+              ? 'Divert the guards again'
+              : j.opened
+                ? 'Keep the blue dots clear'
+                : !j.darkUntil && p.x < 17.4
+                  ? 'Optional · cut power at ϟ'
+                  : 'Use the lockers for cover')
   const verb =
-    next === intercom
+    target === intercom
       ? 'Page guards'
-      : next === cellDoor
+      : target === cellDoor
         ? 'Unlock cell'
-        : next === exitDoor
+        : target === exitDoor
           ? 'Get everyone out'
-          : 'Take cell key'
-  const count = j.prisoners.filter((n) => dist(w.people[n], exitDoor) < 3.2).length
-  const near = dist(w.people[i], next) < 1.85
-  let hint = (touch ? 'Tap ' : 'Press E · ') + verb
-  if (waiting && carrying && count < j.prisoners.length)
-    hint = 'Wait here · ' + count + '/' + j.prisoners.length + ' at the exit'
-  else if (next === intercom && j.rearm)
-    hint = j.radioUntil ? 'Guards distracted · ' + left(j.radioUntil) : 'Page again in ' + left(j.rearm)
-  else if (!near)
-    hint = 'Go ' + Math.ceil(dist(w.people[i], next)) + ' m, then ' + (touch ? 'tap ' : 'E · ') + verb
-  if (!watch && action?.id === 'jailAbort')
-    hint = 'Leave without rescuing? ' + (touch ? 'Tap Abort' : 'E to abort')
-  label('jailHint', watch ? '' : step + '/4   ' + hint)
-  label('task', head)
-  label('goal', risk > 0 ? names[person] + ' seen · ' + Math.ceil(risk) + '%' : tip)
-  label('gauge', w.people[i].stance ? 'Crouched' : '')
+          : j.dropped
+            ? 'Recover key'
+            : 'Take cell key'
+  const button = touch ? 'Tap ' : 'Press E · '
+  let hint = button + (action?.label ?? verb)
+  if (!action) {
+    if (waiting && carrying && count < j.prisoners.length)
+      hint = 'Wait here · ' + count + '/' + j.prisoners.length + ' at exit'
+    else if (target === intercom && j.rearm) hint = 'Page again in ' + left(j.rearm)
+    else if (target === j.key && !j.dropped && !j.radioUntil)
+      hint = j.rearm ? 'Signal in ' + left(j.rearm) : 'Wait for the lookout'
+    else {
+      const distance = route.reduce((d, q, k) => d + dist(q, k ? route[k - 1] : p), 0)
+      hint = (touch ? 'Hold Aim + move' : 'Hold Q + W') + ' · ' + Math.ceil(distance) + ' m'
+    }
+  }
+  if (watch)
+    hint = ready
+      ? button + 'Rattle pipes'
+      : j.opened
+        ? count + '/' + j.prisoners.length + ' at exit'
+        : 'Following ' + names[i]
+  fp.classList.toggle('lockdown', j.deadline - now < 10000)
+  const rescue = j.members
+    ? j.members.length > 1
+      ? j.members.length + ' RESCUERS'
+      : 'SOLO RESCUE'
+    : 'JAILBREAK'
+  label('where', (watch ? 'WATCHING ' + names[i].toUpperCase() : rescue) + '  /  ' + left(j.deadline))
+  label('task', headline)
+  label('goal', tip)
+  label('jailHint', step + '/4   ' + hint)
+  label('gauge', p.stance ? 'Crouched' : '')
   label(
     'guide',
-    fp.classList.contains('watch')
-      ? ''
-      : 'WASD  Move     Shift  Sprint     Q  Aim     E  Use     C  Crouch     100% seen = caught',
+    watch ? '' : 'WASD  Move    Shift  Sprint    Q  Aim    E  Use    C  Crouch    Contact or 100% = caught',
   )
-  if (risk > 0) label('notice', 'Break sight!')
+  if (risk > 0) label('notice', 'Break sight! Hide behind a locker')
   else if (now >= w.until) label('notice', '')
+  else if (w.message) label('notice', w.message)
   $('use').classList.toggle('available', !$('use').hidden)
 }

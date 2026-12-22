@@ -1,3 +1,5 @@
+import { homeAddress } from '../shared/bedrooms'
+import { frontZ } from '../shared/homes'
 import * as T from 'three'
 import { plate } from './town'
 import { imaginedRaid } from '../shared/buzz'
@@ -250,9 +252,18 @@ export class Patrol {
     const yaw = view?.yaw ?? 0,
       c = Math.cos(yaw),
       d = Math.sin(yaw)
+    // A private arrest plays outside that player's own porch.
+    const address = homeAddress(w, focus)
     const x = sea
       ? origin - 0.24 + departing * 1.12
-      : (w.raid ? w.people[focus].x : opening ? 4.65 : origin + (home ? 1 : 1.8)) - departing * 1.8 * c
+      : (address
+          ? address.x + address.front + 0.25
+          : w.raid
+            ? w.people[focus].x
+            : opening
+              ? 4.65
+              : origin + (home ? 1 : 1.8)) -
+        departing * 1.8 * c
     const z = sea
       ? sea.anchor
       : w.raid
@@ -260,7 +271,9 @@ export class Patrol {
         : opening
           ? -8.67
           : home
-            ? -17.46
+            ? address
+              ? address.z + frontZ - 2.1
+              : -17.46
             : -26.68
     if (this.arresting) for (const g of players) g.visible = false
     const friend = players[focus],
@@ -268,7 +281,7 @@ export class Patrol {
     friend.visible = true
     friend.position.set(x, floor, z)
     friend.rotation.set(0, -2.95 + turn * 1.76 - yaw, 0)
-    actor.fit(s.players[focus].gear, s.outfit)
+    actor.fit(s.players[focus].gear, s.outfit, s.players[focus].style)
     actor.detained(age, wrists, departing)
     friend.updateMatrixWorld(true)
     const hands = [actor.j.handR, actor.j.handL]

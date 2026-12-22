@@ -461,3 +461,35 @@
 #fp.touch #joystick.canRun.running {
   border-color: #ffe064;
 }
+
+/* A camera can be changed with the hand that isn't steering. Never put
+   recovery or the camera under the opening GPS hold in landscape. */
+#fp.touch.driving:not(.watch) #aux:has([data-role="camera"]){
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(32px,.82fr) minmax(0,1fr);
+ gap:4px;justify-content:stretch;flex-wrap:nowrap;
+}
+#fp.touch.driving:not(.watch) #aux:has([data-role="camera"]) button{
+ padding:4px 2px;font-size:clamp(10px,2.68vw,14px);min-width:0;
+}
+#fp.touch.hunting.driving:not(.watch) #aux:has([data-role="camera"]){
+ left:auto;right:var(--right);width:var(--cluster);max-width:var(--cluster)
+}
+#fp.touch.hunting.driving:not(.watch) #aux:has([data-role="camera"]) button{font-size:clamp(12px,3vw,14px)}
+#fp.touch #aux [data-role=camera] svg{pointer-events:none}
+#fp.touch #aux [data-role=camera][aria-pressed=true]{color:#12243d;background:#65ead2}
+#fp.touch.driving #aux.power:has([data-role=camera]) [data-role=power]{grid-column:span 3}
+@media(max-height:500px) and (orientation:landscape){
+ #fp.touch.driving:not(.watch):not(.raiding):has(#rideToggle) #gauge{top:calc(var(--top) + 56px);bottom:auto;right:calc(var(--right) + 156px);transform:none;width:max-content;padding:5px 9px;font-size:16px}
+ #fp.touch.driving:not(.raiding) #rideToggle{left:calc(var(--left) + var(--rail) + 8px);right:auto}
+ #fp.touch.driving:not(.watch) #aux:has([data-role=camera]) button{font-size:13px}
+}
+
+#fp.seated:not(.raiding) .cross{display:none}
+#fp.seated:not(.touch):not(.raiding) #action{top:auto;bottom:calc(var(--bot) + 52px);font-size:16px;max-width:55vw;white-space:normal}
+
+@media (max-height:475px) and (orientation:landscape) {
+  #fp.touch.driving.raiding #gauge {
+    left:auto;right:calc(var(--right) + 52px);top:auto;bottom:calc(var(--bot) + 134px);
+    width:max-content;transform:none;font-size:14px;padding:4px 8px
+  }
+}

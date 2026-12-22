@@ -53,7 +53,8 @@ export function buzzReading(p: Driver, now: number, i: number) {
 }
 export const impaired = (p: Driver, now: number) =>
   (p.buzz?.blackout || 0) > now || (p.buzz?.frozen || 0) > now
-export const phoneTaps = (p: Driver) => 1 + Math.ceil(intox(p) * 4)
+export const phoneTaps = (p: Driver,now=Infinity) =>
+  Math.max(1, 1 + Math.ceil(intox(p) * 4) - ((p.focusUntil??0)>now?1:0))
 export function perceivedProp(p: Driver, id: number) {
   const b = p.buzz
   return id >= 0 && b?.vision === 'props' && b.shift ? (id + b.shift) % 35 : id

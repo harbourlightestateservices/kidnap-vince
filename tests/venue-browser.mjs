@@ -2,7 +2,7 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 await mkdir('.tmp/QA', { recursive: true })
-const base = process.env.BASE || 'http://127.0.0.1:4464'
+const base = new URL(process.env.BASE || 'http://127.0.0.1:4464').origin
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   headless: true,

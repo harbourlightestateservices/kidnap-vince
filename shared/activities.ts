@@ -1,4 +1,5 @@
-import type { Action, Driver, World } from './sim.ts'
+import { covers, eye, stopX, type Action, type Driver, type World } from './sim.ts'
+import { active, type RoomState } from './data.ts'
 import { intox } from './buzz.ts'
 
 export const axeCount = 9
@@ -41,7 +42,108 @@ export function laserSpawn(origin: number, i: number) {
     [-16, -6.5],
     [16, -6.5],
   ][i]
-  return { x: origin + dx, z, yaw: Math.atan2(-dx, z + 6.5), pitch: -0.03 }
+  // Face an open aisle, never the close side of a barricade.
+  const yaw = i === 4 ? Math.atan2(2, -13.5) : i === 5 ? Math.atan2(-2, 13.5) : z < -6.5 ? Math.PI : 0
+  return { x: origin + dx, z, yaw, pitch: -0.03 }
+}
+
+export interface LaserTrace {
+  x: number
+  y: number
+  z: number
+  target: number
+  kind: 'wall' | 'cover' | 'hit' | 'shield' | 'drone'
+}
+export const laserCooldown = (p: Driver) => 350 + 520 * intox(p)
+export function laserSolo(w: World, s: RoomState) {
+  let count = 0
+  for (let i = 0; i < s.players.length; i++)
+    if (active(s.players[i]) && w.people[i].inside && ++count > 1) return false
+  return count === 1
+}
+
+// A single survivor can still shoot for points. Keep the practice drone in
+// the open side aisle where everyone spawns. A tag sends it to a new lane.
+export function tagDrone(w: World, i: number, now: number) {
+  const p = w.people[i],
+    t = (now - w.goal) / 1000
+  const lane = stopX(w.trip)
+  const side = i === 0 || i === 3 || i === 4 ? -1 : 1
+  const k = (p.work + (i === 4 ? 1 : i === 5 ? 2 : 0)) % 4
+  return {
+    x: lane + side * (14.95 + 1.08 * Math.sin(t * 1.26 + p.work)),
+    y: 1.57 + 0.48 * Math.sin(t * 2.06),
+    z: [-9.2, 4.7, -18.4, -2.9][k] + Math.sin(t * 1.62) * 1.4,
+  }
+}
+
+// Cast a single ray against the rendered barricades, then the player bodies.
+// The movement collision hull includes shoulder clearance and is deliberately
+// wider than these physical faces. A shield absorbs a shot before it can tag
+// another player behind its owner.
+export function laserTrace(
+  w: World,
+  s: RoomState,
+  i: number,
+  now: number,
+  aim: Pick<Driver, 'yaw' | 'pitch'> = w.people[i],
+): LaserTrace {
+  const p = w.people[i],
+    origin = stopX(w.trip)
+  const x = p.x - origin,
+    y = eye(p, i),
+    z = p.z
+  const side = Math.sin(aim.yaw),
+    forward = -Math.cos(aim.yaw),
+    flat = Math.cos(aim.pitch)
+  const dx = side * flat || 1e-12,
+    dy = Math.sin(aim.pitch) || 1e-12,
+    dz = forward * flat || 1e-12
+  let length = Math.min(
+    52,
+    ((dx > 0 ? 17.83 : -17.83) - x) / dx,
+    ((dy > 0 ? 5.17 : 0.156) - y) / dy,
+    ((dz > 0 ? 10.76 : -24.24) - z) / dz,
+  )
+  let kind: LaserTrace['kind'] = 'wall',
+    target = -1
+  for (const [cx, cz] of covers) {
+    const a = (cx - 1.36 - x) / dx,
+      b = (cx + 1.36 - x) / dx
+    const d = (cz - 0.7 - z) / dz,
+      e = (cz + 0.7 - z) / dz
+    const foot = (0.15 - y) / dy,
+      top = (2.5 - y) / dy
+    const enter = Math.max(0, Math.min(a, b), Math.min(d, e), Math.min(foot, top))
+    if (enter > Math.min(Math.max(a, b), Math.max(d, e), Math.max(foot, top), length)) continue
+    kind = 'cover'
+    length = enter
+  }
+  if (laserSolo(w, s)) {
+    const q = tagDrone(w, i, now)
+    const t = (q.x - p.x) * dx + (q.y - y) * dy + (q.z - z) * dz
+    if (t > 0 && t < length && Math.hypot(q.x - p.x - t * dx, q.y - y - t * dy, q.z - z - t * dz) < 0.62) {
+      length = t
+      kind = 'drone'
+    }
+  } else
+    for (let j = 0; j < w.people.length; j++) {
+      const q = w.people[j]
+      if (i === j || !q.inside || !active(s.players[j])) continue
+      const along = (q.x - p.x) * side + (q.z - z) * forward
+      const distance = along / flat
+      if (along <= 0 || distance >= length) continue
+      const across = Math.abs((q.x - p.x) * forward - (q.z - z) * side)
+      const height = y + distance * dy
+      const top = eye(q, j) + 0.23,
+        bottom = (q.lift ?? 0) + 0.34
+      if (across > 0.46 + Math.min(0.5, along * 0.021) || height < bottom || height > top) continue
+      target = j
+      length = distance
+      kind = q.extra > now ? 'shield' : 'hit'
+    }
+  const round = (v: number) => Math.round(v * 1000) / 1000
+  return { kind, target, x: round(p.x + dx * length), y: round(y + dy * length), z: round(z + dz * length) }
 }
 
 export function targetHeight(tries: number, seconds: number) {
@@ -51,6 +153,9 @@ export function targetHeight(tries: number, seconds: number) {
 }
 
 export const targetZ = -8.11
+export const throwZ = -18
+export const axeViewOffset = 0.16
+const throwSpeed = 14
 export type AxeThrow = {
   dx: number
   dy: number
@@ -65,11 +170,32 @@ export type AxeThrow = {
 export function axeImpact(p: Pick<Driver, 'x' | 'z' | 'pitch' | 'yaw'>, lane: number) {
   const range = targetZ - p.z,
     cos = -Math.cos(p.yaw),
-    speed = 14 * Math.cos(p.pitch)
+    speed = throwSpeed * Math.cos(p.pitch)
   const flight = Math.min(1.15, range / (speed * Math.max(0.01, cos)))
   const dx = p.x + Math.sin(p.yaw) * speed * flight - lane
-  const height = 1.68 + 14 * Math.sin(p.pitch) * flight - 4.9 * flight ** 2
+  const height = 1.68 + throwSpeed * Math.sin(p.pitch) * flight - 4.9 * flight ** 2
   return { dx, height, flight, forward: speed * cos * flight >= range - 1e-6 }
+}
+
+/** Low ballistic arc from a marked throwing line to the target plane. */
+export function axePitch(height: number, distance = targetZ - throwZ) {
+  const v2 = throwSpeed ** 2
+  const discriminant = v2 ** 2 - 9.8 * (9.8 * distance ** 2 + 2 * (height - 1.68) * v2)
+  return Math.atan2(v2 - Math.sqrt(Math.max(0, discriminant)), 9.8 * distance)
+}
+
+/** Preview and score the same contact. The board keeps moving while the axe flies. */
+export function axePreview(
+  p: Pick<Driver, 'x' | 'z' | 'pitch' | 'yaw' | 'tries'>,
+  lane: number,
+  seconds: number,
+): AxeThrow {
+  const { dx, height, flight, forward } = axeImpact(p, lane)
+  const landing = seconds + flight
+  const dy = height - targetHeight(p.tries, landing)
+  const radius = Math.hypot(dx, dy)
+  const base = forward && radius < 1.04 ? 10 - 2 * Math.floor(radius / 0.208) : 0
+  return { dx, dy, height, flight, landing, points: base * (p.tries >= 6 ? 2 : 1) }
 }
 
 export function boardHeight(p: Driver, seconds: number) {
@@ -101,3 +227,24 @@ export const castDistance = (pitch: number) => Math.min(15, Math.max(3.6, 11 + 1
 export const species = (range: number) => (range < 7 ? 'Mackerel' : range < 12 ? 'Cod' : 'Halibut')
 export const reelLength = (range: number) => 1.8 + range * 0.075
 export const fallLimit = 1
+export const remountMs = 2600
+export type Saddle = {
+  gripping: boolean
+  locked: boolean
+  side: number
+  since: number
+  longest: number
+}
+
+// Time and the start of the current streak are both relative to the round.
+// The first tilt demonstrates the controls before the regular kicks begin.
+export function bullPush(seconds: number, since = 0) {
+  if (seconds < 4.08) return 0.425 * Math.sin((seconds * Math.PI) / 4.08)
+  const level = Math.min(2, Math.floor(seconds / 20))
+  const remount = since > 0 ? Math.min(1, 0.36 + Math.max(0, seconds - since) / 0.9) : 1
+  const t = seconds - 4.08
+  const sway = Math.sin(t * 1.76) + 0.58 * Math.sin(t * 3.27)
+  const twist = level >= 1 ? 0.14 * Math.cos(t * 5.3) : 0
+  const kick = level === 2 ? 0.245 * Math.sin(t * 2.155) * Math.cos(seconds * 6.49) : 0
+  return (sway + twist + kick) * (0.96 + level * 0.29 + seconds * 0.008) * remount
+}

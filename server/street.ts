@@ -1,3 +1,11 @@
+import {SideTrips} from './side.ts'
+import {manual} from './handling.ts'
+import {Commerce} from './commerce.ts'
+import { advanceFestival, beginFestival, festivalInput } from './festival/index.ts'
+import { completeEvent, leaveStop, select, voteRoute } from './city.ts'
+import { cityEnd } from '../shared/blocks.ts'
+import { place } from '../shared/city.ts'
+import { venueHere } from '../shared/sim.ts'
 import { Jail } from './jail.ts'
 import { Incidents } from './incident.ts'
 import { Rings } from './struggle.ts'
@@ -28,9 +36,11 @@ import {
 import { Witnesses } from './witnesses.ts'
 import { Outing } from './outing.ts'
 import { entrance, nearVenue, stopX, inBay, powerChoice } from '../shared/sim.ts'
-import { roadAim, boostPads, laps, rideHandling } from '../shared/sim.ts'
+import { roadAim, rideHandling } from '../shared/sim.ts'
+import { newCircuit } from '../shared/karts.ts'
+import { driveCircuit, finishGrid, kartRate, resetKart } from './karts.ts'
 import { traffic } from './traffic.ts'
-import { roadContact, trafficContact, rebound, separate } from '../shared/road.ts'
+import { roadContact, trafficContact, rebound } from '../shared/road.ts'
 import type { Game } from './game.ts'
 import { catalog, propGags, names, wear, type Player, active, type GameInput } from '../shared/data.ts'
 import {
@@ -45,8 +55,6 @@ import {
   roadPoint,
   compareKarts,
   grid,
-  gates,
-  loop,
   driver,
   boarder,
   kartExitAim,
@@ -101,6 +109,11 @@ function person(i: number): Driver {
   }
 }
 export class Street {
+  // Enabled by LocalRoom when entering a single activity. This flag never
+  // comes from a client or a saved night.
+  practice=false
+  side=new SideTrips(this)
+  commerce=new Commerce(this)
   rings = new Rings(this)
   jail = new Jail(this)
   incidents = new Incidents(this)
@@ -172,9 +185,11 @@ export class Street {
       groom.yaw = toward(groom, b)
       groom.pitch = -0.29
     }
+    if (s.night) this.w.city = { target:s.night,done:[],visited:[],pin:0,votes:{},outing:0 }
     setupFleet(this.w, s.ride)
     this.hunt.start()
     this.witnesses = new Witnesses(this)
+    this.commerce.setup()
   }
   get s() {
     return this.game.s
@@ -193,7 +208,10 @@ export class Street {
     this.w.step = step
     // Send the hand with the results so browsers can render the previews
     // before the winner's clock starts. Picks stay locked until DRAFT.
-    if (step === 'places') this.game.prepareDraft()
+    if (step === 'places') {
+      completeEvent(this)
+      this.game.prepareDraft()
+    }
     this.w.since = this.now
     this.w.limit = time ? this.now + time : 0
     this.s.epoch++
@@ -206,7 +224,10 @@ export class Street {
       pad.brake = false
     }
   }
-  drop(i: number) {
+  drop(i: number, temporary = false) {
+    this.jail.drop(i)
+    if (temporary) this.side.disconnected(i)
+    else this.side.leave(i,true)
     this.pads[i] = neutral()
     if (this.w.step === 'hunt' && this.w.people[i].seat === 0) {
       this.w.van.speed = 0
@@ -238,6 +259,7 @@ export class Street {
     }
   }
   reconnect(i: number) {
+    this.side.reconnected(i)
     this.pads[i] = neutral()
     if (this.w.people[i].seat === 0) this.w.takeover = false
   }
@@ -278,7 +300,7 @@ export class Street {
         v.use.startsWith('text') ||
         v.use.startsWith('warn') ||
         v.use === 'answer' ||
-        v.use === 'callback')
+        v.use === 'funds'||v.use === 'callback')
     ) {
       reply(this, i, v.use, m.at)
       return
@@ -289,6 +311,9 @@ export class Street {
       if (typeof v.use === 'string') this.rings.tap(i, v.use, m.at)
       return
     }
+    if(this.jail.control(i,v.use))return
+    if(typeof v.use==='string'&&v.use.startsWith('route:'))return voteRoute(this,i,v.use)
+    if(this.side.control(i,v.use))return
     if (this.now >= a.stamp - 250) {
       a.pitch = pad.pitch
       a.yaw = pad.yaw
@@ -297,7 +322,9 @@ export class Street {
       this.jail.input(i, v.use)
       return
     }
-    if (typeof v.use !== 'string' || !v.use || this.now < a.stamp || this.now < (a.stumble || 0)) return
+    const recover = v.use === 'outfit' && this.s.outfit === 4
+    if (typeof v.use !== 'string' || !v.use || this.now < a.stamp || (!recover && this.now < (a.stumble || 0))) return
+    if(/^(?:local|bag|shop|job|social|stow|share):/.test(v.use))return this.commerce.input(i,v.use)
     if (v.use === 'search') {
       this.buzz.search(i)
       return
@@ -361,7 +388,10 @@ export class Street {
       }
       if (v.use === 'guide') return
     }
+    if(w.city&&w.step==='road'&&v.use==='guide')return
+    if(w.step==='activity'&&w.festival&&v.use.startsWith('fest:'))return festivalInput(this,i,v.use.slice(5))
     if (this.party.input(i, v.use)) return
+    if(w.festival&&w.step==='activity')return
     if (v.use === 'power' && w.zone !== 3 && !p.used && (p.status || w.step === 'squad')) {
       const choice = powerChoice(this.s.pool, p.status)
       if (choice === undefined) return
@@ -393,10 +423,7 @@ export class Street {
       return
     }
     if (v.use === 'reset' && a.kart >= 0 && w.step === 'race' && !a.finish) {
-      const t = Math.max(-3, a.gate < 0 ? -3 : (a.gate * loop) / gates + 0.45)
-      Object.assign(a, track(t), { speed: 0, slide: 0, boostUntil: 0, angle: track(t).yaw, yaw: 0 })
-      a.progress = t
-      a.stamp = this.now + 1000
+      resetKart(w, a, this.now)
       return
     }
     if (v.use === 'honk' && a.seat >= 0 && w.step === 'road') {
@@ -409,7 +436,7 @@ export class Street {
     const hit = action(w, i, this.s)
     // Accept the old precise parking input from a client still on the previous build.
     if (hit?.id === 'enterVenue') {
-      if (v.use === hit.id) this.enterVenue()
+      if (v.use === hit.id) this.enterVenue(a)
       else if (
         v.use === 'park' &&
         a.seat === 0 &&
@@ -559,7 +586,7 @@ export class Street {
   walkRoad(dt: number) {
     const { w, s, now } = this
     for (const [i, p] of w.people.entries()) {
-      if (p.seat >= 0 || !active(s.players[i]) || p.stamp > now || (w.hunt && i === 5)) continue
+      if (w.city?.guests?.[i]||p.seat >= 0 || !active(s.players[i]) || p.stamp > now || (w.hunt && i === 5)) continue
       if (!s.players[i].online) {
         const seat = p.lastSeat
         if (seat !== undefined && boarder(w, seat) < 0) this.sit(i, seat)
@@ -581,11 +608,53 @@ export class Street {
       Object.assign(p, q, { yaw: toward(q, w.hunt ? w.people[5] : entrance(w)), speed: 0 })
     }
   }
-  private enterVenue() {
-    const w = this.w,
-      door = entrance(w)
+  private awayFromCrew(i:number){
+    const c=this.w.city,a=this.s.players[i]
+    return !!(c&&active(a)&&((a.online||this.side.returning(i))&&c.guests?.[i]||a.online&&c.acts?.[i]))
+  }
+  private launchWhenReady(){
+    const {w,s}=this,c=w.city,r=c?.gather
+    if(!c||!r)return false
+    const a=s.players[r.host],p=w.people[r.host]
+    if(this.now>=r.until||!a.online||!active(a)||this.awayFromCrew(r.host)||venueHere(w,p)?.id!==r.place){
+       delete c.gather
+       return false
+    }
+    if(s.players.some((_,i)=>this.awayFromCrew(i)))return false
+    delete c.gather
+    this.enterVenue(p)
+    return true
+  }
+  enterVenue(who?:Driver) {
+    const w = this.w
+    if (w.city && who) {
+      const q=venueHere(w,who)
+      if(!q)return
+      const host=w.people.indexOf(who),c=w.city
+      if(host<0||this.awayFromCrew(host))return
+      const away=this.s.players.flatMap((_,j)=>this.awayFromCrew(j)?[j]:[])
+      if(away.length){
+        if(c.gather){
+          if(c.gather.host===host){
+            delete c.gather
+            this.party.feed(host,'Regroup cancelled')
+          }else this.party.feed(host,names[c.gather.host]+' is waiting at '+place(c.gather.place).name)
+          return
+        }
+        c.gather={host,place:q.id,until:this.now+90000}
+        this.party.feed(host,'Waiting for '+away.map(j=>names[j]).join(', ')+' · stay at the door')
+        for(const j of away)this.party.feed(j,names[host]+' is ready for '+q.game+' · finish your visit to regroup')
+        return
+      }
+      delete c.gather
+      c.personalPins={}
+      select(w,q.id)
+      w.city.votes={}
+    }
+    const door = entrance(w)
     w.fleet!.forEach((_, k) => this.convoy.park(k))
     this.park()
+    if (w.city && w.step === 'house') return
     // Keep each player's seat preference for the return trip. Everyone starts
     // clear of traffic, facing the entrance, including players from other rides.
     for (const [i, p] of w.people.entries()) {
@@ -595,12 +664,13 @@ export class Street {
         seat: -1,
         speed: 0,
         x: door.x + ((i % 3) - 1) * 1.12,
-        z: -24.25 - Math.floor(i / 3) * 0.93,
-        yaw: Math.PI,
+        z: door.z + (w.trip>=10?1:-1)*(1.25+Math.floor(i/3)*0.93),
+        yaw: w.trip>=10?0:Math.PI,
         pitch: -0.12,
         stamp: this.now,
       })
     }
+    if(w.trip>=10){beginFestival(this);return}
     if (w.step !== 'house') this.say(w.sign + ' • walk in together')
   }
   park() {
@@ -618,7 +688,7 @@ export class Street {
     this.goInside()
   }
   startSquad() {
-    this.raid.begin()
+    if(!this.practice)this.raid.begin()
   }
   goInside() {
     const w = this.w
@@ -626,6 +696,7 @@ export class Street {
       this.outing.arrive()
       return
     }
+    this.s.event=3
     this.step('park', 80000)
     this.say('Parked • walk in under the chequered sign')
   }
@@ -633,6 +704,8 @@ export class Street {
     const p = this.w.people[i]
     if (p.seat >= 0 || p.kart >= 0 || this.w.people.some((q) => q.kart === n)) return
     Object.assign(p, grid(n))
+    p.circuit = newCircuit()
+    p.slide = 0
     p.kart = n
     p.angle = pi / 2
     p.yaw = 0
@@ -758,7 +831,7 @@ export class Street {
       }
     }
   }
-  roll(v: Body, u: Input, dt: number, kart = false, motorist = driver(this.w)) {
+  roll(v: Body, u: Input, dt: number, kart = false, motorist = driver(this.w),guided=false) {
     const call = this.w.people[motorist]?.phone
     if (
       !kart &&
@@ -775,14 +848,25 @@ export class Street {
       boost = (person?.boostUntil ?? 0) > this.now && u.go > 0 && !u.brake,
       limit = (kart ? 15 : ride.speed) * (boost ? 1.27 : 1),
       target = u.brake ? 0 : u.go * limit * (u.go < 0 ? 0.35 : 1),
-      turn = kart ? 2.32 : ride.turn,
-      end = this.w.step === 'hunt' || this.w.raid?.interrupted === 'hunt' ? 230 : stopX(this.w.trip) + 23
+      turn = ride.turn,
+      end = this.w.step === 'hunt' || this.w.raid?.interrupted === 'hunt' ? 230 : this.w.city?cityEnd:stopX(this.w.trip) + 23
     // Even a boosted bike moves less than half its width per contact check.
-    const steps = Math.ceil(dt * 50),
+    const steps = Math.max(1,Math.ceil(dt * 50)),
       h = dt / steps
     for (let j = 0; j < steps; j++) {
+      let yaw:number,slide:number
+      if (this.w.city&&!kart&&!guided&&!u.hold&&this.s.players[motorist]?.online) {
+        const pose=manual(v,u,ride,h,target,boost)
+        yaw=pose.yaw
+        slide=pose.slide
+        if(v===this.w.van)this.w.wheel=v.steering
+      }else{
+        if(!kart&&this.w.city){
+          v.steering=u.steer
+          v.braking=!!u.brake&&Math.abs(v.speed)>.12
+        }
       const acc = u.brake
-        ? 14
+        ? kart ? 19 : 14
         : !u.go
           ? 3.2
           : v.speed * u.go < 0
@@ -792,13 +876,17 @@ export class Street {
               : boost
                 ? 11
                 : kart
-                  ? 7.4
+                  ? 9.2
                   : ride.acc
       v.speed += clamp(target - v.speed, -acc * h, acc * h)
-      const rate =
-        Math.sign(v.speed) * clamp((Math.abs(v.speed) * turn) / (kart ? 10 : 6.8), kart ? 0.86 : 0, turn)
-      const yaw = angle(v.yaw + u.steer * rate * h)
-      const slide = (v.slide || 0) * Math.exp(-h * (kart ? 6 : 8))
+      // More steering lock at walking speed. A long vehicle needs to be
+      // able to reverse away from the kerb and make a tight city turn.
+      const lock = this.w.city ? 4 + 2.8 * clamp((Math.abs(v.speed)-3.6)/4,0,1) : 6.8
+      const rate = kart ? kartRate(v.speed, u.go)
+        : Math.sign(v.speed) * clamp((Math.abs(v.speed) * turn) / lock, 0, turn)
+      yaw = angle(v.yaw + u.steer * rate * h)
+      slide = (v.slide || 0) * Math.exp(-h * (kart ? 6 : 8))
+      }
       const to: Body = {
         ...v,
         x: v.x + (Math.sin(yaw) * v.speed + Math.cos(yaw) * slide) * h,
@@ -808,12 +896,12 @@ export class Street {
       }
       if (!kart) {
         const car = trafficContact(to, this.s.ride, this.w.traffic, this.now)
-        const hit = roadContact(to, end, this.s.ride)
+        const hit = roadContact(to, end, this.s.ride, !!this.w.city&&!this.w.hunt)
         if (hit) {
           rebound(to, hit, this.now)
           // At a corner a second face may stop the slide. Retain the
           // impulse, but never let separation push us through that face.
-          if (!driveable(to, end, this.s.ride)) Object.assign(to, { x: v.x, z: v.z, yaw: v.yaw })
+          if (!driveable(to, end, this.s.ride, !!this.w.city&&!this.w.hunt)) Object.assign(to, { x: v.x, z: v.z, yaw: v.yaw })
         }
         if (this.incidents.contact(to, motorist, car, !!hit)) {
           Object.assign(v, to)
@@ -878,82 +966,7 @@ export class Street {
     if (n !== undefined && this.approach(p, grid(n), dt)) this.mount(i, n)
   }
   race(i: number, u: Input, dt: number, bot: boolean) {
-    const w = this.w,
-      p = w.people[i]
-    if (p.kart < 0) return
-    if (p.finish) {
-      const x = 46.2 + Math.floor(p.kart / 3) * 2.88,
-        z = -18.58 + (p.kart % 3) * 2.6
-      p.x += clamp(x - p.x, 0, dt * 4.6)
-      p.z += clamp(z - p.z, -dt * 2.64, dt * 2.64)
-      p.angle += angle(pi / 2 - p.angle) * dt * 3
-      return
-    }
-    const a = roadPoint(p)
-    const body = (q: Driver): Body => ({
-      x: q.x,
-      z: q.z,
-      yaw: q.angle,
-      speed: q.speed,
-      slide: q.slide,
-      bump: q.bump,
-      bumpAt: q.bumpAt,
-    })
-    const apply = (q: Driver, { yaw, ...state }: Body) => Object.assign(q, state, { angle: yaw })
-    const v = body(p)
-    if (bot) {
-      const target = track(a.t + 5.1, 11 + 1.52 * ((i % 3) - 1))
-      u = {
-        ...u,
-        brake: false,
-        go: 0.59 + this.s.skill * 0.074 + 0.019 * i,
-        steer: clamp(angle(toward(v, target) - v.yaw) * 2.17, -1, 1),
-      }
-    }
-    this.roll(v, u, dt, true, i)
-    const valid = (k: Body) => {
-      const r = roadPoint(k).r
-      return r >= 6.95 && r <= 15.05
-    }
-    for (const q of w.people)
-      if (q !== p && q.kart >= 0 && !q.finish && dist(q, v) < 2.4) {
-        const other = body(q)
-        separate(v, other, { halfWidth: 0.66, halfLength: 0.92 }, this.now, valid)
-        apply(q, other)
-      }
-    const b = roadPoint(v)
-    if (b.r < 6.95 || b.r > 15.05) {
-      const side = b.r < 6.95 ? 1 : -1
-      rebound(v, { x: b.a * side, z: b.b * side, depth: Math.abs(b.r - clamp(b.r, 6.97, 15.03)) }, this.now)
-    }
-    apply(p, v)
-    const delta = ((b.t - a.t + 1.5 * loop) % loop) - loop / 2
-    // Unwrap against the last recorded position so bumper corrections
-    // cannot accumulate into a lap. Only driving forward earns a gate.
-    const progress = b.t + Math.round((p.progress - b.t) / loop) * loop
-    if (Math.abs(progress - p.progress) < 6) p.progress = progress
-    if (delta > 0 && p.speed > 0 && !u.brake && (p.boostUntil ?? 0) <= this.now) {
-      for (const pad of boostPads) {
-        if (a.t < pad.t && b.t >= pad.t && Math.abs(b.r - pad.r) <= 1.38) {
-          p.boostUntil = this.now + 1400
-          p.speed = Math.min(19, p.speed + 4.5)
-        }
-      }
-    }
-    if (
-      p.gate < gates * laps &&
-      p.progress >= ((p.gate + 1) * loop) / gates &&
-      delta > 0 &&
-      p.speed > 0 &&
-      dist(p, track(((p.gate + 1) * loop) / gates)) < 4.65
-    )
-      p.gate++
-    if (p.gate >= gates * laps) {
-      p.finish = this.now - w.trackStart
-      p.speed = 0
-      p.slide = p.boostUntil = 0
-      this.say(names[i] + ' finished • ' + (p.finish / 1000).toFixed(2) + ' s')
-    }
+    driveCircuit(this, i, u, dt, bot)
   }
   finish() {
     const w = this.w,
@@ -963,14 +976,18 @@ export class Street {
         .sort((a, b) => compareKarts(w.people[names.indexOf(a.id)], w.people[names.indexOf(b.id)]))
     s.order = order.map((a) => a.id)
     for (const [i, p] of order.entries()) {
+      finishGrid(w.people[names.indexOf(p.id)], i + 1)
       p.score = order.length - i
       p.total += p.score
       p.history.push(p.score)
     }
     this.step('places', 4700)
+    if (s.order.length) this.say(s.order[0] + ' wins Harbour Circuit')
   }
   nextLeg() {
     const w = this.w
+    leaveStop(this)
+    w.festival=undefined
     w.goal = 0
     this.step('return', 95000)
     this.say('Back to your ride • time to roll')
@@ -992,23 +1009,30 @@ export class Street {
     if (this.w.effects?.length) this.w.effects = this.w.effects.filter((e) => e.end > this.now)
     this.party.movement(dt)
     this.rings.tick()
-    this.buzz.tick(dt)
-    if (this.jail.tick(dt)) return
-    checkPhones(this, dt)
-    if (
-      !this.w.raid &&
-      this.w.step !== 'house' &&
-      this.s.players.every((a) => !active(a)) &&
-      this.s.players.some((a) => a.sentHome)
-    ) {
-      this.game.morning()
-      return
+    if (!this.practice) {
+      this.buzz.tick(dt)
+      if (this.jail.tick(dt)) return
+      checkPhones(this, dt)
+      if (
+        !this.w.raid &&
+        this.w.step !== 'house' &&
+        this.s.players.every((a) => !active(a)) &&
+        this.s.players.some((a) => a.sentHome)
+      ) {
+        this.game.morning()
+        return
+      }
+      this.witnesses.tick(dt)
+      this.banter.tick()
+      traffic(this.w, this.now, dt)
+      if (this.incidents.tick(dt)) return
+      if (this.raid.tick(dt)) return
     }
-    this.witnesses.tick(dt)
-    this.banter.tick()
-    traffic(this.w, this.now, dt)
-    if (this.incidents.tick(dt)) return
-    if (this.raid.tick(dt)) return
+    if (advanceFestival(this,dt)) return
+    if(!this.practice)this.commerce.tick(dt)
+    this.side.tick(dt)
+    if(this.practice&&this.w.step==='road')return
+    if(this.w.raid)return
     if (this.w.step === 'hunt') {
       this.hunt.tick(dt)
       return
@@ -1019,9 +1043,10 @@ export class Street {
     }
     if (this.w.step === 'road') {
       this.walkRoad(dt)
+      if(this.launchWhenReady())return
       const w = this.w
       if (
-        w.people.some(
+        !w.city && w.people.some(
           (p, i) =>
             p.seat < 0 &&
             this.s.players[i].online &&
@@ -1035,7 +1060,7 @@ export class Street {
         return
       }
     }
-    if (this.w.step === 'road' && this.w.fleet!.length > 1) {
+    if (this.w.step === 'road' && (this.w.city || this.w.fleet!.length > 1)) {
       this.convoy.tick(dt)
       return
     }
@@ -1123,12 +1148,13 @@ export class Street {
           const extra = s.props.reduce((t, n) => t + catalog.prop[n].modifier, 0)
           this.game.log(s.props.map((n) => propGags[n]).join(' '), extra)
         }
+        if(w.city&&w.step!=='return')select(w,w.city.pin)
         this.convoy.start()
         this.step('road')
         this.routeIndex = 1
         this.autoseat = false
         w.takeover = driver(w) < 0
-        this.say(w.takeover ? 'Driver needed • take the wheel' : 'All aboard • next stop, ' + w.sign)
+        this.say(w.takeover ? 'Driver needed • take the wheel' : 'All aboard • ' + (w.city?place(w.city.pin).name+' • Map to change':w.sign))
       }
     } else if (w.step === 'activity' || w.step === 'house') this.outing.after()
     else if (w.step === 'road') this.syncSeats()
@@ -1148,7 +1174,7 @@ export class Street {
       if (w.trackStart && this.now >= w.trackStart) {
         for (const p of w.people) p.angle = pi / 2
         this.step('race', 145000)
-        this.say('GO • three laps • hit blue boosts')
+        this.say('GO • Stay on the gas through turns to charge a drift')
       }
     } else if (
       w.step === 'race' &&

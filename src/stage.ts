@@ -1,3 +1,8 @@
+import * as venues from './venues'
+import {renderRoom} from './interior'
+import { inFestival, renderFestival } from './festival'
+import { invalidateStylist, renderStylist } from './stylist'
+import { FrameBudget, renderScale } from './stage-performance'
 import { StreetPerson } from './street-people'
 import { Simulator } from './world'
 import type { Controls } from './drive'
@@ -44,8 +49,6 @@ export class Stage {
   panel = 'menu'
   focus = 'Vince'
   time = () => 0
-  venues?: typeof import('./venues')
-  requested = false
   setTown = group(this.scene)
   townKey = ''
   props = group(this.scene)
@@ -55,7 +58,15 @@ export class Stage {
   painted = ''
   low = false
   reduced = false
-  last = 0
+  private budget = new FrameBudget()
+  private logicalSize = new T.Vector2()
+  private resizePending = true
+  private drawing = false
+  private contextLost = false
+  private pending: number | null = null
+  get economy() {
+    return this.low || this.software || this.budget.economy
+  }
   dt = 0
   target = new T.Vector3()
   loading = true
@@ -79,17 +90,47 @@ export class Stage {
     this.rim.position.set(1, 3, -4)
     this.gl.outputColorSpace = T.SRGBColorSpace
     addEventListener('resize', () => this.resize())
-    this.resize()
-    this.load()
     this.frame = this.frame.bind(this)
-    requestAnimationFrame(this.frame)
+    document.addEventListener('visibilitychange', () => this.resume())
+    canvas.addEventListener('webglcontextlost', () => {
+      this.contextLost = true
+      this.resume()
+    })
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false
+      this.resume()
+    })
+    this.load()
+  }
+  private resume() {
+    if (this.pending !== null) cancelAnimationFrame(this.pending)
+    this.pending = null
+    this.budget.pause()
+    if (!this.ready || document.hidden || this.contextLost) return
+    this.resize()
+    this.pending = requestAnimationFrame(this.frame)
   }
   resize() {
     this.painted = ''
-    this.gl.setPixelRatio(this.software ? 0.78 : Math.min(devicePixelRatio, this.low ? 1 : 1.65))
-    this.gl.setSize(innerWidth, innerHeight, false)
-    this.cam.aspect = innerWidth / innerHeight
+    invalidateStylist()
+    this.resizePending = true
+    // Leaving an event restores the full viewport in the current draw.
+    if (this.drawing) this.fitCanvas()
+  }
+  private fitCanvas() {
+    const w = Math.max(1, innerWidth),
+      h = Math.max(1, innerHeight)
+    const ratio = renderScale(w, h, devicePixelRatio, this.low, this.software, this.budget.scale)
+    const size = this.gl.getSize(this.logicalSize)
+    // EventCanvas owns the logical bounds below its header and the 2D HUD.
+    const event = document.body.classList.contains('playing-event')
+    const width = event ? size.x : w,
+      height = event ? size.y : h
+    if (width !== size.x || height !== size.y || ratio !== this.gl.getPixelRatio())
+      this.gl.setDrawingBufferSize(width, height, ratio)
+    this.cam.aspect = w / h
     this.cam.updateProjectionMatrix()
+    this.resizePending = false
   }
   async load() {
     const g = new T.Scene()
@@ -98,11 +139,10 @@ export class Stage {
     const gl = this.gl
     const cn = document.createElement('canvas')
     cn.width = cn.height = 224
+    gl.setDrawingBufferSize(224, 224, 1)
     for (const a of this.actors) {
       await a.load()
       if (a.missing) missing.push(a.name)
-      gl.setPixelRatio(1)
-      gl.setSize(224, 224, false)
       a.root.visible = true
       g.add(a.root)
       const y = a.height - 0.238
@@ -112,14 +152,15 @@ export class Stage {
       gl.render(g, cam)
       cn.getContext('2d')!.clearRect(0, 0, 224, 224)
       cn.getContext('2d')!.drawImage(this.canvas, 0, 0)
+      gl.clear()
       portraits[a.name] = cn.toDataURL('image/webp', 0.88)
       this.scene.add(a.root)
       shade(a.root, 0, 0, 0.385, 0.227, 0.008)
       a.root.visible = false
-      this.resize()
       document.body.dataset.models = String(Object.keys(portraits).length)
     }
     this.ready = true
+    this.resume()
     this.refresh()
   }
   clear(x: T.Group) {
@@ -132,18 +173,6 @@ export class Stage {
     x.clear()
   }
   sceneFor(ph: string, s: RoomState | null) {
-    if (s && ph !== 'LOBBY' && !this.requested) {
-      this.requested = true
-      import('./venues')
-        .then((m) => {
-          this.venues = m
-          this.key = ''
-          this.painted = ''
-        })
-        .catch(() => {
-          this.requested = false
-        })
-    }
     const k = [ph, s?.scene, s?.season, s?.event, s?.ride, s?.group, this.panel === 'wardrobe'].join('/')
     if (this.key === k) return
     this.key = k
@@ -209,14 +238,14 @@ export class Stage {
     } else if (wed) wedding(g)
 
     if (ph === 'EVENT' || ph === 'INTRO' || ph === 'BONUS') {
-      this.venues?.venue(g, this.fx, s?.full && ph !== 'BONUS' ? s.event : 4)
+      venues.venue(g, this.fx, s?.full && ph !== 'BONUS' ? s.event : 4)
     }
-    if (['TRAVEL', 'HOME', 'REVEAL'].includes(ph)) this.venues?.vehicle(this.fx, s?.ride || 0)
+    if (['TRAVEL', 'HOME', 'REVEAL'].includes(ph)) venues.vehicle(this.fx, s?.ride || 0)
     if (ph === 'REVEAL') {
       box(this.phone, ink, 0.096, 1.475, 0.31, 0.108, 0.208, 0.032, 1)
       box(this.phone, gold, 0.105, 1.54, 0.329, 0.044, 0.045, 0.006)
       s?.props.forEach((id, j) =>
-        this.venues?.prop(group(this.props, (j - (s.props.length - 1) * 0.5) * 0.638, 1.09, 1.009), id),
+        venues.prop(group(this.props, (j - (s.props.length - 1) * 0.5) * 0.638, 1.09, 1.009), id),
       )
     }
     if (ph === 'ENCOUNTER' || ph === 'CAUGHT') {
@@ -229,7 +258,7 @@ export class Stage {
         for (let i = 0; i < 3; i++) {
           const x = (i - 1) * 1.524
           box(g, [teal, rust, 0x665899][i], x, 0.894, -1.394, 1.421, 1.724, 0.148, 1)
-          this.venues?.decal(g, ['🌊', '🐟', '☁️'][i], x, 1.256, -1.298, 0.655, 0.631)
+          venues.decal(g, ['🌊', '🐟', '☁️'][i], x, 1.256, -1.298, 0.655, 0.631)
         }
     }
     if (ph === 'DRAFT') {
@@ -244,23 +273,44 @@ export class Stage {
     }
   }
   frame(ts: number) {
-    requestAnimationFrame(this.frame)
-    if (document.hidden || ts - this.last < (this.low ? 45 : 24)) return
-    this.last = ts
+    this.pending = null
+    if (document.hidden || this.contextLost || !this.ready) return
+    this.pending = requestAnimationFrame(this.frame)
+    const s = this.s
+    const active = this.controls && s?.world && (s.phase === 'WORLD' || s.phase === 'DRAFT')
+    const scene = active ? (inFestival(s) ? s.world!.festival!.kind : 'city') : ''
+    const scale = this.budget.scale
+    if (!this.budget.due(ts, scene, this.low || this.software || this.reduced)) return
+    if (this.resizePending || scale !== this.budget.scale) this.fitCanvas()
+    const drawingScale = this.budget.scale
+    const start = performance.now()
+    this.drawing = true
+    try {
+      this.draw(ts)
+    } finally {
+      this.drawing = false
+      this.budget.record(ts, performance.now() - start)
+      if (drawingScale !== this.budget.scale) this.resizePending = true
+    }
+  }
+  private draw(ts: number) {
     const t = this.reduced ? 0 : ts / 1000,
       s = this.s,
       ph = this.panel === 'wardrobe' ? 'WARDROBE' : s?.phase || 'MENU',
       menu = ph === 'MENU',
       small = innerWidth < 710 && innerHeight > innerWidth,
       wide = this.cam.aspect
-    if (!this.ready) return
+    if (renderFestival(this, ts, portraits)) return
+    if (renderRoom(this,ts))return
     if (s?.world && (ph === 'WORLD' || ph === 'DRAFT') && this.controls) {
       this.first ??= new Simulator(this)
       this.first.frame(s, this.controls, ts)
       return
     }
     this.first?.exit()
+    if (renderStylist(this, t, portraits)) return
     const token = [
+      s?.players.map((p) => p.style).join(','),
       ph,
       s?.epoch,
       s?.cue?.id,
@@ -540,7 +590,7 @@ export class Stage {
       if (!visible) continue
       a.root.position.set(ax, ay, az)
       a.root.rotation.set(0, turn, 0)
-      a.fit(gear, outfit)
+      a.fit(gear, outfit, p?.style)
       a.animate(ph === 'CAUGHT' ? 0 : t, mode, latest && latest.key === 0 ? 1 : latest?.key === 2 ? -1 : 0)
     }
     cam.position.set(x, y + (ph === 'MORNING' || ph === 'BEDROOM' ? 1.124 : 0.081), z)

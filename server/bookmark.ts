@@ -1,0 +1,173 @@
+import { active, names, type RoomState } from '../shared/data.ts'
+import type { Game } from './game.ts'
+import type { Raid } from './raid.ts'
+import type { Witnesses } from './witnesses.ts'
+
+/** Portable rest points exclude connection credentials, input buffers,
+ * unfinished contests, hidden poker cards, and live robberies/raids.
+ * All deadlines remain relative to the saved simulation clock. */
+export type Bookmark = {
+  format: 1
+  now: number
+  seed: number
+  state: RoomState
+  used: number[]
+  patrol: ReturnType<Raid['clockState']>
+  watch: ReturnType<Witnesses['clockState']>
+}
+export type SaveInfo = { events: number; total: number; time: number; character: string }
+
+export function canBookmark(g: Game) {
+  const { s } = g,
+    w = s.world
+  return !!(
+    s.phase === 'WORLD' &&
+    g.street &&
+    g.live.length &&
+    w?.city &&
+    !w.city.gather &&
+    !Object.keys(w.city.acts ?? {}).length &&
+    !Object.keys(w.city.guests ?? {}).length &&
+    (w.step === 'road' || w.step === 'return') &&
+    !w.raid &&
+    !w.hunt &&
+    !w.festival &&
+    !w.incident &&
+    !w.jail &&
+    !w.chase &&
+    !w.people.some((p) => p.ring || p.phone?.state === 'talking')
+  )
+}
+
+export function bookmark(g: Game): Bookmark | undefined {
+  if (!canBookmark(g)) return
+  const t = g.street!,
+    s = g.s,
+    w = t.w
+  const state: RoomState = structuredClone({
+    ...s,
+    listed: false,
+    fast: [],
+    fastMode: false,
+    players: s.players.map((p) => ({ ...p, online: false, nick: '', ready: false })),
+    world: { ...w, traffic: [], crossings: [], city: { ...w.city!, votes: {} } },
+  })
+  return {
+    format: 1,
+    now: g.now,
+    seed: g.seed,
+    state,
+    used: [...g.used],
+    patrol: t.raid.clockState(),
+    watch: t.witnesses.clockState(),
+  }
+}
+export function metadata(b: Bookmark): SaveInfo {
+  const w = b.state.world!
+  return { events: w.city!.done.length, total: w.city!.target, time: b.now, character: b.state.host }
+}
+export function readable(b: Bookmark | undefined): b is Bookmark {
+  const s = b?.state,
+    w = s?.world
+  return !!(
+    b &&
+    b.format === 1 &&
+    Number.isFinite(b.now) &&
+    s?.phase === 'WORLD' &&
+    s.full &&
+    (w?.step === 'return' || w?.step === 'road') &&
+    w.city &&
+    [3, 6, 11].includes(w.city.target) &&
+    w.people?.length === 6 &&
+    s.players?.length === 6 &&
+    s.players.every((p, i) => p.id === names[i]) &&
+    w.fleet?.length &&
+    s.players.some(active) &&
+    !w.raid &&
+    !w.hunt &&
+    !w.chase &&
+    !w.incident &&
+    !w.jail &&
+    !w.festival
+  )
+}
+export function prepareResume(g: Game, b: Bookmark) {
+  if (!readable(b) || g.s.phase !== 'LOBBY' || g.tokens.size) return false
+  const s = g.s,
+    original = b.state
+  g.savedNight = b
+  s.listed = false
+  s.resume = { ...metadata(b), locked: original.players.map((p) => !active(p)) }
+  s.skill = original.skill
+  s.ride = original.ride
+  s.night = original.night
+  s.outfit = original.outfit
+  for (const [i, p] of s.players.entries()) p.style = original.players[i].style
+  return true
+}
+export function resumeNight(g: Game, b: Bookmark) {
+  const lobby = g.s
+  delete g.savedNight
+  const s = b.state,
+    w = s.world!
+  s.host = lobby.host
+  s.solo = lobby.solo
+  s.listed = false
+  s.epoch = Math.max(lobby.epoch, s.epoch) + 1
+  for (const [i, p] of s.players.entries()) {
+    const person = lobby.players[i]
+    p.nick = person.nick
+    p.online = person.online
+    p.ready = person.ready
+    if (p.online && person.style !== undefined) p.style = person.style
+  }
+  // Rebuild runtime-only systems against the new room's socket map, then
+  // restore the world. In particular van and fleet[0] must alias each other.
+  g.now = b.now
+  g.open()
+  const t = g.street!
+  g.s = s
+  g.seed = b.seed
+  g.used = new Set(b.used)
+  t.w = w
+  w.van = w.fleet![0]
+  for (const v of w.fleet!) {
+    v.speed = 0
+    v.slide = 0
+  }
+  w.takeover = false
+  t.last = g.now
+  t.raid.restoreClock(b.patrol)
+  t.witnesses.restoreClock(b.watch)
+  t.convoy.gps.reset()
+  t.syncSeats()
+  t.say('Night resumed • ' + w.city!.done.length + ' events complete')
+  delete s.resume
+}
+
+/** Save on transitions and occasionally in free roam. A reconnecting
+ * host gets a fresh copy, even between periodic saves. */
+export class Autosave {
+  private last = ''
+  private at = -Infinity
+  reset() {
+    this.last = ''
+    this.at = -Infinity
+  }
+  take(g: Game) {
+    const w = g.s.world
+    if (!w?.city || !canBookmark(g)) return
+    const key = [
+      w.step,
+      g.s.host,
+      w.city.outing,
+      w.city.visited.length,
+      w.city.job?.from,
+      g.s.interrupts,
+    ].join('/')
+    if (this.last === key && g.now - this.at < 20000 && g.now >= this.at) return
+    this.last = key
+    this.at = g.now
+    return bookmark(g)
+  }
+}

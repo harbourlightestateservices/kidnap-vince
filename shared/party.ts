@@ -1,77 +1,20 @@
+import { propsById,describe } from './propRules.ts'
 import { props } from './data.ts'
 import { beerRelief, impaired, intox } from './buzz.ts'
 import type { Driver } from './sim.ts'
-export const itemEffects = [
-  'Sprint',
-  'Squeak decoy',
-  'Disguise',
-  'Crew float',
-  'Confetti cover',
-  'Rally horn',
-  'Rally tune',
-  'Bubble cover',
-  'Disco dash',
-  'Singalong',
-  'Extend punch',
-  'Point the way',
-  'Victory boost',
-  'Noise decoy',
-  'Duck decoy',
-  'Crew rally',
-  'Scout',
-  'Night vision',
-  'Hide in plain sight',
-  'Gift disguise',
-  'Disguise',
-  'Crew photo',
-  'Team cover',
-  'Toy decoy',
-  'Bounce back',
-  'Share a slice',
-  'Air solo',
-  'Double Vince',
-  'Smoke screen',
-  'Blend in',
-  'Beer',
-  'Mushroom gamble',
-  'Clear head',
-  'Fresh breath',
-  'Second wind',
-  'Fully sober',
-]
-export const family = (n: number) =>
-  n >= 30
-    ? ['beer', 'shroom', 'water', 'hide', 'boost', 'pill'][n - 30]
-    : [1, 13, 14, 23, 27].includes(n)
-      ? 'decoy'
-      : [4, 7, 22, 28].includes(n)
-        ? 'fog'
-        : [2, 18, 19, 20, 29].includes(n)
-          ? 'hide'
-          : [3, 5, 6, 8, 9, 15, 21, 25, 26].includes(n)
-            ? 'party'
-            : [16, 17, 11].includes(n)
-              ? 'scout'
-              : [10, 24].includes(n)
-                ? 'push'
-                : 'boost'
-export const effectText = (n: number, doses = 0) =>
-  n === 28
-    ? 'Smoke · 7s cover · −30 detection'
-    : {
-        beer: '−' + beerRelief + ' Sus · slows clock · 7 = blackout',
-        shroom:
-          doses === 2 ? 'Hero Trip · reset Sus · max visibility 30s' : 'Gamble · 3 for Hero Trip · 6 waters',
-        water: '½ beer or ⅙ mushroom · thaw',
-        pill: 'Clear all intoxication',
-        hide: '12s cover · −1 visibility · −3 Sus',
-        boost: 'Speed & focus for 18s',
-        decoy: 'Clear detection or −6 Sus · 8s cover',
-        fog: 'Crew cover 7s · −30 detection',
-        party: 'Steady crew · 12s boost · +3 Sus',
-        scout: 'Mark reports 20s · −8 Sus',
-        push: 'Shove · 6s boost · +2 Sus',
-      }[family(n)] || props[n]
+export const itemEffects = propsById.map(prop=>prop.name)
+export const family = (id:number)=>propsById[id]?.kind
+export function effectText(id:number,doses=0) {
+  const prop=propsById[id]
+  if(!prop)return props[id]??'Unknown item'
+  switch(prop.kind){
+    case 'beer': return '−'+beerRelief+' Sus · slows clock · 7 = blackout'
+    case 'shroom':return doses===2?'Hero Trip · reset Sus · max visibility 30s':'Gamble · 3 for Hero Trip · 6 waters'
+    case 'water':return '½ beer or ⅙ mushroom · thaw'
+    case 'pill':return 'Clear all intoxication'
+    default:return describe(prop)
+  }
+}
 export function speedFactor(p: Driver, now: number, sprint = false) {
   if (impaired(p, now) && !p.buzz?.blackout) return 0
   return (

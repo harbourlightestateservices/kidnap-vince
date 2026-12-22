@@ -74,3 +74,125 @@
     font-size: 13px;
   }
 }
+#fp:not(.jail) #jailExposure,
+#fp:not(.jail.watch) #jailKnock {
+  display: none;
+}
+#fp.jail #jailExposure {
+  display: flex;
+  gap: 10px;
+  margin-top: 7px;
+  align-items: center;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #8affde;
+  font:
+    900 13px/1.2 'Barlow Condensed',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+#fp.jail #jailRisk {
+  min-width: 7em;
+}
+#jailExposure i {
+  flex: 1;
+  height: 7px;
+  min-width: 38px;
+  border-radius: 5px;
+  background: #f4fff738;
+  overflow: hidden;
+}
+#jailExposure i::before {
+  content: '';
+  display: block;
+  height: 100%;
+  width: var(--seen);
+  background: #ff9b55;
+}
+#fp.jail.exposed #jailExposure,
+#fp.jail.lockdown #where {
+  color: #ffbb93;
+}
+#fp.jail #jailKnock {
+  font-size: 18px;
+  left: 50%;
+  bottom: calc(var(--bot) + 112px);
+  transform: translateX(-50%);
+  color: #122439;
+  background: #ffcc58;
+  border: 2px solid #ffe09d;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#fp.jail #jailKnock:hover,
+#fp.jail #jailKnock:focus-visible {
+  background: #ffe89b;
+}
+#fp.jail #jailKnock:active {
+  background: #7ffadd;
+}
+#fp.jail #map {
+  width: clamp(180px, 19vw, 254px);
+  height: auto;
+}
+#fp.jail #where {
+  font-variant-numeric: tabular-nums;
+}
+#fp.jail #navpoint {
+  top: 37%;
+}
+@media (max-width: 920px), (max-height: 500px) {
+  #fp.jail #jailExposure {
+    letter-spacing: 0.04em;
+    font-size: 11px;
+    gap: 6px;
+    margin-top: 5px;
+  }
+  #fp.jail #map {
+    width: 143px;
+  }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  #fp.jail.touch:not(.bedroom) #notice {
+    top: calc(var(--top) + 188px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 90vw;
+  }
+  #fp.jail #journey {
+    max-width: calc(100% - 193px);
+  }
+  #fp.jail #navpoint {
+    top: 38%;
+  }
+}
+@media (max-width: 370px) and (orientation: portrait) {
+  #fp.jail #journey {
+    max-width: calc(100% - 176px);
+  }
+  #fp.jail #jailHint {
+    font-size: 11px;
+  }
+  #fp.jail #task {
+    font-size: 18px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #fp.jail.touch #map {
+    width: 118px;
+    height: auto;
+  }
+  #fp.jail #navpoint {
+    top: 28%;
+  }
+  #fp.jail #notice {
+    max-width: 29%;
+    top: var(--top);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  #fp.jail #jailKnock {
+    bottom: 114px;
+  }
+}

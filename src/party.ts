@@ -1,3 +1,4 @@
+import {prefs} from './audio'
 import { PropEffects } from './propEffects'
 import { Visions } from './buzz'
 import { perceivedProp } from '../shared/buzz'
@@ -6,6 +7,8 @@ import { box, ball, line, tube, group, ring } from './art'
 import { prop } from './venues'
 import { clamp, pi, type World, type Driver } from '../shared/sim'
 import type { Actor } from './actors'
+import { decodeStyle } from '../shared/style'
+import { skinColors } from './stylist-colors'
 
 const cycle = (q: Driver, now: number) => Math.sin(pi * clamp((now - (q.punchAt ?? -999)) / 440, 0, 1))
 export function posture(a: Actor, g: T.Group, q: Driver, i: number, w: World, now: number) {
@@ -22,6 +25,23 @@ export function posture(a: Actor, g: T.Group, q: Driver, i: number, w: World, no
     a.model.position.y -= 0.54
     b.chest.rotation.x = 0.81 + 0.09 * Math.sin(now * 0.011)
     b.head.rotation.x = 0.23
+  } else if ((q.dance??0)>now&&!q.stance&&!w.incident&&!hold&&!q.ring&&q.phone?.state!=='talking'){
+    // Alternate the weight-bearing leg, with the shoulders a beat behind.
+    const left=(q.dance??0)-now
+    const amount=prefs.motion?.28:Math.min(1,left/320)
+    const beat=prefs.motion?1:left*.0096,rock=Math.sin(beat),kick=Math.cos(beat)
+    b.chest.rotation.y=amount*.32*rock
+    b.chest.rotation.z=amount*.16*kick
+    b.head.rotation.x=amount*.125*Math.sin(beat*2)
+    a.model.position.y-=amount*(1-Math.cos(beat*2))*.048
+    for(const [d,side] of [[1,'L'],[-1,'R']] as const){
+      const lift=Math.max(0,d*rock)*amount
+      b['upper_arm'+side].rotation.set(-.75*amount-lift*.9,0,d*amount*(1.03+kick*d*.54))
+      b['forearm'+side].rotation.x=-.55*amount-.52*lift
+      b['thigh'+side].rotation.set(-.39*lift,0,d*(.066+.16*lift))
+      b['shin'+side].rotation.x=.62*lift+.11*amount
+    }
+    return
   } else if (q.stance === 'prone') {
     g.rotation.x = pi / 2
     g.position.y += 0.255
@@ -53,10 +73,6 @@ export function posture(a: Actor, g: T.Group, q: Driver, i: number, w: World, no
       b['shin' + side].rotation.x = 2.21 - 0.3 * d * crawl
       arm.rotation.x = 0.25
       fore.rotation.x = -1.14
-    } else if (q.lift) {
-      arm.rotation.z = d * (0.18 + q.lift)
-      b['thigh' + side].rotation.x = -q.lift
-      b['shin' + side].rotation.x = q.lift * 1.44
     }
     if (hold && (i === 5 || i === c.holder)) {
       const s = Math.sin(now * 0.019 + d)
@@ -75,6 +91,8 @@ export class PartyView {
   visions: Visions
   effects = new PropEffects()
   fists: T.Group[] = []
+  private skin = new T.MeshStandardMaterial({ color: 0xc48760, roughness: 0.83 })
+  private appearance = ''
   cache = new Map<number, T.Group[]>()
   pool: T.Group[] = []
   constructor(
@@ -91,10 +109,26 @@ export class PartyView {
       box(g, skin, 0, 0, 0, 0.103, 0.09, 0.13, 1)
       for (let k = 0; k < 4; k++) ball(g, skin, 0, 0.035 - k * 0.021, -0.059, 0.049, 0.016, 0.025)
       ball(g, skin, -d * 0.041, 0.034, -0.012, 0.025, 0.024, 0.049)
+      // Skin belongs to this view. Art helpers share their materials globally.
+      for (const child of g.children) {
+        if (child instanceof T.Mesh && child.material.color.getHex() === skin) child.material = this.skin
+      }
       this.fists.push(g)
     }
   }
-  update(w: World, subject: number, people: T.Group[], now: number, arrest: boolean, own: boolean) {
+  update(
+    w: World,
+    subject: number,
+    people: T.Group[],
+    now: number,
+    arrest: boolean,
+    own: boolean,
+    style = '',
+  ) {
+    if (this.appearance !== style) {
+      this.appearance = style
+      this.skin.color.setHex(skinColors[decodeStyle(style).skin] || 0xc48760)
+    }
     this.visions.update(w, own && !arrest ? subject : -1, now)
     this.effects.update(this.scene, w, now, this.camera)
     const p = w.people[subject],

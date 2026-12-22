@@ -1,4 +1,10 @@
+import { equipped } from '../shared/gear'
+import { asset } from './assets'
+import { CrewMotion } from './stylist-motion'
+import { freeSleeves } from './stylist-mesh'
 import { dress, costume, extras } from './wardrobe'
+import { decodeStyle } from '../shared/style'
+import { accessorize, releaseAccessories } from './stylist-accessories'
 import * as T from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { group, ball, box, ring, line, tube, gold, snow, rust, teal, pink, ink } from './art'
@@ -97,6 +103,8 @@ export function ornament(g: T.Object3D, id: number) {
   }
 }
 export class Actor {
+  private motion = new CrewMotion()
+  private skin?: T.SkinnedMesh
   root: T.Group
   model: T.Object3D = new T.Group()
   j: Record<string, T.Object3D> = {}
@@ -113,19 +121,33 @@ export class Actor {
   }
   async load() {
     try {
-      const gl = await loader.loadAsync('/cast/' + this.name + '.glb')
+      const gl = await loader.loadAsync(asset('/cast/' + this.name + '.glb'))
       this.model = gl.scene
       gl.scene.traverse((o) => {
         if ((o as T.Bone).isBone) this.j[o.name.replaceAll('.', '')] = o
         if (o instanceof T.SkinnedMesh) {
-          o.frustumCulled = false
+          this.skin = o
           this.height = o.geometry.boundingBox?.max.y || 1.84
+          // A rest-pose box would clip a raised hand or a sprinting foot.
+          // This sphere moves with the model, with room for full arm reach
+          // and a seated pose, without reskinning vertices for every camera.
+          o.boundingSphere = new T.Sphere(new T.Vector3(0, this.height * 0.5, 0), this.height)
+          o.frustumCulled = true
         }
       })
       if (
         ![
           'head',
           'chest',
+          'pelvis',
+          'spine01',
+          'spine02',
+          'clavicleL',
+          'clavicleR',
+          'handL',
+          'handR',
+          'footL',
+          'footR',
           'upper_armL',
           'upper_armR',
           'thighL',
@@ -140,6 +162,7 @@ export class Actor {
     } catch (e) {
       console.warn('Temporary stand-in for ' + this.name, e)
       this.missing = true
+      this.skin = undefined
       this.model = new T.Group()
       this.j = {}
       ball(this.model, 0xc39374, 0, 1.64, 0, 0.15, 0.186, 0.15)
@@ -158,18 +181,29 @@ export class Actor {
     }
     this.root.add(this.model)
   }
-  fit(gear: number[], outfit = -1) {
-    const key = outfit + '-' + gear.join(',')
+  fit(gear: number[], outfit = -1, style = '') {
+    const key = outfit + '-' + gear.join(',') + '/' + style
     if (key === this.look || !this.j.head) return
     this.look = key
-    this.extras.forEach((a) => a.removeFromParent())
+    gear = equipped(gear)
+    this.extras.forEach((a) => {
+      releaseAccessories(a)
+      a.removeFromParent()
+    })
     this.extras = []
     const add = (bone: string, x: number, y: number, z: number) => {
       const a = group(this.j[bone] || this.j.head, x, y, z)
       this.extras.push(a)
       return a
     }
-    dress(this.model, outfit, this.height)
+    const personal = decodeStyle(style)
+    // Earned props and the crew vote take the relevant slots for this scene.
+    // Keep the player's saved choices untouched when a slot is occupied.
+    if ([6, 7, 9].includes(outfit) || gear.some((id) => wear[id].slot === 'head')) personal.hat = 1
+    if (outfit === 8 || gear.some((id) => wear[id].slot === 'face')) personal.glasses = 1
+    if (gear.some((id) => wear[id].slot === 'hands')) personal.wrist = 0
+    dress(this.model, outfit, this.name, personal)
+    accessorize(add, this.name, personal)
     if (outfit !== -1)
       costume(add('chest', 0, 0, this.name === 'Brody' ? 0.055 : 0), add('head', 0, 0, 0), outfit)
     const used: Record<string, number> = {}
@@ -223,7 +257,7 @@ export class Actor {
     }
   }
   detained(time: number, cuff: number, walk: number) {
-    this.animate(time, 'idle')
+    this.animate(time, walk > 0 ? 'jog' : 'idle', 0, walk > 0 ? 1.05 : 0)
     const b = this.j
     if (!b.head) return
     b.head.rotation.x = 0.16 + 0.18 * cuff
@@ -249,12 +283,9 @@ export class Actor {
       )
       wr.applyQuaternion(arm.quaternion.clone().invert())
       fore.quaternion.setFromUnitVectors(hand.position.clone().normalize(), wr.normalize())
-      const move = walk > 0 ? d * Math.sin((time - 2.82) * 6.4) : 0
-      b['thigh' + side].rotation.x = move * 0.37
-      b['shin' + side].rotation.x = Math.max(0, -move * 0.55)
     }
   }
-  animate(t: number, mode: string, dir = 0, pace = 0) {
+  animate(t: number, mode: string, dir = 0, pace = 0, lift = 0) {
     const b = this.j
     if (!b.head) return
     for (const a of this.extras)
@@ -262,58 +293,7 @@ export class Actor {
         a.rotation.z = 0.059 * Math.sin(3 * t + a.userData.id)
         a.rotation.x = 0.024 * Math.sin(4.2 * t)
       }
-    const q = Math.sin(t * 2 + names.indexOf(this.name)),
-      jog = mode === 'jog',
-      striding = jog || (mode === 'tag' && pace > 0.1),
-      running = striding && pace > 4.15,
-      stride = striding ? Math.sin(t * (running ? 11 : 8)) * (running ? 1.2 : 1) : 0,
-      sit = mode === 'sit' || mode === 'bull',
-      up = mode === 'cheer',
-      wave = mode === 'wave',
-      caught = mode === 'caught'
-    b.head.rotation.set(
-      mode === 'blush' ? 0.36 : q * 0.034,
-      q * 0.134,
-      caught ? 0.31 : Math.sin(t * 1.8) * 0.027,
-    )
-    b.chest.rotation.set(
-      sit ? 0.155 : running ? 0.16 : 0,
-      0,
-      mode === 'bull' ? dir * 0.42 + q * 0.128 : q * 0.015,
-    )
-    this.model.position.y = sit
-      ? -0.384
-      : jog
-        ? Math.abs(stride) * 0.047
-        : up
-          ? 0.074 * Math.abs(Math.sin(t * 6))
-          : 0
-    for (const [d, x] of [
-      ['L', 1],
-      ['R', -1],
-    ] as const) {
-      const swing = stride * x
-      const arm = b['upper_arm' + d],
-        fore = b['forearm' + d],
-        leg = b['thigh' + d],
-        shin = b['shin' + d]
-      arm.rotation.set(
-        -0.031 - swing * 0.65 - (sit ? 0.79 : 0),
-        0,
-        x * (up ? 1.58 + q * 0.21 : wave && x < 0 ? 0.79 : caught ? 1.55 : 0.052 + 0.024 * q),
-      )
-      fore.rotation.set(
-        running ? -1.24 : jog ? -0.91 : sit ? -0.525 : wave && x < 0 ? -0.416 : -0.063,
-        0,
-        x * (wave && x < 0 ? 1.98 + 0.25 * Math.sin(t * 5) : up ? 0.43 : 0.035),
-      )
-      leg.rotation.set(sit ? -1.37 : swing * 0.61, 0, sit ? 0.38 * x : 0)
-      shin.rotation.set(sit ? 1.25 : Math.max(0, -swing * 0.82), 0, 0)
-      if (mode === 'sleep') arm.rotation.x = -1.4
-      if (['fish', 'throw', 'tag', 'phone'].includes(mode) && x === 1) {
-        arm.rotation.x = mode === 'throw' ? -1.3 - q * 0.85 : mode === 'tag' ? -1.29 : -0.555
-        fore.rotation.x = mode === 'phone' ? -1.57 : mode === 'fish' ? -0.835 + q * 0.235 : -0.26
-      }
-    }
+    this.motion.pose(b, this.model, names.indexOf(this.name), t, mode, dir, pace, lift)
+    if (this.skin) freeSleeves(this.skin, (mode !== 'idle' && mode !== 'portrait') || lift > 0)
   }
 }

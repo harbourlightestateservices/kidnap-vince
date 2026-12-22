@@ -1,0 +1,448 @@
+.playing-event #fp {
+  --festTop: env(safe-area-inset-top, 0px);
+  --festLeft: env(safe-area-inset-left, 0px);
+  --festRight: env(safe-area-inset-right, 0px);
+}
+.playing-event
+  #fp
+  > :not(
+    #festival,
+    #venueHud,
+    #cell,
+    #check,
+    #checkin,
+    #incoming,
+    #pack,
+    #contents,
+    #custody,
+    #standins,
+    #visit
+  ) {
+  display: none !important;
+}
+.playing-event #fp > #festival {
+  inset: var(--festTop) var(--festRight) env(safe-area-inset-bottom, 0px) var(--festLeft);
+  overflow: hidden;
+  pointer-events: auto;
+  color: #fff7e0;
+  touch-action: none;
+}
+#festival canvas {
+  position: absolute;
+  left: 0;
+  top: 48px;
+  width: 100%;
+  height: calc(100% - 48px);
+  touch-action: none;
+  outline: 0;
+}
+#festival header {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  transform: none;
+  justify-content: flex-start;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: clamp(4px, 1vw, 16px);
+  padding: 0 108px 0 12px;
+  background: linear-gradient(110deg, #123247, #0a1f31);
+  border-bottom: 2px solid #ffcc48;
+  white-space: nowrap;
+}
+#festival header small {
+  color: #57e2cb;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+#festival header strong {
+  font:
+    900 clamp(16px, 2.5vw, 23px)/1 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#fp #festival header button {
+  border-radius: 50%;
+  padding: 0;
+  min-width: 29px;
+  min-height: 29px;
+  color: #fff2cb;
+  border: 1px solid #d3ecea82;
+  box-shadow: none;
+  background: #fff1;
+}
+#festival header div {
+  margin-left: auto;
+  display: grid;
+  gap: 2px;
+}
+#festival header em {
+  font:
+    900 10px/1.1 'Nunito Sans',
+    sans-serif;
+  letter-spacing: 0.03em;
+}
+#festival progress {
+  height: 6px;
+  width: clamp(60px, 8vw, 104px);
+  accent-color: #57e2cb;
+  background: #ffffff21;
+  border: none;
+  border-radius: 6px;
+  overflow: hidden;
+}
+#festival progress::-webkit-progress-bar {
+  background: #ffffff21;
+}
+#festival progress::-webkit-progress-value {
+  background: #57e2cb;
+}
+#festival time {
+  font:
+    900 clamp(20px, 3vw, 28px) 'Barlow Condensed',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #ffcf46;
+}
+#festival time.urgent {
+  color: #ff7c60;
+}
+#festival aside:not([hidden]) {
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(92%, 460px);
+  min-height: 120px;
+  padding: 15px;
+  border-radius: 20px;
+  color: #fff9ea;
+  border: 1px solid #ffffff52;
+  border-bottom: 4px solid #ffce49;
+  text-align: center;
+  background: #0b2033f2;
+  box-shadow: 0 12px 50px #0004;
+  pointer-events: none;
+  z-index: 3;
+  display: grid;
+  gap: 4px;
+}
+#festival aside b {
+  color: #ffcc46;
+  text-transform: uppercase;
+  font:
+    900 clamp(25px, 6vh, 47px)/1 'Barlow Condensed',
+    sans-serif;
+}
+#festival aside strong {
+  font-size: clamp(16px, 3vh, 21px);
+}
+#festival aside span {
+  color: #91f0d9;
+  font-size: clamp(13px, 2.5vh, 16px);
+}
+.playing-event #fp:is(.touch, :not(.touch)) :is(#pack, #checkin) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  left: auto;
+  bottom: auto;
+  top: calc(var(--festTop) + 3px);
+  z-index: 8;
+  height: 40px;
+  width: 46px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  font:
+    900 11px/1 'Nunito Sans',
+    sans-serif;
+  border-radius: 10px;
+}
+.playing-event #fp:is(.touch, :not(.touch)) #pack {
+  right: calc(53px + var(--festRight));
+}
+.playing-event #fp:is(.touch, :not(.touch)) #checkin {
+  right: calc(4px + var(--festRight));
+}
+.playing-event #fp #checkin:is(#checkin) :is(strong, kbd, svg) {
+  display: none;
+}
+.playing-event #fp #checkin:is(#checkin) span {
+  display: block;
+}
+.playing-event #fp #contents {
+  top: calc(var(--festTop) + 50px);
+  max-height: calc(100% - 66px);
+  overflow: auto;
+}
+@media (max-width: 840px) {
+  #festival header small {
+    display: none;
+  }
+}
+@media (max-width: 470px) {
+  #festival header {
+    padding-left: 5px;
+  }
+  #festival header em {
+    font-size: 9px;
+  }
+}
+@media (max-width: 360px) {
+  #festival header div {
+    display: none;
+  }
+  #festival header time {
+    margin-left: auto;
+  }
+}
+
+/* Keep the play surface stable when a text comes in. Reserve a place
+   in the header for the actual call button, including its live timer. */
+.playing-event #fp {
+  --event-alert: min(236px, calc(100vw - var(--festLeft) - var(--festRight) - 258px));
+}
+.playing-event #fp:has(:is(#incoming, #visit):not([hidden])) #festival header {
+  padding-left: calc(var(--event-alert) + 13px);
+}
+.playing-event #fp:has(:is(#incoming, #visit):not([hidden])) #festival header small {
+  display: none;
+}
+.playing-event #fp:is(#fp) :is(#incoming, #visit):not([hidden]) {
+  top: calc(var(--festTop) + 3px);
+  bottom: auto;
+  left: calc(var(--festLeft) + 5px);
+  right: auto;
+  transform: none;
+  animation: none;
+  margin: 0;
+  padding: 2px 6px;
+  width: var(--event-alert);
+  max-width: none;
+  min-width: 0;
+  height: 40px;
+  max-height: 40px;
+  min-height: 40px;
+  color: #fff9e6;
+  z-index: 8;
+  border-radius: 9px;
+  white-space: normal;
+  overflow: hidden;
+  font:
+    900 13px/1.12 'Nunito Sans',
+    sans-serif;
+  letter-spacing: 0;
+  box-shadow: none;
+}
+.playing-event #fp:is(#fp) #incoming[data-state='call']:not([hidden]) {
+  background: #ac243c;
+  border: 2px solid #ffca65;
+}
+.playing-event #fp #visit:not([hidden]) {
+  display: grid;
+  place-content: center stretch;
+}
+.playing-event #fp #visit :is(strong, time) {
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.playing-event #fp #visit div {
+  gap: 3px;
+}
+.playing-event #fp #visit span {
+  display: none;
+}
+.playing-event #fp #visit[data-paused='true'] time::before {
+  content: 'Ⅱ ';
+  color: #ffc447;
+}
+.playing-event #fp #visit progress {
+  height: 4px;
+  width: 100%;
+  margin: 2px 0 0;
+}
+@media (max-width: 680px) {
+  .playing-event #fp {
+    --event-alert: min(256px, calc(100vw - var(--festLeft) - var(--festRight) - 237px));
+  }
+  .playing-event #fp:has(:is(#incoming, #visit):not([hidden])) #festival header strong {
+    display: none;
+  }
+  .playing-event #fp:is(#fp) :is(#incoming, #visit):not([hidden]) {
+    font-size: 12px;
+  }
+}
+@media (max-width: 411px) {
+  .playing-event #fp {
+    --event-alert: calc(100vw - var(--festLeft) - var(--festRight) - 190px);
+  }
+  .playing-event #fp:has(:is(#incoming, #visit):not([hidden])) #festival header div {
+    display: none;
+  }
+  .playing-event #fp:has(:is(#incoming, #visit):not([hidden])) #festival time {
+    margin-left: auto;
+  }
+  .playing-event #fp #visit :is(strong, time) {
+    font-size: 11px;
+  }
+}
+
+/* A separate touch target lets one finger steer while the other swaps views.
+   Keep this outside the canvas so it works during the start countdown too. */
+#fp #festival .sportCamera,
+#festival .cameraNote {
+  position: absolute;
+  z-index: 2;
+  inset: calc(48px + clamp(7px, 1.7vmin, 16px)) clamp(7px, 1.7vmin, 16px) auto auto;
+  padding: 0;
+  margin: 0;
+  background: #081e32f2;
+  border: 1px solid #e7f6ff7d;
+  box-shadow: 0 2px 0 #06162366;
+  color: #fff4d7;
+  border-radius: 12px;
+  transform: none;
+  user-select: none;
+  touch-action: manipulation;
+  font:
+    900 14px/1 'Nunito Sans',
+    sans-serif;
+}
+#fp #festival .sportCamera {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 21px 17px;
+  align-content: center;
+  align-items: center;
+  justify-items: center;
+  width: 58px;
+  height: 52px;
+  min-width: 0;
+  min-height: 0;
+  gap: 0 3px;
+  cursor: pointer;
+}
+#fp #festival .sportCamera svg {
+  grid-column: 1/-1;
+}
+#fp #festival .sportCamera span {
+  justify-self: end;
+}
+#fp #festival .sportCamera kbd {
+  justify-self: start;
+  font: 900 11px/1 sans-serif;
+  border-radius: 4px;
+  padding: 2px 4px;
+  background: #ffce45;
+  color: #102437;
+}
+#fp.touch #festival .sportCamera span {
+  grid-column: 1/-1;
+  justify-self: center;
+}
+#fp.touch #festival .sportCamera kbd {
+  display: none;
+}
+#fp #festival .sportCamera:is(:focus-visible, :active) {
+  border-color: #ffdf57;
+  outline: 2px solid #ffdf57;
+}
+#festival .cameraNote {
+  top: calc(105px + clamp(7px, 1.7vmin, 16px));
+  opacity: 0;
+  pointer-events: none;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+@media (max-height: 450px) {
+  #fp #festival .sportCamera {
+    height: 44px;
+  }
+  #festival .cameraNote {
+    top: 103px;
+  }
+}
+
+/* Keep pause and the exit reachable even when the world HUD is off. */
+#fp #festival header button[data-act='settings'] {
+  order: -1;
+  flex: 0 0 40px;
+  height: 40px;
+  font: 900 23px/1 sans-serif;
+  border-radius: 11px;
+}
+#fp #festival header time {
+  flex: none;
+}
+@media (max-width: 510px) {
+  .playing-event #fp:has(#leaveRound) #festival header div {
+    display: none;
+  }
+  .playing-event #fp:has(#leaveRound) #festival header time {
+    margin-left: auto;
+  }
+}
+@media (max-width: 680px) {
+  .playing-event #fp:has(:is(#incoming, #visit):not([hidden])) #festival header div,
+  .playing-event
+    #fp:has(:is(#incoming, #visit):not([hidden]))
+    #festival
+    header
+    button[aria-label='How to play'] {
+    display: none;
+  }
+  .playing-event #fp:has(:is(#incoming, #visit):not([hidden])) #festival header time {
+    margin-left: auto;
+  }
+  .playing-event #fp {
+    --event-alert: min(250px, calc(100vw - var(--festLeft) - var(--festRight) - 222px));
+  }
+  .playing-event #fp:has(#leaveRound) {
+    --event-alert: min(250px, calc(100vw - var(--festLeft) - var(--festRight) - 265px));
+  }
+}
+@media (max-width: 360px) {
+  #fp #festival header button[data-act='settings'] {
+    flex-basis: 35px;
+    height: 36px;
+    font-size: 20px;
+  }
+  #fp #festival header {
+    gap: 3px;
+  }
+}
+
+/* Leave the whole venue name for assistive tech and keep the on-screen
+   label readable between pause, the timer and the top-right controls. */
+@media (max-width: 435px) {
+  #fp #festival header strong {
+    white-space: normal;
+    text-align: center;
+    font-size: 15px;
+  }
+}
+@media (max-width: 369px) {
+  #fp #festival header strong[data-short] {
+    font-size: 0;
+  }
+  #fp #festival header strong[data-short]::after {
+    content: attr(data-short);
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 510px) {
+  #fp #festival .cameraNote {
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+}

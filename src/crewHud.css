@@ -472,3 +472,13 @@
     max-height: calc(100dvh - var(--top) - 8px);
   }
 }
+
+#fp #contents {max-height:calc(100dvh - var(--top) - 116px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+#fp #contents :is(#satchel,button){touch-action:pan-y}
+#fp #satchel{display:grid;gap:6px;font-size:12px}
+#fp #satchel:empty{display:none}
+@media(max-height:470px){#fp #contents{top:6px;max-height:calc(100dvh - 12px)}}
+
+#fp #satchel .donate{display:flex;gap:5px;flex-wrap:wrap}
+#fp #satchel .donate button{font-size:12.5px;font-weight:800;display:inline-flex;width:auto;flex:1 1 106px;justify-content:center;align-items:center;min-height:42px}
+#fp #satchel [data-role^="stow:"]{border-color:#6ee3cc}

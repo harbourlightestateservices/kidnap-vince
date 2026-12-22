@@ -1,3 +1,6 @@
+import { refresh } from './rewards.ts'
+import { departCity } from './city.ts'
+import { eventByStop, isEvent } from '../shared/city.ts'
 import type { Street } from './street.ts'
 import { intox } from '../shared/buzz.ts'
 import { names, active } from '../shared/data.ts'
@@ -22,11 +25,19 @@ import {
 
 import {
   axeCount,
-  axeImpact,
+  axePitch,
+  axePreview,
+  throwZ,
   castDistance,
   dockZ,
   fallLimit,
+  bullPush,
+  remountMs,
   laserCountdown,
+  laserCooldown,
+  laserTrace,
+  laserSolo,
+  tagDrone,
   laserSpawn,
   recipeLength,
   reelLength,
@@ -56,8 +67,11 @@ export class Outing {
   }
   depart() {
     const w = this.w
-    w.trip++
-    w.stop = !this.s.full && w.trip === 2 ? 9 : w.trip
+    if (w.city) departCity(w)
+    else {
+      w.trip++
+      w.stop = !this.s.full && w.trip === 2 ? 9 : w.trip
+    }
     w.sign = stops[w.stop]
     w.trackStart = 0
     w.goal = 0
@@ -68,6 +82,7 @@ export class Outing {
         inside: false,
         carry: -1,
         finish: 0,
+        circuit: undefined,
         tag: '',
         energy: 0,
         until: 0,
@@ -77,6 +92,8 @@ export class Outing {
         tries: 0,
         extra: 0,
         firedAt: undefined,
+        beam: undefined,
+        saddle: undefined,
         throws: undefined,
         pose: 'idle',
       })
@@ -84,14 +101,14 @@ export class Outing {
   arrive() {
     const w = this.w
     if (w.stop === 9) {
-      this.street.step('house', 85000)
+      this.street.step('house', w.city ? 110000 : 85000)
       openBedrooms(this)
       this.street.say('Shhh • wake your wife or baby and SWAT takes you away')
     } else {
       this.street.step('activity', w.stop % 2 ? 45000 : 90000)
       this.street.say('Parked • walk into ' + w.sign)
-      if (w.stop % 2 === 0) {
-        this.s.event = [3, 0, 1, 0, 0, 0, 2, 0, 4][w.stop]
+      if (isEvent(w.stop)) {
+        this.s.event = eventByStop[w.stop]
         w.round++
         for (const p of this.s.players) p.score = p.secondary = 0
       }
@@ -158,8 +175,12 @@ export class Outing {
         p.yaw = pi
         p.pitch = w.stop === 6 ? -0.26 : -0.36
       } else if (w.stop === 4) {
+        // Check-in can be up to 2.72 m from the mark. Give every lane
+        // the same distance and keep people clear of the neighbour's shot.
+        p.x = station(w, i).x
+        p.z = throwZ
         p.yaw = pi
-        p.pitch = 0.2
+        p.pitch = axePitch(1.65) - 0.035
       }
       this.street.say(me.id + ' • ' + p.tag)
       return
@@ -171,41 +192,26 @@ export class Outing {
     }
     if (id === 'fire' && w.stop === 2) {
       p.firedAt = this.now
-      p.until = this.now + 350 + 520 * intox(p)
+      p.until = this.now + laserCooldown(p)
       p.tries++
-      p.tag = 'Miss'
-      const candidates = w.people
-        .map((q, j) => ({ q, j }))
-        .filter(
-          ({ q, j }) =>
-            i !== j &&
-            active(this.s.players[j]) &&
-            q.inside &&
-            q.extra <= this.now &&
-            dist(q, p) < 52 &&
-            Math.abs(angle(toward(p, q) - p.yaw)) < Math.atan2(0.45, dist(p, q)) + 0.026 &&
-            Math.abs(Math.tan(p.pitch) * dist(p, q) + 0.48) < 0.82 &&
-            visible(p, q, x),
-        )
-      const hit = candidates.sort((a, b) => dist(a.q, p) - dist(b.q, p))[0]
-      if (hit) {
+      const beam = p.beam = laserTrace(w,this.s,i,this.now)
+      if (beam.kind==='hit'||beam.kind==='drone'){
         me.score++
-        p.tag = 'Tagged ' + names[hit.j] + '  +1'
-        hit.q.extra = this.now + 1400
-        hit.q.tag = 'Tagged • shield on'
-        hit.q.until = Math.max(hit.q.until, this.now + 650)
-      }
+        p.work++
+        if(beam.kind==='hit'){
+          const other=w.people[beam.target]
+          other.extra=this.now+1400
+          other.tag='Tagged by '+names[i]
+          other.until=Math.max(other.until,this.now+650)
+          p.tag='Tagged '+names[beam.target]+'  +1'
+        }else p.tag='Drone tagged  +1'
+      } else p.tag=beam.kind==='cover'?'Blocked by cover':beam.kind==='shield'?names[beam.target]+' is shielded':'Miss'
       me.secondary = -p.tries
     }
     if (id === 'throw' && w.stop === 4 && p.tries < axeCount) {
-      const { dx, height, forward, flight } = axeImpact(p, station(w, i).x)
-      const landing = (this.now - w.goal) / 1000 + flight
-      const dy = height - targetHeight(p.tries, landing)
-      const radius = Math.hypot(dx, dy)
-      const base = forward && radius < 1.04 ? 10 - 2 * Math.floor(radius / 0.208) : 0
-      const points = base * (p.tries >= 6 ? 2 : 1)
+      const shot = axePreview(p, station(w, i).x, (this.now - w.goal) / 1000)
       p.throws ??= []
-      p.throws.push({ dx, dy, height, flight, landing, points })
+      p.throws.push(shot)
       p.tries++
       p.firedAt = this.now
       p.until = this.now + (p.tries < 3 ? 1240 : 2900) + 1450 * intox(p)
@@ -287,6 +293,10 @@ export class Outing {
       if (w.stop === 5 && p.work < 3) s.players[i].status = 'Brain Freeze'
       if (p.work === recipeLength) p.boostUntil = Math.max(p.boostUntil || 0, this.now + 30000)
     }
+    if(w.city){
+      refresh(this.street,w.people.flatMap((p,i)=>active(s.players[i])&&p.inside?[{i,score:100*p.work/recipeLength,perfect:p.work===recipeLength,detail:p.work+'/'+recipeLength}]:[]))
+      return
+    }
     const delta = !served
       ? 0
       : good >= served * 3
@@ -329,8 +339,15 @@ export class Outing {
     const skill = this.s.skill,
       boosted = (p.boostUntil || 0) > this.now
     if (w.stop === 2) {
-      if (!bot) move()
-      else {
+      if (!bot) {
+        move()
+        if(u.hold&&this.now>=p.until&&this.now>=(p.stumble||0))this.use(i,'fire')
+      } else if(laserSolo(w,this.s)){
+        const drone=tagDrone(w,i,this.now)
+        p.yaw=toward(p,drone)+Math.sin(i+t*2.1)*(.123-skill*.031)
+        p.pitch=Math.atan2(drone.y-1.85,dist(p,drone))
+        if(t>1.1&&this.now-p.until>760-skill*137)this.use(i,'fire')
+      } else {
         const target = w.people
           .filter(
             (q, j) =>
@@ -343,10 +360,12 @@ export class Outing {
           .sort((a, b) => dist(p, a) - dist(p, b))[0]
         if (target) {
           const range = dist(target, p)
-          p.yaw = toward(p, target) + Math.sin(i + t * 2.73) * (0.21 - 0.05 * skill)
+          const error=Math.sin(i+t*2.38)+.34*Math.sin(i*2.9+t*4.85)
+          p.yaw = toward(p, target) + error * (0.235 - 0.054 * skill)
           p.pitch = Math.atan2(-0.48, range)
           this.street.walk(p, range > 6 ? 0.57 : -0.2, 0.68 * Math.sin(t + i), dt)
-          if (t > 0.7 && this.now - p.until > 760 - skill * 180) this.use(i, 'fire')
+          const recover = 1080 - skill*221 + 162*Math.sin(i*1.42+t*2.71)
+          if (t > 1.5 && this.now - p.until > recover) this.use(i, 'fire')
         } else {
           // Sweep the open aisles when opponents break line of sight.
           const side = p.x < this.x ? -1 : 1
@@ -373,11 +392,13 @@ export class Outing {
           : 'Wide • follow the impact dot'
       }
     }
-    if (w.stop === 4 && bot && p.tries < axeCount && t > 3 + p.tries * 5.8 + i * 0.21) {
-      p.yaw = toward(p, { x: q.x, z: -8 }) + (0.096 - skill * 0.019) * Math.cos(i * 3.8 + p.tries * 2.2)
-      p.pitch =
-        0.23 + (targetHeight(p.tries, t + 0.45) - 1.65) / 10 + (0.085 - skill * 0.016) * Math.sin(i + t)
-      this.use(i, 'throw')
+    if (w.stop === 4 && bot && p.tries < axeCount) {
+      const release = 2.7 + p.tries * 4.45 + i * 0.2
+      const error = (0.094 - skill * 0.023) * (1 + 0.35 * intox(p))
+      const landing = Math.max(release, t) + 0.74
+      p.yaw = pi + error * Math.cos(i * 3.8 + p.tries * 2.2)
+      p.pitch = axePitch(targetHeight(p.tries, landing)) + error * Math.sin(i + landing)
+      if (t >= release) this.use(i, 'throw')
     }
     if (w.stop === 6) {
       const boat = voyage(w, this.now)
@@ -388,13 +409,17 @@ export class Outing {
         p.tag = ''
         return
       }
-      if (!p.work && bot && this.now > p.until + 440) {
+      if (!p.work && bot && this.now > p.until + 740 - 215*skill) {
         p.yaw = pi
-        p.pitch = -0.36 + ((i + p.tries + skill) % 3) * 0.31
+        // Experienced anglers go long more often, but face a stronger pull.
+        const depth = (i*3+p.tries+skill)%5
+        p.pitch=[[-.42,-.31,-.19,-.32,.12],[-.36,-.22,-.01,.12,.2],[-.18,.18,.25,.08,.27]][skill][depth]
         this.use(i, 'cast')
       }
       if (p.work && this.now > p.until) {
-        const reel = bot ? p.energy < 0.53 + Math.sin(t * 2 + i) * (0.41 - 0.08 * skill) : !!u.hold
+        const reaction=815-264*skill+173*Math.sin(i+p.tries)
+        const reel = bot ? this.now-p.until>=reaction &&
+          p.energy < 0.53 + Math.sin(t * 2 + i) * (0.405 - 0.091 * skill) : !!u.hold
         const pull = (0.39 + p.extra * 0.022 + 0.23 * Math.sin(t * 4)) * (1 + 0.64 * intox(p))
         p.energy = clamp(p.energy + dt * (reel ? pull * (boosted ? 0.75 : 1) : -0.64), 0, 1)
         if (reel) p.work += dt * (p.energy >= 0.3 && p.energy <= 0.78 ? 1 : 0.55)
@@ -413,33 +438,39 @@ export class Outing {
       }
     }
     if (w.stop === 8) {
+      const seat=p.saddle??={since:0,longest:0,gripping:false,locked:false,side:1}
       if (p.finish) {
         if (this.now < p.until) return
         p.finish = 0
         p.extra = 1
         p.tag = 'Back on!'
+        seat.since=t
+        seat.locked=false
       }
-      const level = Math.min(2, Math.floor(t / 20))
-      const force =
-        (Math.sin(t * 1.76) + 0.58 * Math.sin(t * 3.27) + level * 0.14 * Math.cos(t * 5.3)) *
-        (0.96 + level * 0.29 + t * 0.008)
+      const force=bullPush(t,seat.since)
       // A bot commits to each lean until its next reaction.
       if (bot && this.now >= p.until) {
-        p.work = clamp(-force - p.energy * 1.13 + Math.sin(t * 1.27 + i) * (0.58 - skill * 0.064), -1, 1)
-        p.until = this.now + 690 - 55 * skill + 11 * t + 150 * Math.sin(i * 3.51 + t * 0.84)
+        p.work = clamp(-force*.81 - p.energy * 1.41 + Math.sin(t * 1.27 + i) * (0.58 - skill * 0.093), -1, 1)
+        p.until = this.now + 595 - 119 * skill + 6.1 * t + 136 * Math.sin(i * 3.51 + t * 0.84)
       }
-      const lean = bot ? p.work : u.steer
-      const grip = (bot ? Math.abs(p.energy) > 0.7 && Math.sin(t * 0.8 + i) > 0.6 : u.hold) && p.extra > 0
-      p.extra = clamp(p.extra + dt * (grip ? -0.42 : u.hold ? 0 : 0.15), 0, 1)
-      p.angle = force * (grip ? 0.35 : boosted ? 0.8 : 1) * (1 + 0.38 * intox(p))
-      p.energy += dt * (p.angle + lean * 1.88 + p.energy * (grip ? -1.65 : 0.16))
+      if(!bot)p.work=u.steer
+      const hold=bot?Math.abs(p.energy)>.69&&Math.sin(t*.8+i)>.73-.077*skill:!!u.hold
+      seat.gripping=hold&&!seat.locked&&p.extra>0
+      p.extra = clamp(p.extra + dt * (seat.gripping ? -0.42 : hold ? 0 : 0.15), 0, 1)
+      if(p.extra<=0)seat.locked=true
+      else if(p.extra>=.25)seat.locked=false
+      p.angle = force * (seat.gripping ? 0.35 : boosted ? 0.8 : 1) * (1 + 0.38 * intox(p))
+      p.energy += dt * (p.angle + p.work * 1.88 + p.energy * (seat.gripping ? -1.65 : 0.16))
       p.progress += dt
-      me.score = Math.floor(p.progress * 10)
+      me.score = Math.floor(p.progress * 10+1e-6)
       me.secondary -= dt * Math.abs(p.energy)
+      seat.longest=Math.max(seat.longest,t-seat.since)
       if (Math.abs(p.energy) > fallLimit) {
+        seat.side=p.energy>0?-1:1
+        seat.gripping=false
         p.finish = 1
         p.tries++
-        p.until = this.now + 2600
+        p.until = this.now + remountMs
         p.tag = 'Off the bull!'
         p.energy = p.angle = p.work = 0
       }
@@ -468,7 +499,9 @@ export class Outing {
         if (!p.inside || !active(s.players[i])) continue
         p.work = p.progress = p.tries = p.energy = p.until = p.angle = 0
         p.extra = w.stop === 8 ? 1 : 0
-        if (w.stop === 2) p.stamp = w.goal
+        // Check-in has its own debounce. It must not consume the first
+        // throw or tag when the last entrant is the one to open the round.
+        if (w.stop === 2 || w.stop === 4) p.stamp = w.goal
         p.tag = ''
         if (w.stop % 2) this.ingredient(i)
         else this.street.buzz.contest(i)

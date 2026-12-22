@@ -54,13 +54,14 @@ export class TrafficView {
   update(w: World, camera: T.Camera, f: number) {
     for (const obj of this.pool) obj.visible = false
     for (const a of w.traffic || []) {
-      if (Math.abs(camera.position.x - a.x) > 113) continue
+      if (Math.hypot(camera.position.x - a.x,camera.position.z-a.z) > 113) continue
       let obj = this.pool.find((m) => m.userData.id === a.id)
       if (!obj) {
         obj = this.pool.find((m) => !m.visible && !w.traffic?.some((c) => c.id === m.userData.id))
         if (!obj) {
           obj = civilian(this.pool.length)
           this.pool.push(obj)
+          obj.userData.onRoad=true
           this.scene.add(obj)
         }
         obj.userData.id = a.id
@@ -68,7 +69,7 @@ export class TrafficView {
         obj.rotation.y = -a.yaw
       }
       obj.visible = true
-      const k = Math.abs(obj.position.x - a.x) > 3 ? 1 : f
+      const k = Math.hypot(obj.position.x - a.x,obj.position.z-a.z) > 3 ? 1 : f
       obj.position.x += (a.x - obj.position.x) * k
       obj.position.z += (a.z - obj.position.z) * k
       obj.rotation.y += angle(-a.yaw - obj.rotation.y) * k
@@ -146,7 +147,6 @@ export function pursuitCamera(
   w: World,
   i: number,
   now: number,
-  look: number,
   reduced: boolean,
 ) {
   const r = w.raid!,
@@ -158,12 +158,15 @@ export function pursuitCamera(
     portrait = cam.aspect < 0.85,
     v = w.fleet![k]
   const cop = c.police[k]
-  const intro = now < r.searchAt
+  if (!a.hide && now>=r.searchAt)return
   const closeup = age >= 1200 && age < 4550
-  const back = reduced ? 1 : ease(age / 1160)
-  const yaw = v.yaw + (intro ? 0 : look)
+  // End the establishing shot at the actual seat. From the first
+  // controllable tick the chase uses normal cockpit steering and look.
+  const back=a.hide||reduced?1:Math.min(ease(age/1160),ease((r.searchAt-now)/650))
+  const yaw = v.yaw
+  const startPitch=cam.rotation.x,startYaw=cam.rotation.y
   const span = portrait ? 8.4 : 7.4
-  cam.fov = portrait ? 74 : 59
+  cam.fov += ((portrait ? 74 : 59)-cam.fov)*back
   cam.updateProjectionMatrix()
   if (closeup) {
     // Track the actual patrol van as it comes out of the service lane.
@@ -173,8 +176,8 @@ export function pursuitCamera(
     cam.position.set(cop.x + dir * d * (0.32 + t * 0.44), 3.08 + (1 - t) * 1.8, cop.z + d * (1 - 0.45 * t))
     cam.lookAt(cop.x, 1.32, cop.z)
   } else if (a.hide) {
-    cam.position.set(v.x, portrait ? 24 : 18.9, -63.5)
-    cam.lookAt(v.x, 0.6, -44.7)
+    cam.position.set(v.x, portrait ? 24 : 18.9, a.hide.door.z-23.5)
+    cam.lookAt(v.x, 0.6, a.hide.door.z-4.7)
   } else {
     const S = Math.sin(yaw),
       C = Math.cos(yaw)
@@ -184,6 +187,7 @@ export function pursuitCamera(
     cam.position.x += (x - cam.position.x) * back
     cam.position.y += (y - cam.position.y) * back
     cam.position.z += (z - cam.position.z) * back
-    cam.lookAt(v.x + S * 4, 1.23, v.z - C * 4)
+    cam.rotation.y=startYaw+angle(-yaw-startYaw)*back
+    cam.rotation.x=startPitch+(-Math.atan2(y-1.23,span+4)-startPitch)*back
   }
 }

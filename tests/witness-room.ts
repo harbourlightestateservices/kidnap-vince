@@ -20,10 +20,12 @@ async function connect(code?: string) {
   const view = {
     s: null as unknown as RoomState,
     id: '',
+    now: 0,
     room,
     send: (type: string, value?: unknown) => room.send('act', { type, value, epoch: view.s.epoch }),
   }
-  room.onMessage('state', ({ s, me }) => {
+  room.onMessage('state', ({ s, me, now }) => {
+    view.now = now
     view.s = s
     view.id = me
   })
@@ -49,7 +51,15 @@ try {
     await pause(55)
   }
   await wait(() => a.s.world?.watch?.crowd.some((q) => q.call))
-  const startSus = a.s.sus
+  // The sober clock keeps running during the walk, the witness call and the raid.
+  // Account for the fractional point carried from approaching Vince.
+  const startSus = a.s.sus + (a.s.world!.susProgress ?? 0)
+  const started = a.now
+  const expectSus = (delta: number) => {
+    const tick = (a.now - started) / 3000
+    assert.equal(a.s.sus, Math.floor(startSus + tick + delta + 1e-9))
+    assert.ok(Math.abs(a.s.sus + (a.s.world!.susProgress ?? 0) - startSus - tick - delta) < 0.001)
+  }
   const wa = () => a.s.world!,
     wb = () => b.s.world!
   const index = wa().watch!.crowd.findIndex((q) => q.call)
@@ -82,7 +92,8 @@ try {
   move(0, id)
   await wait(() => person().dropped && wb().watch!.crowd[index].dropped)
   assert.equal(person().dropped, wb().watch!.crowd[index].dropped)
-  assert.equal(a.s.sus, startSus + 14)
+  expectSus(14)
+  assert.ok(a.s.logs.includes('Interrupted a personal call  +14 Sus'))
   assert.ok(wb().watch!.crowd.some((q) => q.call))
   await wait(() => wa().step === 'squad' && wb().step === 'squad', 12500)
   assert.equal(wa().squadAt, wb().squadAt)
@@ -90,7 +101,8 @@ try {
   assert.equal(wa().raid?.mode, wb().raid?.mode)
   assert.deepEqual(wa().raid?.cover, wb().raid?.cover)
   assert.ok(wa().raid && wa().raid!.officers.length >= 4)
-  assert.equal(a.s.sus, startSus + 23)
+  expectSus(23)
+  assert.ok(a.s.logs.includes('Bystander called in the crew  +9 Sus'))
   console.log(
     'Two clients agreed on caller, distance rejection, phone drop, bystander reaction, Sus and SWAT arrival.',
   )

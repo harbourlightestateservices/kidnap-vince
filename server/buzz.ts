@@ -1,3 +1,5 @@
+import {credit} from './rewards.ts'
+import {place} from '../shared/city.ts'
 import { active, names } from '../shared/data.ts'
 import {
   susRate,
@@ -49,6 +51,13 @@ export class Buzz {
             [32, x - 2.2, -24.5],
             [32, x + 2.2, -24.5],
           ]
+    if(w.trip>=10){
+      const q=place(w.trip)
+      for(const [j,point] of extra.entries()){
+        point[1]=x+(j%2?-1:1)*(1.75+j*.8)
+        point[2]=q.road+(j<4?8.33:-8.27)
+      }
+    }
     for (const [id, x, z] of extra) w.loot.push({ id, x, z, who: -1, ground: true })
   }
 
@@ -58,9 +67,18 @@ export class Buzz {
     if (!spot) return
     const p = w.people[i],
       key = spotKey(spot)
+    if(this.t.commerce.search(i,spot))return
     const searches = (w.searches ??= {})
+    const fresh=!searches[key]
     // The first player rolls for the entire lobby, even if their pocket is full.
     const result = (searches[key] ??= { at: now, state: game.pick(8) === 0 ? 'pill' : 'empty' })
+    if(w.city&&fresh&&result.state==='empty'&&game.pick(100)<46){
+      const found=4+game.pick(11)
+      credit(this.t.s.players[i],found)
+      searches[key].cash=found
+      return party.feed(i,'Found $'+found+' · added to wallet')
+    }
+    if(searches[key].cash)return party.feed(i,'Cash already collected')
     if (result.state === 'taken') return party.feed(i, 'Sober pill already taken')
     if (result.state === 'empty') return party.feed(i, spot.kind + ' empty')
     if (p.held >= 0) return party.feed(i, 'Sober pill found · free your pocket to take it')
@@ -78,6 +96,21 @@ export class Buzz {
       delete p.buzz.reviving
     }
   }
+  // All recovery effects draw from the same mixed intoxication meter.
+  recover(i: number, units: number) {
+    const p=this.t.w.people[i],b=p.buzz
+    if(!b)return 0
+    delete b.phone
+    b.units=Math.max(0,b.units-units)
+    b.spores=Math.max(0,b.spores-units)
+    b.doses=Math.min(b.doses||0,Math.ceil(b.spores/6))
+    if(!b.spores||!b.units){
+      this.cancel(i,p)
+      if(!b.units){delete p.buzz;p.sway=0}
+      else p.buzz={units:b.units,spores:0}
+    }
+    return b.units
+  }
   consume(i: number, id: number): number {
     const { w, s, now, party } = this.t,
       p = w.people[i],
@@ -87,16 +120,7 @@ export class Buzz {
       me.noise = Math.max(0, me.noise - 30)
       const b = p.buzz
       if (!b) return 0
-      delete b.phone
-      b.units = id === 35 ? 0 : Math.max(0, b.units - 1)
-      b.spores = Math.max(0, b.spores - 1)
-      b.doses = Math.min(b.doses || 0, Math.ceil(b.spores / 6))
-      if (!b.spores || !b.units) {
-        this.cancel(i, p)
-        if (!b.units) delete p.buzz
-        else p.buzz = { units: b.units, spores: 0 }
-      }
-      if (!p.buzz) p.sway = 0
+      this.recover(i,id===35?b.units:1)
       party.feed(
         i,
         lostCount(p)
@@ -215,7 +239,7 @@ export class Buzz {
       pad.go = pad.steer = 0
       pad.hold = false
       pad.brake = true
-      return !!b.blackout || !(use === 'power' || (use === 'item' && (p.held === 32 || p.held === 35)))
+      return !!b.blackout || !(use === 'power' || /^bag:[0-3]:(32|35)$/.test(use??'') || (use === 'item' && (p.held === 32 || p.held === 35)))
     }
     if (use === 'phantom') {
       if (!p.ring && now >= p.stamp && now >= (p.stumble || 0) && phantomAction(w, i)) {

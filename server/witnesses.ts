@@ -1,3 +1,4 @@
+import {places,place} from '../shared/city.ts'
 import { visibility } from '../shared/loadout.ts'
 import { vehicleOf } from '../shared/fleet.ts'
 import type { Street } from './street.ts'
@@ -22,6 +23,16 @@ export class Witnesses {
   constructor(private street: Street) {
     this.seed = street.game.seed ^ 0x3eff3d0
     this.populate(-1)
+  }
+  clockState(){
+    const {seed,nextCall,nextAntic,nextCamera,due,lastNoise,timer,count,previous,opening}=this
+    return {seed,nextCall,nextAntic,nextCamera,due,lastNoise,timer,count,previous,opening,reports:[...this.reports]}
+  }
+  restoreClock(clock:ReturnType<Witnesses['clockState']>){
+    const {reports,...timers}=clock
+    Object.assign(this,timers)
+    this.reports=new Set(reports)
+    this.glances.clear()
   }
   private pick(n: number) {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
@@ -48,7 +59,7 @@ export class Witnesses {
       dispatch: old?.dispatch || false,
       warning: old?.warning || '',
       until: old?.until || 0,
-      lens: opening ? { x: 5.75, z: -5.93, yaw: -0.93 } : { x: stopX(block) + 4.6, z: -25.25, yaw: -2.49 },
+      lens: opening ? { x: 5.75, z: -5.93, yaw: -0.93 } : { x: stopX(block) + 4.6, z: block>=10?place(block).road-8.9:-25.25, yaw: -2.49 },
     }
     for (let i = 0; i < total; i++) {
       const walk = this.pick(460) * 0.05
@@ -196,7 +207,8 @@ export class Witnesses {
     if (w.step === 'squad' || w.step === 'prizes') return
     if (w.step === 'road' && w.van.z < -24) this.opening = false
     if (w.parked || w.trip > 0) this.opening = false
-    const block = this.opening ? -1 : w.trip
+    const block = this.opening ? -1 : w.city&&w.step==='road'
+      ?places.slice(0,22).reduce((a,b)=>dist(w.van,a)<dist(w.van,b)?a:b).id:w.trip
     if (this.watch.block !== block) {
       for (const q of this.watch.crowd) if (q.call) this.finish(q)
       this.populate(block)

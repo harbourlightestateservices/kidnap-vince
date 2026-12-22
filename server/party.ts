@@ -1,8 +1,10 @@
+import {place} from '../shared/city.ts'
 import { conceal } from '../shared/loadout.ts'
 import { insideCover } from '../shared/raid.ts'
 import { active, names, props } from '../shared/data.ts'
 import { angle, canWalk, clamp, dist, local, toward, stopX, type Driver, type Point } from '../shared/sim.ts'
-import { family, itemEffects } from '../shared/party.ts'
+import { propsById,effectMs } from '../shared/propRules.ts'
+import { credit } from './rewards.ts'
 import type { Street } from './street.ts'
 export class Party {
   constructor(public t: Street) {}
@@ -61,6 +63,10 @@ export class Party {
             [x + 1.8, -21.65],
             [x - 1.63, -21.25],
           ]
+    if(w.trip>=10){
+      const q=place(w.trip)
+      points.splice(0,points.length,...[-4.82,4.64,2.57,-2.24].map((n,j)=>[q.x+n,q.road-(j<2?8.1:9.8)]))
+    }
     points.forEach(([x, z], i) => {
       const id =
         w.step === 'meet'
@@ -129,15 +135,34 @@ export class Party {
     const l = this.w.loot.find((l) => l.who === i && l.id === id)
     if (!l) return
     if (id === 31 && p.buzz?.heroUntil) return this.feed(i, 'Already on a Hero Trip')
-    if (family(id) === 'push' && (p.seat >= 0 || p.kart >= 0 || p.inside))
+    const prop=propsById[id]
+    if(!prop)return
+    if (prop.kind === 'push' && (p.seat >= 0 || p.kart >= 0 || p.inside))
       return this.feed(i, 'Use on foot near a rival')
     p.itemAt = this.now + 620
     p.held = -1
     l.who = -3
-    this.effect(i, id, id === 28 ? 7000 : family(id) === 'decoy' ? 6000 : 1800)
-    let sus = 0
-    const party = this.w.people.filter((_, k) => active(this.t.s.players[k]))
-    switch (family(id)) {
+    this.effect(i,id,effectMs(id))
+    let sus=prop.sus
+    const party=this.w.people.filter((_,k)=>active(this.t.s.players[k]))
+    const settle=(q:Driver,seconds?:number)=>{
+      // A nice photo or a gift delays a future check-in. Never move a
+      // warning, call, or the two-minute gift deadline after it starts.
+      if(seconds&&q.phone?.state==='quiet')
+        q.phone.due=Math.max(q.phone.due,Math.min(q.phone.due+seconds*1000,this.now+q.phone.cycle+30000))
+    }
+    const thaw=(q:Driver)=>{
+      const a=this.t.s.players[this.w.people.indexOf(q)]
+      if(a.status==='Brain Freeze')a.status=''
+      q.stumble=q.wobbleUntil=0
+    }
+    const tips=(q:Driver,n?:number)=>{
+      if(!n||!this.w.city)return
+      const j=this.w.people.indexOf(q)
+      credit(this.t.s.players[j],n)
+      this.feed(j,prop.name+' · +$'+n)
+    }
+    switch (prop.kind) {
       case 'beer':
       case 'shroom':
       case 'water':
@@ -146,47 +171,56 @@ export class Party {
         break
       case 'party':
         for (const q of party) {
-          this.bonus(q, 12)
-          q.stumble = q.wobbleUntil = 0
+          if(prop.range && dist(q,p)>prop.range)continue
+          this.bonus(q,prop.speed)
+          q.stumble=q.wobbleUntil=0
+          if(prop.clear)thaw(q)
+          if(prop.dance)q.dance=this.now+2300
+          settle(q,prop.calm)
+          tips(q,prop.tip)
         }
-        sus = 3
         break
       case 'hide':
-        this.mask(p, 12)
-        conceal(this.t.s, i, 1)
-        sus = -3
+        this.mask(p,prop.hide)
+        conceal(this.t.s,i,prop.conceal)
+        settle(p,prop.calm)
+        if(prop.focus)p.focusUntil=this.now+prop.focus*1000
         break
       case 'decoy':
-        this.mask(p, 8)
+        this.mask(p,prop.hide)
         if (this.w.raid) {
+          sus=0
           this.w.raid.exposure[i] = 0
           if (this.w.raid.spotted) this.w.raid.spotted[i] = 0
-        } else sus = -6
+        }
         break
       case 'scout':
-        this.w.scanUntil = this.now + 20000
-        sus = -8
+        this.w.scanUntil = Math.max(this.w.scanUntil??0,this.now+prop.scan*1000)
+        if(prop.speed)this.bonus(p,prop.speed)
+        if(prop.hide)this.mask(p,prop.hide)
         for (const q of party) q.noisyUntil = 0
         break
       case 'push':
-        if (p.seat < 0 && p.kart < 0) this.shove(i, 3.55, 2.15)
+        this.shove(i,prop.range,prop.power)
         p.punchAt = this.now
-        this.bonus(p, 6)
-        sus = 2
+        this.bonus(p,prop.speed)
         break
       case 'fog':
         for (const q of party)
-          if (dist(p, q) < 8) {
-            this.mask(q, 7)
+          if (dist(p, q) <= prop.range) {
+            this.mask(q,prop.hide)
             const r = this.w.raid
             if (r) {
               const j = this.w.people.indexOf(q)
-              r.exposure[j] = Math.max(0, r.exposure[j] - 30)
+              r.exposure[j] = Math.max(0, r.exposure[j]-prop.relief)
             }
           }
         break
-      default:
-        this.bonus(p, 18)
+      case 'boost':
+        this.bonus(p,prop.speed)
+        if(prop.clear)thaw(p)
+        tips(p,prop.tip)
+        break
     }
     if (sus > 0) p.noisyUntil = this.now + 1900
     if (id === 30 && p.buzz?.blackout) {
@@ -200,7 +234,7 @@ export class Party {
       return
     }
     this.t.game.log(names[i] + ' · ' + props[id], sus)
-    this.t.say(names[i] + ' · ' + itemEffects[id] + (sus ? ' · ' + (sus > 0 ? '+' : '') + sus + ' Sus' : ''))
+    this.t.say(names[i] + ' · ' + prop.name + (sus ? ' · ' + (sus > 0 ? '+' : '') + sus + ' Sus' : ''))
   }
   input(i: number, use: string) {
     const w = this.w,

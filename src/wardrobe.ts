@@ -1,60 +1,21 @@
 import * as T from 'three'
+import { applyColors } from './stylist-mesh'
+import { decodeStyle, type PersonalStyle } from '../shared/style'
 import { ball, box, ring, line, tube, gold, snow, rust, teal, pink, ink } from './art'
 const palette = [
   0x05978c, 0x15192f, 0xffe4ca, 0x3d60b9, 0xc62e49, 0x191a23, 0xffcc21, 0xb05b35, 0xf5764c, 0x58aeee,
 ]
 const sides = [-1, 1]
-const original = new WeakMap<T.BufferGeometry, T.BufferAttribute>()
 // Dress the moving shirt vertices themselves so the original seam, build and hands survive bending.
-export function dress(model: T.Object3D, style: number, height: number) {
+export function dress(
+  model: T.Object3D,
+  style: number,
+  name: string,
+  personal: PersonalStyle = decodeStyle(),
+) {
   model.traverse((o) => {
     if (!(o instanceof T.SkinnedMesh)) return
-    const g = o.geometry as T.BufferGeometry,
-      base = original.get(g) || (g.getAttribute('color') as T.BufferAttribute)
-    if (!base) return
-    original.set(g, base)
-    if (style < 0) {
-      g.setAttribute('color', base)
-      return
-    }
-    const col = base.clone(),
-      pos = g.getAttribute('position'),
-      main = new T.Color(palette[style]),
-      white = new T.Color(snow),
-      dark = new T.Color(ink),
-      yellow = new T.Color(gold)
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i),
-        w = Math.abs(x),
-        z = pos.getZ(i),
-        h = pos.getY(i) / height,
-        v = (0.84 - h) / 0.335
-      if (v < 0 || v > 1 || (w < 0.102 && v < 0.07) || (w > 0.208 && v > 0.46)) continue
-      if (
-        w > 0.185 &&
-        base.getX(i) > 0.27 &&
-        base.getY(i) < base.getX(i) * 0.66 &&
-        base.getZ(i) < base.getX(i) * 0.6 &&
-        style !== 7
-      )
-        continue
-      let c = main
-      if (style === 0 || style === 8) {
-        const xx = ((x + 1 + (Math.floor(v * 5) % 2) * 0.057) % 0.115) - 0.057,
-          yy = (((v * 5) % 1) - 0.5) * 0.118
-        const r = Math.hypot(xx, yy)
-        if (r < 0.032 + 0.01 * Math.cos(5 * Math.atan2(yy, xx))) c = r < 0.013 ? yellow : white
-      }
-      if (style === 1 && w < 0.11 - 0.255 * v) c = white
-      if (style === 2 && (Math.abs(x + 0.076 - 0.29 * v) < 0.023 || Math.abs(v - 0.74) < 0.049)) c = dark
-      if (style === 3 && (w > 0.238 || w < 0.009 || Math.abs(w - 0.175) < 0.009)) c = white
-      if (style === 4 && ((v > 0.78 && v < 0.9) || (v > 0.18 && v < 0.258))) c = white
-      if (style === 5 && Math.floor(x * 25) % 2 === 0) c = white
-      if (style === 9 && Math.floor(v * 12) % 3 === 0) c = white
-      const light = 0.81 + 0.165 * Math.sin(v * 22 + z * 7) + 0.052 * Math.cos(x * 23)
-      col.setXYZ(i, c.r * light, c.g * light, c.b * light)
-    }
-    g.setAttribute('color', col)
+    applyColors(o, name, personal, style, palette[style])
   })
 }
 export function costume(a: T.Object3D, head: T.Object3D, i: number) {

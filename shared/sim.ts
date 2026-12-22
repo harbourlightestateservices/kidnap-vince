@@ -1,9 +1,13 @@
+import {visitAction,visiting} from './visits.ts'
+import {serviceAction} from './commerce.ts'
+import { jobStops, cityAim, cityPath, nearbyVenue, place, venues, places } from './city.ts'
+import { pierXs, onGrid, crossDistance,streets } from './blocks.ts'
 import { giftAction } from './gifts.ts'
 import { jailAction } from './jail.ts'
 import { incidentAction } from './incident.ts'
 import { perceivedProp, phantomAction } from './buzz.ts'
 import { ringInput } from './struggle.ts'
-import { entrances, nearbyEntrance } from './getaway.ts'
+import { cityEntrances, nearbyEntrance } from './getaway.ts'
 import { enclosed, guarded, nearbySpot, occupant } from './hiding.ts'
 import { overlapsRide, emptyWheel, atWheel, rideOf, vehicleIndex, mountPoint, vehicleOf } from './fleet.ts'
 import { activityAction, laserBack, laserWidth, type AxeThrow } from './activities.ts'
@@ -17,21 +21,31 @@ export type Body = Point & {
   yaw: number
   speed: number
   slide?: number
+  steering?:number
+  braking?:boolean
   bumpAt?: number
   bump?: number
 }
 export type Driver = Body & {
+  circuit?: import('./karts.ts').Circuit
+  beam?: import('./activities.ts').LaserTrace
+  saddle?: import('./activities.ts').Saddle
   ring?: import('./struggle.ts').Ring
   buzz?: import('./buzz.ts').BuzzState
   arrests?: number
   stance?: 'crouch' | 'prone'
   boostUntil?: number
   hiddenUntil?: number
+  focusUntil?:number
   noisyUntil?: number
   phoneNoise?: number
   inboxAt?: number
   gift?: import('./gifts.ts').Gift
   phone?: import('./phone.ts').Phone
+  trust?:number
+  loans?:number
+  moneyAt?:number
+  dance?:number
   visibility?: number
   escapes?: number
   charges?: number
@@ -43,6 +57,7 @@ export type Driver = Body & {
   wobbleUntil?: number
   veilUntil?: number
   sway?: number
+  relievedAt?: number
   itemAt?: number
   flair?: string
   flairUntil?: number
@@ -84,8 +99,10 @@ export type Step =
   | 'squad'
   | 'house'
   | 'morning'
-export type Motorist = Body & { id: number; dir: number; yieldUntil?: number }
+export type Motorist = Body & { id: number; dir: number; street?:number; yieldUntil?: number }
 export type World = {
+  city?: import('./city.ts').City
+  festival?: import('./festival/index.ts').Festival
   scanUntil?: number
   susProgress?: number
   jail?: import('./jail.ts').JailState
@@ -123,7 +140,7 @@ export type World = {
   doors: boolean[]
   swung: number[]
   people: Driver[]
-  searches?: Record<string, { at: number; state: 'empty' | 'pill' | 'taken' }>
+  searches?: Record<string, { at: number; state: 'empty' | 'pill' | 'taken';cash?:number }>
   loot: (Point & { id: number; who: number; ground?: boolean })[]
   parked: boolean
   join: boolean
@@ -237,7 +254,7 @@ export function seatAt(n: number) {
 }
 export const height = [1.775, 1.703, 1.674, 1.69, 1.774, 1.791]
 export const pavement = (p: Point) =>
-  Math.abs(p.z + 34) > 6.05 && (p.x > 3.45 || p.x < -8.4) && !(p.z > -23 && p.x > 14 && p.x < 81 && p.z < 27)
+  !(p.z< -36&&(streets.some(z=>Math.abs(p.z-z)<6.94)||crossDistance(p.x)<6.83)) && Math.abs(p.z-roadZ(p.x)) > 6.05 && (p.x > 3.45 || p.x < -8.4) && !(p.z > -23 && p.x > 14 && p.x < 81 && p.z < 27)
 export function eye(p: Driver, i: number) {
   return p.kart >= 0
     ? 1.038
@@ -266,6 +283,12 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
   if(gift)return gift
   const rescue=jailAction(w,i,s)
   if (w.jail || rescue) return rescue
+  const visit=visitAction(w,i)
+  if(visiting(w,i))return visit
+  const interact=serviceAction(w,i)
+  if(interact?.id==='local:finish')return interact
+  if(visit)return visit
+  if(interact)return interact
   const illusion=phantomAction(w,i)
   if(illusion) return illusion
   const list: Action[] = []
@@ -273,8 +296,12 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
     list.push({ id, label, x: b.x, z: b.z, y, range })
   }
   const direct = (id: string, label: string) => ({ id, label, x: p.x, y: 1, z: p.z, range: 0 })
+  if (w.festival && w.step==='activity') return
   if (w.step === 'places' || w.step === 'prizes' || w.step === 'morning') return
-  if (nearVenue(w, p)) return direct('enterVenue', 'Enter ' + w.sign)
+  if (w.city) {
+    const q = venueHere(w,p)
+    if (q) return direct('enterVenue',w.city.gather?.host===i?'Cancel regroup':'Enter '+q.name)
+  } else if (nearVenue(w, p)) return direct('enterVenue', 'Enter ' + w.sign)
   if (emptyWheel(w, p.seat) >= 0) return direct('takeover', 'Take the wheel')
   if (w.step === 'hunt' && w.hunt) {
     if (p.seat < 0) return
@@ -282,7 +309,7 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
     if (w.hunt.parked[k]) return direct('dismount', 'Get out')
     if (w.hunt.pulling[k]) return
     if (w.takeover && k === 0 && p.seat > 0) return direct('takeover', 'Take the wheel')
-    return atWheel(w, p.seat) ? direct('guide', 'Steer assist') : direct('call', 'Call next turn')
+    return atWheel(w, p.seat) ? direct('guide', w.city?'Hold to follow GPS':'Steer assist') : direct('call', 'Call next turn')
   }
   if (w.step === 'squad') {
     const r = w.raid
@@ -316,7 +343,7 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
     if (i !== 5 && c.holder >= 0) add('help', 'Help hold Vince', w.people[5], 1.4, 2.42)
   }
   if (p.kart >= 0) {
-    if (w.step === 'grid' || w.step === 'return') return direct('leavekart', 'Step out')
+    if ((w.step === 'grid' && !w.trackStart) || w.step === 'return') return direct('leavekart', 'Step out')
     if (p.finish) return
     return
   }
@@ -330,6 +357,7 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
       w.step === 'house'
     )
       return direct('exit', w.ride ? 'Step out' : 'Open & step out')
+    if (w.city&&w.step==='road'&&atWheel(w,p.seat))return direct('guide','Hold to follow GPS')
     if (w.step === 'road' && w.fleet && w.fleet.length > 1) {
       const k = vehicleIndex(w, p.seat)
       if (w.parkedFleet?.[k]) return
@@ -425,18 +453,7 @@ export function aimAt(p: Driver, i: number, list: Action[]) {
   return best
 }
 export const bell = (i: number) => ({ x: 5.9, z: -3.4 + (i % 5) * 0.48 })
-export const stops = [
-  'Harbour Circuit',
-  'The Daily Grind',
-  'Signal Laser Club',
-  'The Fry Shack',
-  'Timber Lanes',
-  'Soft Serve',
-  'Gull Point Pier',
-  'Seabird Bakery',
-  'The Bucking Cod',
-  'Home',
-]
+export const stops = venues
 export const operations = [
   '',
   'Brew coffee',
@@ -448,6 +465,7 @@ export const operations = [
   'Pack pastries',
   'Mount bull',
   'Get into bed',
+  ...places.slice(10,22).map(q=>q.game),
 ]
 export function inBay(w: World) {
   const v = w.van,
@@ -486,14 +504,18 @@ export const kartExitAim = (p: Point): Point =>
   p.x > 42.15 && p.z < -12 ? { x: 40.8, z: -17.65 } : { x: gate.x, z: -22.46 }
 // Any occupied ride on the destination frontage can bring in the group.
 // A pedestrian needs to reach the actual doorway, even if their car is far away.
+export function venueHere(w: World, p: Driver) {
+  if (p.kart < 0) return nearbyVenue(w,p.seat < 0 ? p : vehicleOf(w,p.seat),p.seat>=0)
+}
 export function nearVenue(w: World, p: Driver) {
+  if (w.city) return !!venueHere(w,p)
   if (w.step !== 'road' || w.raid || w.incident || w.jail || p.kart >= 0) return false
   const door = entrance(w)
   if (p.seat < 0) return dist(p, door) < 5.5
   const v = vehicleOf(w, p.seat)
   return Math.abs(v.x - door.x) <= 14 && Math.abs(v.z + 34) <= 8
 }
-export const entrance = (w: World) => ({ x: stopX(w.trip), z: -23 })
+export const entrance = (w: World) => ({ x: stopX(w.trip), z: w.trip>=10?place(w.trip).z:-23 })
 export const station = (w: World, i = 0) => {
   const x = stopX(w.trip)
   switch (w.stop) {
@@ -533,8 +555,9 @@ export function visible(a: Point, b: Point, x: number) {
     if (blocked(a.x + ((b.x - a.x) * j) / n - x, a.z + ((b.z - a.z) * j) / n)) return false
   return true
 }
-export const destination = (w: World) => (w.stop ? { x: stopX(w.trip) - 2, z: -31.4 } : bay)
+export const destination = (w: World) => w.trip>=10?{x:stopX(w.trip)-2,z:place(w.trip).road-2.6}:(w.stop ? { x: stopX(w.trip) - 2, z: -31.4 } : bay)
 export function route(w: World): Point[] {
+  if (w.city && !w.hunt) return [w.van,...cityPath(w.van,place(w.city.pin))]
   if (!w.stop)
     return [home, { x: 0, z: -24 }, { x: 0.6, z: -28.5 }, { x: 3.2, z: -30.8 }, { x: 7, z: -31.4 }, bay]
   const points: Point[] = [w.checkpoint],
@@ -544,6 +567,7 @@ export function route(w: World): Point[] {
   return points
 }
 export function roadAim(w: World, v = w.van, lookahead = 6): Point {
+  if(w.city && !w.hunt) return cityAim(v,place(w.city.pin),lookahead)
   if (!w.stop) {
     return route(w).find((q, j) => j && (j <= 2 ? v.z > q.z + 3 : v.x < q.x - 2.75)) || bay
   }
@@ -578,13 +602,22 @@ export function canWalk(p: Point, v: Body, w?: World, outsideArena = false) {
   // players can still use the pavement and their ride.
   if (w?.stop === 2 && w.step === 'activity' && w.goal && (p.z < -23.52) !== outsideArena) return false
   if (overlapsRide(w, v, p)) return false
+  if (w?.city && w.step==='road' && jobStops.some(id=>{
+    const q=place(id)
+    return Math.abs(p.x-q.x)<4.48&&p.z<q.z-.63&&p.z>q.z-3
+  })) return false
+  if (w?.city && p.z<roadZ(p.x)-6 && onGrid(p.x,p.z,4.4))
+    return !cityEntrances.some(d=>p.z<d.z-.28&&p.z>d.z-7.34&&Math.abs(d.center-p.x)<7.3)
+  if (w?.city && w.step==='road' && p.x>80.4 && p.z> -25.3 && p.z< -22.8 &&
+    places.slice(1,10).some(q=>Math.abs(q.x-p.x)<2.62)) return true
   if (
-    p.z <= -39 && p.z > -58.4 &&
-    entrances.some((d) => Math.abs(d.x - p.x) < 3.4 || (p.z < -49 && Math.abs(d.center - p.x) < 18.4))
+    p.z <= -39 && cityEntrances.some((d) => (w?.city||d.z===-40)&&p.z<=d.z+1 && p.z>d.z-18.4 &&
+     (Math.abs(d.x - p.x) < 3.4 || (p.z < d.z-9 && Math.abs(d.center - p.x) < 18.4)))
   ) return true
   if (Math.abs(p.x + 6.87) < 1.26 && [-15, -7, 8, 15].some((z) => Math.abs(p.z - z) < 2.39)) return false
   if (p.x < -12 || p.x > stopX(9) + 21 || p.z < roadZ(p.x) - 9 || p.z > 25.5) return false
-  if (p.x > 88 && p.z <= -25.3 && p.z > roadZ(p.x) + 8.85) return false
+  if (p.x > 88 && p.z <= -25.3 && p.z > roadZ(p.x) + 8.85)
+    return !!w?.city&&w.step==='road'&&p.z<=roadZ(p.x)+10.58&&pierXs.some(x=>Math.abs(p.x-x)<1.6)
   if (
     roadBlocks.some(
       (b) => Math.abs(p.x - b.x) < b.width / 2 + 0.27 && Math.abs(p.z - b.z) < b.depth / 2 + 0.27,

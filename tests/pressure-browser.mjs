@@ -2,7 +2,7 @@
 import { chromium } from 'playwright'
 import { mkdir } from 'node:fs/promises'
 import assert from 'node:assert/strict'
-const base = 'http://127.0.0.1:4464/'
+const base = process.env.BASE || 'http://127.0.0.1:4464/'
 await mkdir('.tmp/QA', { recursive: true })
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -22,10 +22,19 @@ async function scenario(mode, touch) {
   )
   p.setDefaultTimeout(18000)
   await p.addInitScript(() => {
+    // Isolate decoded dialogue from procedural road noise, which also
+    // plays on AudioBufferSourceNodes when the driver answers a call.
     window.heard = []
+    const dialogue = new WeakSet()
+    const decode = BaseAudioContext.prototype.decodeAudioData
+    BaseAudioContext.prototype.decodeAudioData = function (...args) {
+      const promise = decode.apply(this, args)
+      promise.then(buffer => dialogue.add(buffer), () => {})
+      return promise
+    }
     const start = AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start = function (...args) {
-      if (this.buffer) window.heard.push([this.buffer.duration, this.playbackRate.value, this.context.state])
+      if (this.buffer && dialogue.has(this.buffer)) window.heard.push([this.buffer.duration, this.playbackRate.value, this.context.state])
       return start.apply(this, args)
     }
   })
@@ -70,7 +79,8 @@ async function scenario(mode, touch) {
   try {
     await p.goto(base, { waitUntil: 'domcontentloaded' })
     await p.waitForFunction(() => document.body.dataset.models === '6', null, { timeout: 45000 })
-    await tap('[data-go=solo]')
+    // Solo runs entirely in the browser. Use the fixture's private loopback room.
+    await tap('[data-go=host]')
     await p.fill('#nick', mode)
     await tap('[data-act=enter]')
     await p.waitForSelector('#roomcode')
@@ -245,7 +255,7 @@ async function scenario(mode, touch) {
         if (!touch && n % 2 === 0) await p.keyboard.press('e')
         else await tap(selector)
       }
-      await p.waitForSelector('#fp:not(.jail) #notice:has-text("Rescued")')
+      await p.waitForSelector('#fp:not(.jail) #pocket:has-text("Rescued")')
     } else if (mode === 'Rescue') {
       await p.waitForSelector('#use:has-text("Break into jail")')
       await tap('#use')

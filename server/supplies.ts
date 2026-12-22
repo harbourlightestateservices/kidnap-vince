@@ -24,13 +24,15 @@ export function unpack(t: Street, i: number, slot: string) {
   } else if ((kit && code === 1) || (!kit && [2, 5, 7].includes(code))) {
     if (kit) {
       party.effect(i, 28, 4000)
-      party.mask(p, 4)
+      nearby.forEach((q)=>party.mask(q,4))
     } else if (!w.raid) return cannot('Save this for a SWAT search')
     else if (code === 2) party.mask(p, 4)
     else if (code === 7) nearby.forEach((q) => party.mask(q, 3))
     else {
-      if (w.raid.exposure[i] <= 0) return cannot('No detection to clear')
-      w.raid.exposure[i] = Math.max(0, w.raid.exposure[i] - 28)
+      const exposure = w.raid.exposure
+      const atRisk = w.people.map((q,j)=>nearby.includes(q)&&exposure[j]>0?j:-1).filter(j=>j>=0)
+      if (!atRisk.length) return cannot('No detection nearby to clear')
+      for (const j of atRisk) exposure[j] = Math.max(0, exposure[j] - 28)
     }
   } else if (kit) party.bonus(p, 6)
   else if (code === 0) nearby.forEach((q) => party.bonus(q, 4))
@@ -42,7 +44,12 @@ export function unpack(t: Street, i: number, slot: string) {
     party.bonus(p, 5)
     party.mask(p, 2)
   } else if (code === 9) {
-    me.status = ''
+    w.people.forEach((q,j)=>{
+      if(!nearby.includes(q))return
+      if(s.players[j].status==='Brain Freeze')s.players[j].status=''
+      if(q.buzz)delete q.buzz.frozen
+    })
+    p.focusUntil=Math.max(p.focusUntil??0,now+45000)
     party.bonus(p, 5)
   }
   if (kit) me.kitUsed = true

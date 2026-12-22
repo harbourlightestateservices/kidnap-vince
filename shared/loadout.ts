@@ -1,12 +1,13 @@
+import { outfitNoise } from './gear.ts'
 import { standout, type RoomState } from './data.ts'
 import { rideHandling } from './road.ts'
 export const visibilityMax = 12
 export const vehicleStats = rideHandling.map((spec, i) => ({
   ...spec,
   // % extra time added by a drink while riding. Never changes a sober clock.
-  delay: [0, -5, -6, -12, 16, 4, 8, 10, 22, 14][i],
-  sus: [0, 2, 4, 3, -1, 4, 0, -3, -4, -2][i],
-  visibility: [-1, -1, 2, 1, 0, -2, 0, 0, 2, 1][i],
+  delay: [0, -4, -8, -14, 17, 3, 7, 11, 23, 13][i],
+  sus: [0, 1, 4, 5, -2, 3, -1, -3, -4, -2][i],
+  visibility: [-1, -1, 2, 1, 0, -2, 0, 1, 2, 1][i],
 }))
 export const outfitStats = [
   {
@@ -14,7 +15,7 @@ export const outfitStats = [
     sus: 1,
     visibility: 1,
     ability: 'Island time',
-    detail: 'Give nearby friends 4 seconds of speed.',
+    detail: 'Boost everyone within 5 m for 4 seconds.',
   },
   { delay: -10, sus: 4, visibility: -1, ability: 'Guest list', detail: 'Remove 10 group Sus.' },
   { delay: -5, sus: 2, visibility: 0, ability: 'Soft steps', detail: 'Hide from patrols for 4 seconds.' },
@@ -27,20 +28,20 @@ export const outfitStats = [
     detail: 'Shake off a stumble or wobble and get 4 seconds of speed.',
   },
   {
-    delay: -15,
+    delay: -12,
     sus: 0,
     visibility: 0,
     ability: 'Time out',
-    detail: 'Lower your SWAT detection by 28 points.',
+    detail: 'Cut SWAT detection by 28 for everyone within 5 m.',
   },
   {
-    delay: 16,
+    delay: 14,
     sus: 3,
     visibility: 2,
     ability: 'Peel away',
     detail: 'Get 5 seconds of speed and 2 seconds of cover.',
   },
-  { delay: 10, sus: 1, visibility: 2, ability: 'Decoy', detail: 'Hide nearby friends for 3 seconds.' },
+  { delay: 10, sus: 1, visibility: 2, ability: 'Decoy', detail: 'Hide everyone within 5 m for 3 seconds.' },
   {
     delay: 1,
     sus: 4,
@@ -53,12 +54,12 @@ export const outfitStats = [
     sus: -2,
     visibility: 2,
     ability: 'Warm up',
-    detail: 'Clear Brain Freeze and get 5 seconds of speed.',
+    detail: 'Thaw nearby friends. Easier texts for 45s and a 5s boost.',
   },
 ]
 export const kits = [
   { name: 'Clean-up kit', icon: '🧽', detail: 'Remove 12 group Sus.' },
-  { name: 'Smoke grenade', icon: '💨', detail: 'Drop a smoke screen for 4 seconds.' },
+  { name: 'Smoke grenade', icon: '💨', detail: 'Hide the crew within 5 m in smoke for 4 seconds.' },
   { name: 'Energy drinks', icon: '⚡', detail: 'Get 6 seconds of speed on foot or at the wheel.' },
   { name: 'Disguise kit', icon: '🎭', detail: 'Permanently lower your visibility by 2.' },
 ]
@@ -70,7 +71,7 @@ function baseVisibility(s: RoomState, i: number, additionalGear?: number) {
   const riding = p && (p.seat >= 0 || !!s.world?.raid?.riders?.includes(i))
   return (
     2 +
-    standout(additionalGear === undefined ? me.gear : [...me.gear, additionalGear]) +
+    (s.world?.city ? outfitNoise : standout)(additionalGear === undefined ? me.gear : [...me.gear, additionalGear]) +
     (p?.visibility || 0) +
     outfitStats[s.outfit].visibility +
     (riding ? vehicleStats[s.ride].visibility : 0) -

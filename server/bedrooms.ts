@@ -1,10 +1,13 @@
-import {sleeperLabel} from '../shared/phone.ts'
+import { dropOff, tickHouse } from './homes.ts'
+import { doorTask, homes, frontZ, archZ, doorZ, onRug, walkHome } from '../shared/homes.ts'
+import { sleeperLabel } from '../shared/phone.ts'
 import type { Outing } from './outing.ts'
 import { active } from '../shared/data.ts'
 import { visibility } from '../shared/loadout.ts'
 import { clamp, dist, toward, type Input } from '../shared/sim.ts'
 import {
   bedroomAction,
+  bedroomGoal,
   bedroomTarget,
   chores,
   crib,
@@ -18,6 +21,11 @@ import {
 // Deal different combinations without replacement. Each gets a timing, hold and release task.
 export function openBedrooms(o: Outing) {
   const { game, w, x } = o
+  if (w.city) {
+    const deal = game.shuffle(Array.from({ length: 32 }, (_, k) => k))
+    w.bedrooms = w.people.map((_, i) => dropOff(o, i, deal[i]))
+    return
+  }
   const cards = game.shuffle([0, 1, 2, 3, 4, 5, 6, 7])
   const themes = game.shuffle([0, 1, 2, 3, 4, 5])
   w.bedrooms = w.people.map((p, i) => {
@@ -74,7 +82,7 @@ function disturb(o: Outing, i: number, wife: number, baby: number) {
   const r = o.w.bedrooms![i],
     me = o.s.players[i],
     p = o.w.people[i]
-  const factor = 1 + 0.085 * visibility(o.s, i)
+  const factor = (1 + 0.085 * visibility(o.s, i))*(me.slippers?.77:1)
   r.wife = clamp(r.wife + wife * (wife > 0 ? factor : 1), 0, 100)
   r.baby = clamp(r.baby + baby * (baby > 0 ? factor : 1), 0, 100)
   me.noise = Math.max(r.wife, r.baby)
@@ -92,8 +100,34 @@ function resolve(o: Outing, i: number, r: Bedroom, success: boolean) {
   r.charge = 0
   r.cooldown = success ? 0.35 : 0.85
   r.warning = success ? 'Done' : 'Too loud!'
-  if (success) r.done++
-  else disturb(o, i, 24, 28)
+  const kind = r.tasks[r.done].kind
+  if (!success) {
+    if (r.home)
+      r.warning = doorTask(r.done) ? 'Latch rattled!' : kind === 'shoes' ? 'Heel thumped!' : 'Too loud!'
+    disturb(o, i, 24, 28)
+    return
+  }
+  if (r.home) {
+    if (kind === 'shoes' && !r.home.steps) {
+      r.home.steps = 1
+      r.tasks[r.done].mark = r.tasks[r.done].mark > 0.5 ? 0.31 : 0.69
+      r.warning = 'One more shoe'
+      return
+    }
+    if (doorTask(r.done)) {
+      r.warning = 'Door open'
+      r.cooldown = 0.52
+    } else if (r.done === 1) r.warning = kind === 'shoes' ? 'Shoes off' : 'Keys down'
+    else r.warning = 'All quiet'
+  }
+  r.done++
+}
+
+function passed(o: Outing, i: number) {
+  const me = o.s.players[i]
+  me.passed = true
+  o.w.people[i].tag = 'MISSION PASSED'
+  o.street.say(me.id + ' • MISSION PASSED')
 }
 
 export function useBedroom(o: Outing, i: number, id: string) {
@@ -101,9 +135,9 @@ export function useBedroom(o: Outing, i: number, id: string) {
     me = o.s.players[i]
   if (!r || !active(me) || o.now >= o.w.limit || bedroomAction(o.w, i)?.id !== id) return
   if (id === 'sleep') {
-    me.passed = true
-    o.w.people[i].tag = 'MISSION PASSED'
-    o.street.say(me.id + ' • MISSION PASSED')
+    if (!r.home || o.w.limit - o.now < 2100) return passed(o, i)
+    r.home.tuck = 0.001
+    o.w.people[i].speed = 0
   } else if (chores[r.tasks[r.done].kind].mode === 'tap') resolve(o, i, r, isQuiet(r))
 }
 
@@ -112,6 +146,11 @@ export function sneak(o: Outing, i: number, dt: number, bot: boolean, u: Input) 
     p = w.people[i],
     r = w.bedrooms?.[i]
   if (!r || o.now >= w.limit) return
+  if (r.home?.tuck) {
+    r.home.tuck = Math.min(1, r.home.tuck + dt / 1.85)
+    if (r.home.tuck >= 1) passed(o, i)
+    return
+  }
   if (p.seat >= 0 || p.z < -23.1) {
     if (bot) o.go(i, dt, { x, z: -22.5 })
     else if (p.seat < 0) street.walk(p, u.go, u.steer, dt)
@@ -122,29 +161,43 @@ export function sneak(o: Outing, i: number, dt: number, bot: boolean, u: Input) 
     q = bedroomTarget(w, i),
     mode = task && chores[task.kind].mode
   const previous = { x: p.x, z: p.z }
+  const home = r.home ? homes[i] : undefined
+  if (r.home) tickHouse(r, dt)
   if (bot) {
     p.yaw = toward(p, q)
     p.pitch = task ? -0.54 : -0.14
-    const waiting = s.players[i].noise > 64 - 3 * s.skill || r.cooldown > 0
-    if (dist(p, q) > (task ? 0.38 : 1.7) && !waiting) street.walk(p, 0.36 + s.skill * 0.022, 0, dt)
-    else p.speed = 0
+    const train = r.home && r.hazards[0]
+    const crossing = train && Math.abs(p.z - train.z) < 1.01 && Math.abs(p.x - train.x) < 0.91
+    const waiting = crossing || s.players[i].noise > (home ? 44 : 64) - 3 * s.skill || r.cooldown > 0
+    const nearBed = !task && dist(q, bedroomGoal(w, i)) < 0.05
+    if (dist(p, q) > (nearBed ? 1.7 : 0.38) && !waiting) {
+      if (home && r.home) walkHome(p, home, r, 0.9 + 0.05 * s.skill, 0, true, dt)
+      else street.walk(p, 0.36 + s.skill * 0.022, 0, dt)
+    } else p.speed = 0
+  } else if (home && r.home) {
+    walkHome(p, home, r, u.go, u.steer + Math.abs(u.go) * (p.sway || 0), !!u.brake, dt)
   } else {
     // Normalize diagonal movement before reducing speed so a two-key tiptoe stays quiet.
     const scale = u.brake ? 0.33 / Math.max(1, Math.hypot(u.go, u.steer)) : 1
     street.walk(p, u.go * scale, u.steer * scale, dt)
   }
   const cot = crib(r, x)
-  p.z = Math.max(-23.1, p.z)
-  if (Math.abs(p.x - cot.x) < 1.11 && Math.abs(p.z - cot.z) < 0.8) {
+  if (!home) p.z = Math.max(-23.1, p.z)
+  if (!home && Math.abs(p.x - cot.x) < 1.11 && Math.abs(p.z - cot.z) < 0.8) {
     if (Math.abs(previous.x - cot.x) >= 1.11) p.x = previous.x
     else p.z = previous.z
   }
   p.speed = dt > 0 ? dist(previous, p) / dt : 0
   const moving = p.speed > 0.08
   const loud = (p.noisyUntil || 0) > o.now
-  const footsteps = loud ? 49 : !moving ? 0 : p.speed <= 1.56 ? 4.4 * p.speed : p.speed <= 2.27 ? 16 : 39
+  let footsteps = loud ? 49 : !moving ? 0 : p.speed <= 1.56 ? 4.4 * p.speed : p.speed <= 2.27 ? 16 : 39
+  if (home) {
+    if (p.z < home.z + frontZ) footsteps *= 0.14
+    else if (onRug(p, home)) footsteps *= 0.26
+    else if (r.done > 1 && r.tasks[1].kind === 'shoes') footsteps *= 0.76
+  }
   const close = (d: number) => 1 + Math.max(0, 1 - d / 6)
-  const wife = close(dist(p, { x: x + r.side * 0.84, z: -8.87 }))
+  const wife = close(dist(p, { x: (home?.x ?? x) + r.side * 0.84, z: (home?.z ?? 0) - 8.87 }))
   const baby = close(dist(p, cot))
   if (
     disturb(o, i, dt * (footsteps ? footsteps * wife : -17), dt * (footsteps ? footsteps * baby * 0.9 : -20))
@@ -156,12 +209,31 @@ export function sneak(o: Outing, i: number, dt: number, bot: boolean, u: Input) 
   if (moving && contact >= 0 && contact !== r.contact) {
     const board = r.hazards[contact].kind === 'board'
     r.cooldown = 0.72
-    r.warning = board ? 'Floor creaked!' : 'Toy squeaked!'
-    if (disturb(o, i, board ? 32 : 14, board ? 14 : 34)) return
+    r.warning = board
+      ? 'Floor creaked!'
+      : home && r.hazards[contact].kind === 'train'
+        ? 'Train rattled!'
+        : 'Toy squeaked!'
+    // Even with high visibility, a soft footfall buys time to stop.
+    const force = home && p.speed <= 1.56 ? 0.66 : 1
+    if (disturb(o, i, force * (board ? 32 : 14), force * (board ? 14 : 34))) return
   }
   r.contact = contact
-  p.tag = r.warning || (s.players[i].stirred ? (r.wife > r.baby ? sleeperLabel(i) : 'Baby') + ' stirring' : '')
-  if (mode === 'tap') r.charge = 0.5 - 0.5 * Math.cos((o.now - w.since) * 0.00235 + task.mark * 5)
+  // Once per night a sleeper hears the crossing. Freeze to settle them.
+  // The same interruption timer keeps the bot, touch and desktop in sync.
+  if (home && r.home && r.done === r.home.listenAt) {
+    const gate = r.done === 2 ? archZ : doorZ
+    if (r.home.hush < 0 && p.z > home.z + gate + 0.36) r.home.hush = 1.35
+    if (r.home.hush > 0) {
+      r.home.hush = moving ? 1.35 : Math.max(0, r.home.hush - dt)
+      r.warning = r.home.hush > 0 ? 'Freeze!' : 'All clear'
+      r.cooldown = Math.max(r.cooldown, r.home.hush > 0 ? 0.12 : 0.48)
+    }
+  }
+  p.tag =
+    r.warning || (s.players[i].stirred ? (r.wife > r.baby ? sleeperLabel(i) : 'Baby') + ' stirring' : '')
+  if (mode === 'tap')
+    r.charge = 0.5 - 0.5 * Math.cos((o.now - w.since) * (home ? 0.00168 : 0.00235) + task.mark * 5)
   const act = bedroomAction(w, i)
   if (!act) {
     if (mode !== 'tap') r.charge = 0

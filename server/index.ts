@@ -1,3 +1,8 @@
+import {Autosave,metadata,prepareResume} from './bookmark.ts'
+import {unseal,seal} from './privateSave.ts'
+import {hasRound,publicRoom} from '../shared/visits.ts'
+import { place,places } from '../shared/city.ts'
+import { stateFor } from './festival/index.ts'
 import { destination, stops } from '../shared/sim.ts'
 import { createServer as createHTTP } from 'node:http'
 import { Server, Room, type Client } from '@colyseus/core'
@@ -44,6 +49,7 @@ class Crew extends Room {
   autoDispose = false
   maxClients = 16
   game!: Game
+  saves = new Autosave()
   scenario = 0
   socket = new Map<string, Client>()
   keys = new Map<string, string>()
@@ -53,15 +59,20 @@ class Crew extends Room {
   previous = ''
   sentAt = 0
   onCreate(o: any) {
+    if(JSON.stringify({...o,resume:undefined}).length>4096)throw new Error('Too much room data')
+    const restore=o?.resume===undefined?undefined:unseal(o.resume)
+    if(o?.resume!==undefined&&!restore)throw new Error('This save belongs to another version.')
     let k = code()
     while (rooms.has(k)) k = code()
     this.roomId = k
     rooms.set(k, this)
     this.setPrivate(true)
     this.game = new Game((testing || dev) && Number.isInteger(o?.seed) ? o.seed : randomInt(2147483646))
+    this.game.s.night = 6
     this.game.s.solo = o?.solo === true
     this.game.s.listed = !this.game.s.solo && o?.listed === true
-    if (dev && Number.isInteger(o?.scenario) && o.scenario >= 1 && o.scenario <= 11)
+    if(restore)prepareResume(this.game,restore)
+    if (!restore && dev && Number.isInteger(o?.scenario) && o.scenario >= 1 && (o.scenario<=11 || (o.scenario>=100&&o.scenario<100+places.length) || (o.scenario>=200&&o.scenario<200+places.length)))
       this.scenario = o.scenario
     this.onMessage('ping', (c, m) => {
       if (typeof m === 'number') c.send('pong', { echo: m, now: this.game.now })
@@ -93,7 +104,45 @@ class Crew extends Room {
         g.setup()
         s.props = [1, 3, 7]
         s.ride = 0
-        if (k < 9) {
+        if(k>=100){
+          g.open()
+          const t=g.street!,w=t.w,id=k%100,q=place(id)
+          delete w.hunt
+          w.chase=undefined
+          w.join=true
+          w.city!.pin=id
+          if(id<22){w.trip=w.stop=id;w.sign=q.name}
+          if(id===9)w.city!.done=[0,2,4,6,8,10]
+          Object.assign(w.van,{x:q.x-(k>=200?15:2),z:q.road+2.48,yaw:Math.PI/2,speed:0})
+          w.checkpoint={...w.van}
+          w.people.forEach((p,i)=>Object.assign(p,{seat:i,stamp:0,yaw:0,pitch:-.1}))
+          if(id===46){s.players[5].caught='Raid';w.people[5].seat=-1}
+          t.convoy.start()
+          t.step('road')
+          t.syncSeats()
+          s.sus=0
+          if(k<200&&publicRoom(q)){
+            const members=s.players.flatMap((a,i)=>a.online?[i]:[])
+            for(const i of members){
+              if(q.kind==='shop'){
+                t.leave(i)
+                Object.assign(w.people[i],{x:q.x,z:q.z-Math.sign(q.z-q.road)*2,seat:-1,stamp:0})
+              }
+              t.side.open(i)
+              const v=w.city!.guests?.[i]
+              if(!v||!hasRound(q))continue
+              if(id===49)v.x=-4
+              v.menu=id===49?'shelf':'counter'
+            }
+            const host=members[0]
+            if(host!==undefined&&hasRound(q)){
+              t.side.control(host,'visit:invite')
+              const id=w.city!.guests?.[host]?.session
+              for(const i of members.slice(1))t.side.control(i,'visit:join:'+id)
+              t.side.control(host,'visit:start')
+            }
+          }else if(k<200)t.enterVenue(w.people[0])
+        }else if (k < 9) {
           g.open()
           const sim = g.street!,
             w = sim.w
@@ -144,6 +193,7 @@ class Crew extends Room {
       .trim()
       .slice(0, 18)
     this.game.join(key, nick)
+    if(this.game.s.host===this.game.seat(key)?.id)this.saves.reset()
     this.inactive = Date.now()
     c.send('welcome', {
       token: key,
@@ -159,7 +209,7 @@ class Crew extends Room {
     c.send('state', {
       me: this.game.seat(key)?.id || '',
       now: this.game.now,
-      s: this.game.s,
+      s: stateFor(this.game.s,this.game.seat(key)?.id||'',this.game.street),
       speed: this.game.s.fastMode ? 8 * speed : speed,
     })
   }
@@ -191,6 +241,12 @@ class Crew extends Room {
     }
     const target = g.now + delta
     while (target > g.now) g.advance(Math.min(target, g.now + 80))
+    if(g.s.phase==='LOBBY')this.saves.reset()
+    if(g.s.phase==='WORLD'&&g.s.host&&g.s.night){
+      const b=this.saves.take(g)
+      if(b)for(const [k,c] of this.socket)if(g.seat(k)?.id===g.s.host)
+        c.send('checkpoint',{...metadata(b),data:seal(b)})
+    }
     const current = JSON.stringify(g.s)
     if (current !== this.previous || t - this.sentAt > (testing ? 60 : 700)) {
       this.previous = current
@@ -251,6 +307,7 @@ const gs = new Server({
               '.env.*',
               '**/.git/**',
               '**/private/**',
+              '**/server/rooms.cjs',
               '**/.tmp/**',
               '**/*.blend',
               '**/*.heic',
@@ -302,7 +359,10 @@ async function start() {
           : !URL.canParse(req.headers.origin) || new URL(req.headers.origin).host !== req.headers.host)
       )
         return reject(403)
-      if (Number(req.headers['content-length']) > 4096 || req.headers['transfer-encoding']) return reject(413)
+      // Only a new crew can carry a signed checkpoint. Keep normal
+      // joins, including reconnects, at the original small limit.
+      const requestLimit=req.url.split('?')[0]==='/matchmake/create/crew'?52*1024:4096
+      if (Number(req.headers['content-length']) > requestLimit || req.headers['transfer-encoding']) return reject(413)
       let l = limits.get(ip)
       if (!l || now - l.t > 60000) {
         l = { n: 0, t: now }

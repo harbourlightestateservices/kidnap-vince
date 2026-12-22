@@ -12,8 +12,12 @@
   inset: 34% 0 auto;
   color: var(--mark);
   text-align: center;
-  font: 900 clamp(54px, 14vh, 116px)/1 'Barlow Condensed', sans-serif;
-  text-shadow: 0 4px 0 #09172e, 0 0 28px #090d1c;
+  font:
+    900 clamp(54px, 14vh, 116px)/1 'Barlow Condensed',
+    sans-serif;
+  text-shadow:
+    0 4px 0 #09172e,
+    0 0 28px #090d1c;
 }
 #fp[data-activity='2'].shielded {
   box-shadow: inset 0 0 52px #33e8ff99;
@@ -131,16 +135,6 @@
 }
 /* Keep the throw preview clear of the scoring board and the pocket clear of
    touch controls, including the water button after a sundae spill. */
-@media (min-width: 830px) {
-  #fp[data-activity='4'] #activity {
-    top: calc(var(--top) + 64px);
-    bottom: auto;
-    right: var(--gap);
-    left: auto;
-    transform: none;
-    width: min(295px, 32vw);
-  }
-}
 @media (max-width: 829px) and (min-height: 476px) {
   #fp.touch[data-activity] #pocket,
   #fp.touch[data-activity] #pocket:has(+ #aux:not(:empty)) {
@@ -162,5 +156,297 @@
     left: auto;
     right: var(--gap);
     max-width: 29vw;
+  }
+}
+#fp[data-activity='4'] .cross,
+#activity:not([data-mode='axes']) #roundMarks,
+#activity[data-mode='axes'] .track {
+  display: none !important;
+}
+#roundMarks {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 4px;
+  margin: 8px 0;
+}
+#roundMarks i {
+  font:
+    900 15px/1.4 'Barlow Condensed',
+    sans-serif;
+  border-radius: 4px;
+  background: #ffffff17;
+  color: #d5dddf;
+}
+#roundMarks i:nth-child(n + 7) {
+  color: var(--mark);
+}
+#roundMarks i.active {
+  color: #102b3d;
+  background: var(--mark);
+}
+#roundMarks i.hit {
+  color: #123143;
+  background: #54e7ce;
+}
+#roundMarks i.miss {
+  color: #ffd0bc;
+  background: #974048;
+}
+#fp[data-activity='4'] #activity {
+  border-top: 3px solid var(--mark);
+}
+@media (min-width: 830px) {
+  #fp[data-activity='4'] #activity,
+  #fp.touch[data-activity='4'] #activity[data-mode='axes'] {
+    top: calc(var(--top) + 116px);
+    transform: none;
+    left: var(--gap);
+    width: min(300px, 30vw);
+    right: auto;
+    bottom: auto;
+  }
+}
+@media (max-width: 829px) and (min-height: 476px) and (max-height: 700px) {
+  #fp.touch[data-activity='4'] #activity[data-mode='axes'] {
+    left: var(--gap);
+    top: calc(var(--top) + 89px);
+    bottom: auto;
+    transform: none;
+    width: min(81vw, 290px);
+  }
+}
+@media (max-height: 475px) {
+  #fp.touch[data-activity='4'] #activity[data-mode='axes'] {
+    top: auto;
+    bottom: var(--base);
+    left: var(--gap);
+    transform: none;
+    width: min(265px, 34vw);
+  }
+}
+#fp:not([data-activity='2']) #tagAim,
+#fp[data-activity='2'] .cross,
+#fp[data-activity='2'].counting #tagAim {
+  display: none !important;
+}
+#fp[data-activity='2'] #activity > div:first-child {
+  text-align: left;
+}
+#fp #tagAim {
+  --aim: #fff;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 38px;
+  height: 38px;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 1px 2px #041b35cc);
+  pointer-events: none;
+  color: var(--aim);
+}
+#fp #tagAim::before,
+#fp #tagAim b,
+#fp #tagAim i,
+#fp #tagAim::after {
+  content: '';
+  position: absolute;
+  border-radius: 100%;
+}
+#tagAim::before {
+  inset: 2px;
+  background: conic-gradient(#ffce4e var(--charge), transparent 0);
+  mask: radial-gradient(closest-side, transparent calc(100% - 2px), #000 100%);
+}
+#tagAim::after {
+  inset: 44%;
+  background: var(--aim);
+}
+#tagAim b,
+#tagAim i {
+  inset: 0;
+  background:
+    linear-gradient(var(--aim), var(--aim)) center top/2px 9px,
+    linear-gradient(var(--aim), var(--aim)) center bottom/2px 9px;
+  background-repeat: no-repeat;
+}
+#tagAim i {
+  transform: rotate(90deg);
+}
+#fp #tagAim.lineup {
+  --aim: #61ffd5;
+}
+#fp #tagAim.immune {
+  --aim: #67deff;
+}
+#fp #tagAim.confirm {
+  --aim: #ffdc56;
+}
+#fp #tagAim.confirm b {
+  transform: rotate(45deg);
+}
+#fp #tagAim.confirm i {
+  transform: rotate(135deg);
+}
+#tagAim strong {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 7px);
+  transform: translateX(-50%);
+  font:
+    900 16px/1 'Barlow Condensed',
+    sans-serif;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px #021330;
+}
+#tagAim.confirm strong {
+  font-size: 24px;
+}
+#tagAim em {
+  position: absolute;
+  inset: -58px;
+  border-radius: 50%;
+  border: 5px solid transparent;
+  border-top-color: #ff6c67;
+  clip-path: polygon(20% 0, 80% 0, 50% 50%);
+}
+
+#activity:not([data-mode='reel'], [data-mode='balance']) #reserve,
+#fp[data-activity='6'] .cross {
+  display: none !important;
+}
+#fp[data-activity='6'] #activity {
+  border-top: 3px solid #58e3cc;
+}
+#activity[data-mode='cast'] .track {
+  background: linear-gradient(to right, #79cdee 0 46.667%, #50e2b8 46.667% 80%, var(--mark) 80%);
+}
+#activity[data-mode='cast'] .track i {
+  background: white;
+}
+#activity[data-mode='reel'] .track {
+  background: linear-gradient(to right, #f8af69 0 30%, #50e2b8 30% 78%, #ff645d 78%);
+}
+#activity[data-mode='reel'].danger #playTitle {
+  color: #ff9875;
+}
+#fp.touch[data-activity='6']:has(#activity.danger) #use,
+#fp.touch[data-activity='6']:has(#activity.danger) #use.pressed {
+  background: #ff7050;
+  color: #270816;
+}
+#reserve {
+  height: 5px;
+  margin: 9px 0 0;
+  border-radius: 6px;
+  background: #ffffff36;
+  overflow: hidden;
+}
+#reserve i {
+  display: block;
+  width: var(--reserve);
+  height: 100%;
+  border-radius: 6px;
+  background: var(--mark);
+}
+
+#activity:not([data-mode='balance']) .track em {
+  display: none;
+}
+#fp[data-activity='8'] #activity {
+  border-top: 3px solid var(--mark);
+}
+#fp[data-activity='8'] #activity.danger {
+  border-top-color: #ff745d;
+}
+#activity[data-mode='balance'] .track {
+  background: linear-gradient(90deg, #ed7757, #536378 36% 64%, #ed7757);
+  margin: 15px 2px 11px;
+}
+#activity[data-mode='balance'] .track em {
+  position: absolute;
+  top: -9px;
+  left: var(--drift);
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border: 6px solid transparent;
+  border-top: 8px solid var(--mark);
+  filter: drop-shadow(0 1px 1px #132039b5);
+}
+#activity[data-mode='balance'] .track i {
+  width: 8px;
+  height: 20px;
+  border-radius: 6px;
+  background: white;
+}
+#activity[data-mode='balance'].danger #playTitle,
+#activity[data-mode='balance'].locked #playHint {
+  color: #ffab89;
+}
+#activity[data-mode='balance'] #reserve i {
+  background: #5de6cf;
+}
+#activity[data-mode='balance'].locked #reserve i {
+  background: #ff8767;
+}
+#fp.touch[data-activity='8']:has(#activity.locked) #use {
+  background: #ff997b;
+}
+@media (min-height: 476px) {
+  #fp.touch[data-activity='8'].rail {
+    --rail: min(43vw, 180px);
+    --cluster: min(43vw, 180px);
+  }
+}
+
+/* Keep the centre of the ring clear for the rider, reins and remount. */
+#fp[data-activity='8'] #activity[data-mode] {
+  top: var(--top);
+}
+#fp[data-activity='8'] #activity[data-mode],
+#fp.touch[data-activity='8'] #activity[data-mode] {
+  bottom: auto;
+  height: fit-content;
+}
+@media (min-height: 476px) and (max-width: 829px) {
+  #fp[data-activity='8'] #activity[data-mode] {
+    left: var(--gap);
+    top: calc(var(--top) + 94px);
+    transform: none;
+    width: min(302px, calc(100vw - 98px));
+  }
+}
+@media (min-width: 830px) and (min-height: 476px) {
+  #fp[data-activity='8'] #activity[data-mode] {
+    top: calc(var(--top) + 116px);
+    width: min(318px, 32vw);
+    left: var(--gap);
+    transform: none;
+  }
+}
+@media (max-height: 475px) {
+  #fp[data-activity='8'] #activity[data-mode],
+  #fp.touch[data-activity='8'] #activity[data-mode] {
+    top: calc(var(--top) + 8px);
+    width: min(284px, 35vw);
+  }
+  #fp[data-activity='8'] #activity[data-mode] > div:first-child {
+    font-size: 17px;
+  }
+}
+
+@media (max-width: 369px) and (min-height: 476px) {
+  #fp.touch[data-activity='8'] #activity[data-mode] {
+    top: calc(var(--top) + 136px);
+    width: calc(100vw - 86px);
+  }
+  #fp.touch[data-activity='4'] #activity[data-mode='axes'] {
+    top: calc(var(--top) + 114px);
+    width: calc(100vw - 86px);
+  }
+}
+@media (min-width: 601px) and (max-width: 829px) and (min-height: 476px) {
+  #fp.touch[data-activity='8'] #activity[data-mode] {
+    top: calc(var(--top) + 136px);
   }
 }

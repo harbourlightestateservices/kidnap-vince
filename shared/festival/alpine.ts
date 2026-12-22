@@ -1,0 +1,397 @@
+import type { Stroke } from './flick.ts'
+import { startSet, landStyle, inputStyle, obstacleTime, jumpLength, type Freestyle } from './freestyle.ts'
+import type { Competition, Entrant, Match, Standing } from './index.ts'
+import {
+  bank,
+  park,
+  bend,
+  clamp,
+  curve,
+  flight,
+  jumps,
+  railRide,
+  railLength,
+  railWidth,
+  parkFeature,
+  type ParkFeature,
+  marker,
+  ramp,
+  rating,
+  runAt,
+  sample,
+  type Run,
+  type Marker,
+  type Sport,
+} from './alpine-course.ts'
+
+export type Moment = 'bail' | '' | 'edge' | 'miss' | 'gate' | 'launch' | 'trick' | 'perfect' | 'finish'
+export interface Rider {
+  s: number
+  x: number
+  y: number
+  vx: number
+  vy: number
+  speed: number
+  next: number
+  hits: number
+  chain: number
+  best: number
+  points: number
+  tricks: number
+  lip: number
+  jump: number
+  hit: number
+  move: number
+  finish: number
+  at: number
+  park?: ParkFeature
+  set?: Freestyle
+  load?: number
+  queue?: { key: Stroke; power: number; at: number }
+  previous?: Stroke
+  switch?: boolean
+  moment: Moment
+  gain: number
+}
+export interface AlpineState {
+  stop: Sport
+  seed: number
+  crew: (Rider | null)[]
+}
+const { abs, min, max, round, hypot, exp } = Math
+export const duration = 54_000
+export const coolDown = 1390
+export const airTime = obstacleTime
+export const sliding = (r: Run, p: Rider) =>
+  railRide(p.park) && p.next > 0 && p.s - (r.length * p.next) / (r.count + 1) < railLength(r)
+export const parkArc = (r: Run, p: Rider) =>
+  (r.stop === 54
+    ? 1.95
+    : r.stop === 55
+      ? p.park === 'big air'
+        ? 1.68
+        : 0.96
+      : p.park === 'big air'
+        ? 3.82
+        : 2.95) +
+  (p.set?.boost ?? 0) * 0.82
+export function parkMove(r: Run, p: Rider, t: number) {
+  if (r.stop !== 56) return r.action
+  if (t - p.jump < airTime(r)) return railRide(p.park) ? 'Press' : 'Spin'
+  const next = parkFeature(r, p.next)
+  return railRide(next) ? 'Press' : 'Spin'
+}
+const safe = (x: number) => (Number.isFinite(x) ? clamp(x) : 0)
+const fixed = (x: number) => round(x * 1000) / 1000
+
+/** Centre of the action cue relative to now, in milliseconds. For board
+ * tricks, wait until airborne. All other actions target the gate itself. */
+export function cue(r: Run, seed: number, p: Rider, now: number) {
+  if (jumps(r) && now - p.jump < airTime(r)) return p.jump + airTime(r) * 0.41 - now
+  if (p.next >= r.count) return Infinity
+  const m = marker(r, seed, p.next)
+  const seconds = (m.s - p.s) / max(r.pace * 0.6, p.speed)
+  return 1000 * seconds + (jumps(r) ? airTime(r) * 0.41 : -280)
+}
+export function canMove(r: Run, p: Rider, now: number) {
+  if (now < r.start || p.finish || now - p.move < coolDown || now - p.hit < 340) return false
+  if (jumps(r)) return p.move < p.jump && now >= p.jump && now - p.jump < airTime(r) - 100
+  return p.next < r.count
+}
+function award(p: Rider, t: number, moment: Moment, points = 0) {
+  p.gain = round(points)
+  p.points += p.gain
+  p.moment = moment
+  p.at = round(t)
+}
+function move(r: Run, p: Rider, t: number) {
+  if (!canMove(r, p, t)) return
+  p.move = round(t)
+  if (!jumps(r)) return
+  const accuracy = clamp(1 - abs(t - p.jump - airTime(r) * 0.41) / (airTime(r) * 0.51), 0, 1)
+  p.tricks++
+  award(p, t, accuracy > 0.8 ? 'perfect' : 'trick', 13 + accuracy * 13)
+}
+function cross(r: Run, p: Rider, a: Entrant, m: Marker, t: number) {
+  p.next++
+  delete p.set
+  delete p.park
+  const dist = hypot(p.x - m.x, flight(r) ? p.y - m.y : 0)
+  const quality = 1 - dist / (m.radius + a.edge * 0.08)
+  if (quality < 0 || a.locked) {
+    delete p.queue
+    p.chain = 0
+    p.speed *= 0.93
+    award(p, t, 'miss')
+    return
+  }
+  p.hits++
+  p.chain++
+  p.best = max(p.best, p.chain)
+  let base = 56 + quality * 20 + min(8, p.chain * 2)
+  if (m.feature) {
+    // A clean central approach catches the narrow rail. The sides
+    // stay playable as ordinary jumps, with no free slide bonus.
+    const slide = railRide(m.feature) && dist <= railWidth(m.feature)
+    p.park = railRide(m.feature) && !slide ? 'kicker' : m.feature
+    if (slide) base += 10
+  }
+  if (jumps(r) || m.feature) {
+    p.y = p.lip = ramp(r, m, m.s, p.x)
+    p.vy = railRide(p.park) ? 0 : airTime(r) * 0.0044
+    p.jump = round(t)
+    const prepared = m.feature && startSet(r, p, t, a.impairment)
+    if (jumps(r) || prepared) {
+      award(p, t, 'launch', base)
+      return
+    }
+  }
+  // Score a timed snap / push / kick / flare / roll only once per marker.
+  const diff = abs(t - p.move - 280)
+  const trick = diff < 560
+  if (trick) p.tricks++
+  const bonus = trick ? 13 + 13 * (1 - diff / 560) : 0
+  if (r.stop === 58) p.vy = max(p.vy, 3 + bonus * 0.13)
+  p.speed = min(r.pace * 1.35, p.speed + r.pace * (r.stop === 57 ? 0.24 : trick ? 0.11 : 0.036))
+  award(p, t, trick ? (diff < 135 ? 'perfect' : 'trick') : 'gate', base + bonus)
+}
+
+// AI reads a marker with a seeded error and uses the same limited axes,
+// acceleration, bank, action windows and collision penalties as people.
+function pilot(r: Run, d: AlpineState, p: Rider, a: Entrant, level: number, m: Marker, t: number) {
+  const u = (n: number) => sample(d.seed, 1010 + a.i * 510 + p.next * 10 + n)
+  const miss = max(0.28, 1.37 - level * 0.38 + a.impairment * 0.25)
+  const last = p.next >= r.count
+  const tx = last ? 0 : m.x + m.radius * (u(1) * 2 - 1) * miss
+  const ty = last ? 0 : m.y + m.radius * (u(2) * 2 - 1) * miss * 0.75
+  const aim = (delta: number, v: number, top: number) => clamp((delta * 3.1 - v * 0.54) / top)
+  if (
+    u(3) < 0.38 + 0.18 * level &&
+    cue(r, d.seed, p, t) < (u(4) - 0.48) * (850 - 190 * level) &&
+    cue(r, d.seed, p, t) > -410
+  )
+    move(r, p, t)
+  return {
+    steer: aim(tx - p.x, p.vx, r.steer),
+    go: flight(r) ? aim(ty - p.y, p.vy, r.steer * 0.66) : 0.04 + level * 0.21 + u(5) * 0.19,
+  }
+}
+function step(r: Run, d: AlpineState, p: Rider, a: Entrant, level: number, t: number, dt: number) {
+  if (p.finish || t <= r.start) return
+  const m = marker(r, d.seed, min(p.next, r.count - 1))
+  const pad = a.bot && !a.locked ? pilot(r, d, p, a, level, m, t) : a.pad
+  const go = a.locked ? 0 : safe(pad.go),
+    steer = a.locked ? 0 : safe(pad.steer)
+  const airtime = jumpLength(r, p)
+  const inAir = jumps(r) && t - p.jump < airtime && !railRide(p.park)
+  const recent = t - p.hit < 310
+  const bankAngle = bank(r, p.s, p.x, t * 0.001)
+  const control = (1 - a.impairment * 0.14 + a.edge * 0.025) * (recent ? 0.38 : 1)
+  let thrust = 0.155 * go - abs(steer) * 0.052
+  let pull = 0
+  let response = 5.6
+  switch (r.stop) {
+    case 53:
+      // Gravity pulls the surfer off the shoulder. Pump down the face to
+      // gain speed and cut back to catch the next section of the wave.
+      pull = -bankAngle * 2.35
+      thrust -= bankAngle * steer * 0.18
+      response = 4.35
+      break
+    case 54:
+      // Tension on a 17 m rope pulls the board back towards the boat.
+      pull = -p.x * 0.21
+      response = 4.8
+      break
+    case 55:
+      thrust += go * 0.038
+      break
+    case 56:
+      pull = -bankAngle * 2.55
+      response = 4.35
+      break
+    case 57: {
+      // On ice the sled drifts towards the outer wall in tight bends.
+      const curvature = (bend(r, p.s + 3) + bend(r, p.s - 3) - 2 * bend(r, p.s)) / 9
+      pull = -curvature * p.speed * p.speed * 0.24 - bankAngle * 2
+      response = 3.5
+      break
+    }
+    case 58:
+    case 59:
+      thrust = -go * (r.stop === 58 ? 0.115 : 0.193) - abs(steer) * 0.054
+      response = r.stop === 58 ? 3.35 : 4.6
+      p.vy += (go * r.steer * 0.67 * control - p.vy - p.y * 0.084) * (1 - exp(-response * dt))
+      p.y = clamp(p.y + p.vy * dt, -10, 10)
+      // Set up a level approach after the last hoop.
+      if (p.next === r.count) p.y *= exp(-dt * curve((p.s - m.s) / (r.length - m.s)) * 5)
+      break
+  }
+  const top = r.pace * (1 + thrust + a.edge * 0.012)
+  p.speed += (top - p.speed) * (1 - exp(-dt * (r.stop === 57 ? 1.14 : 1.86)))
+  const target = steer * r.steer * control + pull
+  p.vx += (target - p.vx) * (1 - exp(-response * dt * (inAir ? 0.36 : 1)))
+  p.x += p.vx * dt
+  if (abs(p.x) > r.edge) {
+    const side = Math.sign(p.x)
+    p.x = side * (r.edge - 0.05)
+    p.vx = -side * max(1.4, abs(p.vx) * 0.42)
+    if (t - p.hit > 1030) {
+      p.hit = round(t)
+      p.chain = 0
+      p.speed *= r.stop === 57 ? 0.68 : 0.79
+      award(p, t, 'edge')
+    }
+  }
+  if (jumps(r) || r.stop === 55) {
+    if (park(r)) landStyle(r, p, t, dt, steer, a.locked)
+    if (railRide(p.park) && t - p.jump < airTime(r)) {
+      const last = marker(r, d.seed, p.next - 1)
+      const distance = p.s - last.s,
+        len = railLength(r),
+        tail = clamp((distance - len) / 3.8, 0, 1)
+      if (distance <= len) {
+        // Keep the trucks / skis on the selected metal surface, but
+        // allow a little lean while the rider sets up the next turn.
+        const x = last.x + steer * (p.park === 'box' ? 0.25 : 0.095)
+        p.x += (x - p.x) * (1 - exp(-dt * 26))
+        p.vx *= exp(-dt * 16)
+      }
+      p.y = p.lip * (1 - tail * tail) + 0.183 * Math.sin(Math.PI * tail)
+      p.vy = 0
+    } else if (inAir || (r.stop === 55 && p.park && t - p.jump < airtime)) {
+      const u = clamp((t - p.jump) / airtime, 0, 1)
+      const arc = parkArc(r, p)
+      p.y = (1 - u) * p.lip + 4 * u * (1 - u) * arc
+      p.vy = ((4 * (1 - 2 * u) * arc - p.lip) * 1000) / airtime
+    } else {
+      p.y = p.next >= r.count ? 0 : ramp(r, m, p.s, p.x)
+      p.vy = 0
+    }
+  }
+  p.s = min(r.length, p.s + p.speed * dt)
+  if (p.next < r.count && p.s >= m.s) cross(r, p, a, m, t)
+  if (p.s >= r.length) {
+    p.finish = round(t)
+    const accuracy = clamp(1 - abs(p.x) / r.edge, 0, 1)
+    const pace = clamp((46_000 - t) / 11_000, 0, 1)
+    const bonus = p.hits > 0 ? (flight(r) ? accuracy * 54 + pace * 26 : accuracy * 22 + pace * 58) : 0
+    award(p, t, 'finish', bonus)
+  }
+}
+
+const alpine: Competition<AlpineState> = {
+  duration,
+  init(m: Match) {
+    const r = runAt(m.stop)
+    return {
+      stop: r.stop,
+      seed: Math.floor(m.random() * 0x7fffffff),
+      crew: m.people.map((a) =>
+        a.active
+          ? {
+              s: 0,
+              x: 0,
+              y: 0,
+              vx: 0,
+              vy: 0,
+              speed: r.pace * 0.82,
+              next: 0,
+              hits: 0,
+              chain: 0,
+              best: 0,
+              points: 0,
+              tricks: 0,
+              lip: 0,
+              jump: -5000,
+              hit: -5000,
+              move: -5000,
+              finish: 0,
+              at: -5000,
+              moment: '',
+              gain: 0,
+            }
+          : null,
+      ),
+    }
+  },
+  act(d, m, i, cmd) {
+    if (!Number.isInteger(i) || m.elapsed < 0 || m.elapsed >= m.duration) return
+    const a = m.people[i],
+      p = d.crew[i]
+    if (!p || !a?.active || a.locked || a.bot) return
+    const r = runAt(d.stop)
+    if (cmd === 'move' && p.set && !p.set.caught)
+      inputStyle(r, p, d.seed, 'style:pop', m.elapsed, a.impairment)
+    else if (cmd === 'move' && !(p.set && r.stop === 56)) move(r, p, m.elapsed)
+    else inputStyle(r, p, d.seed, cmd, m.elapsed, a.impairment)
+  },
+  tick(d, m, dt) {
+    if (m.elapsed < 0 || dt <= 0 || !Number.isFinite(dt)) return
+    const r = runAt(d.stop)
+    const count = Math.ceil(dt * 60)
+    let done = true
+    for (const a of m.people) {
+      const p = d.crew[a.i]
+      if (!p) continue
+      if (!a.active) {
+        d.crew[a.i] = null
+        continue
+      }
+      for (let j = 1; j <= count && !p.finish; j++)
+        step(r, d, p, a, m.difficulty, m.elapsed - ((count - j) * 1000 * dt) / count, dt / count)
+      if (!p.finish || m.elapsed - p.finish < 1260) done = false
+    }
+    return done || m.elapsed >= m.duration
+  },
+  rank(d, m) {
+    const r = runAt(d.stop)
+    const live = m.people.filter((a) => a.active && d.crew[a.i]).map((a) => ({ i: a.i, p: d.crew[a.i]! }))
+    live.sort(
+      (a, b) =>
+        b.p.points - a.p.points ||
+        b.p.hits - a.p.hits ||
+        (a.p.finish || Infinity) - (b.p.finish || Infinity) ||
+        sample(d.seed, 400 + a.i) - sample(d.seed, 400 + b.i),
+    )
+    return live.map(({ i, p }): Standing => {
+      const score = rating(r, p.points)
+      return {
+        i,
+        score,
+        perfect: score >= 90,
+        detail:
+          p.points +
+          ' pts · ' +
+          p.hits +
+          '/' +
+          r.count +
+          ' · ' +
+          p.tricks +
+          ' ' +
+          (park(r) ? 'trick' : r.action.toLowerCase()) +
+          (p.tricks === 1 ? '' : 's'),
+      }
+    })
+  },
+  view(d) {
+    return {
+      ...d,
+      crew: d.crew.map(
+        (p) =>
+          p && {
+            ...p,
+            ...(p.set ? { set: { ...p.set, moves: p.set.moves.slice() } } : {}),
+            ...(p.queue ? { queue: { ...p.queue } } : {}),
+            s: fixed(p.s),
+            x: fixed(p.x),
+            y: fixed(p.y),
+            vx: fixed(p.vx),
+            vy: fixed(p.vy),
+            speed: fixed(p.speed),
+          },
+      ),
+    }
+  },
+}
+export default alpine

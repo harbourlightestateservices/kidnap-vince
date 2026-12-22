@@ -1,4 +1,5 @@
 // Loopback-only fixture launcher. No scenarios are registered in the shipped server.
+import { jailTurn, intercom, cellDoor, exitDoor } from '../shared/jail.ts'
 import { reply } from '../server/phone.ts'
 import { shops } from '../shared/gifts.ts'
 import { Game } from '../server/game.ts'
@@ -139,26 +140,22 @@ Game.prototype.open = function () {
     t.outing.lose(5, 'SWAT')
     w.people[5].arrestedAt = this.now - 5000
     for (let j = 0; j < 5; j++) w.people[j].seat = j
-    Object.assign(w.van, { x: 17, z: -34, yaw: Math.PI / 2, speed: 0 })
+    const gate = jailTurn(w)
+    Object.assign(w.van, { ...gate, yaw: Math.PI / 2, speed: 0 })
     t.syncSeats()
     if (mode === 'JailTap') {
       t.leave(who)
-      Object.assign(w.people[who], { x: 17, z: -39, yaw: 0, stamp: 0 })
+      Object.assign(w.people[who], { x: gate.x, z: gate.z - 8, yaw: 0, stamp: 0 })
     }
     if (mode !== 'Rescue') {
       // Present each prompt in range. Real inputs still have to advance all four stages.
       const tick = t.tick.bind(t)
       t.tick = (dt) => {
-        const j = w.jail
+        const floor = t.jail.view(this.s,who).world!
+        const j = floor.jail
         if (j) {
-          const at = j.opened
-            ? { x: 16, z: -135 }
-            : j.carrier >= 0
-              ? { x: 23, z: -143.5 }
-              : j.radioUntil
-                ? { x: j.key.x, z: -146.7 }
-                : { x: 8, z: -135 }
-          Object.assign(w.people[who], at)
+          const at = j.opened ? exitDoor : j.carrier >= 0 ? cellDoor : j.radioUntil ? j.key : intercom
+          Object.assign(floor.people[who], at)
           j.guards.forEach((g) => (g.z = -180))
         }
         tick(dt)
@@ -203,6 +200,6 @@ Game.prototype.open = function () {
     t.buzz.consume(who, 31)
   }
 }
-process.env.PORT = '4464'
+process.env.PORT ||= '4464'
 process.env.GAME_SPEED = '1'
 await import('../server/local-test.ts')

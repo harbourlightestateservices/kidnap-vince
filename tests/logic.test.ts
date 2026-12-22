@@ -67,7 +67,7 @@ it('classic regression only • solo short route reaches real recap with one leg
 import { rides, props, events, costumes, scenes, seasons, active, timeWindow } from '../shared/data'
 it('ships the complete separate catalogs', () => {
   expect([rides, costumes, props, wear, events, scenes, seasons].map((a) => a.length)).toEqual([
-    10, 10, 36, 40, 5, 5, 4,
+    10, 10, 36, 40, 11, 5, 4,
   ])
   expect(new Set(wear.map((w) => w.name)).size).toEqual(40)
 })

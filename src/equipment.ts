@@ -1,15 +1,17 @@
-import { bullFrame, castFrame, splashMs } from './activityMotion'
+import { bullFrame, castFrame } from './activityMotion'
 import { activityGear } from '../shared/party'
 import * as T from 'three'
 import { takeaway, buildBlock } from './stops'
 import { BedroomScene } from './bedroom-scene'
 import { box, ball, line, tube, group, ring } from './art'
-import { prefs } from './audio'
-import { metal, red, amber, cream } from './town'
+import { prefs, sound } from './audio'
+import { metal, amber } from './town'
 import { type World, station, stopX, clamp, pi } from '../shared/sim'
 
-import { axeCount, axeImpact, targetZ } from '../shared/activities'
-import { axeModel, showAxes } from './axes'
+import { axeCount } from '../shared/activities'
+import { AxeGuide, axeModel, showAxes } from './axes'
+import { CharterShow, makeRod, TagShow } from './venueEffects'
+import type { RoomState } from '../shared/data'
 
 export class Equipment {
   private bedroom?: BedroomScene
@@ -49,22 +51,19 @@ export class Equipment {
       mesh.position.copy(body.worldToLocal(joint.getWorldPosition(this.handAt)))
       mesh.position.y -= 0.056
     }
+    if(this.charter?.root.visible)this.charter.otherLines(w,this.otherGear,now)
   }
   blocks = new Map<number, ReturnType<typeof buildBlock>>()
   hand: T.Group
-  private crank?: T.Group
-  private spray: T.Group
-  float: T.Group
-  laser: T.Group
-  rodTip = new T.Vector3()
-  direction = new T.Vector3()
-  up = new T.Vector3(0, 1, 0)
-  fishingLine: T.Mesh
-  ripples: T.Group
-  catch: T.Group
-  sight: T.Group
+  private brace?:T.Group
+  private rod?:ReturnType<typeof makeRod>
+  private charter?:CharterShow
+  private tag: TagShow
+  get laser() {return this.tag.root}
+
+  sight: AxeGuide
   private prepared = -1
-  private mint = new T.MeshBasicMaterial({ color: 0x69ffcc })
+
   item = -1
   constructor(
     public scene: T.Scene,
@@ -72,33 +71,9 @@ export class Equipment {
     public full: boolean,
   ) {
     this.hand = group(camera)
-    this.float = group(scene)
-    ball(this.float, red, 0, 0.14, 0, 0.105, 0.19, 0.105)
-    tube(this.float, cream, 0, 0.132, 0, 0.112, 0.076)
-    tube(this.float, metal, 0, 0.35, 0, 0.026, 0.24)
-    ball(this.float, 0xffdc17, 0, 0.475, 0, 0.063, 0.094, 0.063)
-    this.ripples = group(scene)
-    for (let j = 0; j < 2; j++) ring(this.ripples, 0x9eecea, 0, 0, 0, 1, 0.019).rotation.x = pi / 2
-    this.spray = group(scene)
-    for (let j = 0; j < 10; j++) {
-      const a = (2 * pi * j) / 10
-      ball(this.spray, j % 2 ? 0xe4ffff : 0x81dcf6, Math.sin(a), 0.53 + 0.22 * (j % 3), Math.cos(a), 0.071, 0.12, 0.071)
-    }
-    this.fishingLine = tube(scene, 0xf7ffdc, 0, 0, 0, 0.009, 1)
-    this.catch = group(camera)
-    ball(this.catch, 0x49a6ac, 0, 0, 0, 0.183, 0.077, 0.054)
-    ball(this.catch, cream, 0, -0.027, 0, 0.152, 0.048, 0.052)
-    for (const d of [-1, 1]) {
-      ball(this.catch, 0x238b94, -0.201, d * 0.036, 0, 0.081, 0.037, 0.017).rotation.z = -d * 0.6
-      ball(this.catch, metal, 0.116, 0.018, d * 0.046, 0.014)
-    }
-    this.laser = group(camera)
-    const beam: T.Mesh = line(this.laser, 0xff379c, [0.171, -0.156, -0.746], [0, 0, -39], 0.013)
-    beam.material = new T.MeshBasicMaterial({ color: 0xff46ab })
-    this.sight = group(scene)
-    const bead: T.Mesh = ball(this.sight, cream, 0, 0, 0, 0.052)
-    const reticle: T.Mesh = ring(this.sight, cream, 0, 0, 0, 0.12, 0.018)
-    bead.material = reticle.material = this.mint
+
+    this.tag = new TagShow(scene)
+    this.sight = new AxeGuide(scene)
   }
   grip(a: T.Group, id: number) {
     const wide = id === 3 || id === 7
@@ -127,17 +102,11 @@ export class Equipment {
       q.root.removeFromParent()
     }
     this.hand.removeFromParent()
-    this.sight.removeFromParent()
-    this.mint.dispose()
-    this.float.removeFromParent()
-    this.ripples.removeFromParent()
-    this.spray.removeFromParent()
-    this.fishingLine.removeFromParent()
-    this.catch.removeFromParent()
-    ;(this.laser.children[0] as T.Mesh<T.BufferGeometry, T.Material>).material.dispose()
-    this.laser.removeFromParent()
+    this.sight.dispose()
+    this.charter?.dispose()
+    this.tag.dispose()
   }
-  update(w: World, i: number, now: number) {
+  update(w: World, i: number, now: number,s:RoomState,aim: {pitch:number;yaw:number}=w.people[i]) {
     if (w.step === 'house' && !this.bedroom) {
       this.bedroom = new BedroomScene()
       this.scene.add(this.bedroom.root)
@@ -145,11 +114,13 @@ export class Equipment {
     this.bedroom?.update(w, i, prefs.motion ? 0 : now)
     const p = w.people[i],
       k = w.stop
-    for (let j = Math.max(1, w.trip - 1); j <= Math.min(this.full ? 9 : 2, w.trip + 1); j++) {
+    // An open route can pass any venue, even with a pin across town.
+    for (let j=1;j<=(this.full?9:2);j++){
+      if (Math.abs(stopX(j)-p.x)>162 || p.z < -190) continue
       if (!this.blocks.has(j)) this.blocks.set(j, buildBlock(this.scene, j, !this.full && j === 2 ? 9 : j))
     }
     for (const [j, a] of this.blocks) {
-      a.root.visible = Math.abs(stopX(j) - p.x) < 95
+      a.root.visible = Math.abs(stopX(j) - p.x) < 145 && p.z > -175
       if (!a.root.visible) continue
       a.charter?.update(w, now, prefs.motion)
       a.targets.forEach((target, n) => {
@@ -158,47 +129,72 @@ export class Equipment {
       })
       a.bulls.forEach((q, n) => {
         const motion = bullFrame(w, w.people[n], now)
-        q.rotation.z = motion.roll
+        q.rotation.z = prefs.motion ? 0 : motion.roll
         q.rotation.x = prefs.motion ? 0 : motion.pitch
+        q.rotation.y = prefs.motion ? 0 : motion.roll*.214
       })
     }
-    const preparing = w.step === 'activity' && p.inside && w.goal && k % 2 && p.carry < 0
+    const preparing = k<9 && w.step === 'activity' && p.inside && w.goal && k % 2 && p.carry < 0
     const prepared = preparing ? p.tries : 5
     const id = preparing ? k : activityGear(w,p)
     if (this.item !== id || this.prepared !== prepared) {
       this.prepared = prepared
       this.item = id
       this.hand.clear()
-      this.crank = undefined
+      this.rod = undefined
+      this.brace=undefined
       const a = this.hand
       a.rotation.set(0, 0, 0)
       a.position.set(Math.min(id === 4 ? 0.281 : 0.243, this.camera.aspect * 0.25), -0.225, -0.49)
       if (id > 0) {
         if (id % 2) takeaway(a, id, prepared)
         if (id === 2) {
-          box(a, 0x632ea3, 0, 0, 0, 0.108, 0.136, 0.43, 1)
-          box(a, 0x22c8e9, 0, 0.061, 0, 0.113, 0.025, 0.351)
-          tube(a, amber, 0, 0, -0.222, 0.048, 0.086).rotation.x = pi / 2
+          // Recessed muzzle and a low rail keep the centre of the view clear.
+          box(a, 0x19243e, 0, 0, 0, 0.11, 0.116, 0.389, 1)
+          box(a, 0x314781, 0, .035, .056, .126, .072, .242, 1)
+          box(a, 0x134165, 0, .064, .036, .065,.026,.282,1)
+          for(const x of [-.046,.046]) {
+            box(a, 0x4ffff2, x, .069, .035, .012,.014,.265)
+            box(a, 0xff3c92,x,.069,.132,.013,.018,.061)
+          }
+          for (let n=0;n<3;n++) {
+            box(a,0xffcd71,0,.078,.072-.036*n,.04,.007,.015)
+            box(a,0x4ffff2,-.057,-.017,.085-.038*n,.012,.033,.016).rotation.x=.37
+          }
+          tube(a, metal, 0, 0, -.196, .054,.143).rotation.x=pi/2
+          for(const z of [-.17,-.216,-.252])
+            tube(a, z===-.252?0xff3c92:amber, 0, 0, z, .059, .017).rotation.x = pi / 2
+          tube(a, 0x7c48ab, 0, 0, .191, .051,.027).rotation.x=pi/2
+          ring(a,0xff3c92,0,0,.206,.035,.006)
           box(a, 0x372c60, 0, -0.098, 0.125, 0.051, 0.157, 0.063, 1)
-          a.rotation.y = 0.238
         }
-        if (id === 4) axeModel(a)
+        if (id === 4) {
+          const tool = group(a)
+          tool.rotation.set(-.39, 2.65, -.14)
+          tool.scale.setScalar(this.camera.aspect < .84 ? .66 : .79)
+          axeModel(tool)
+        }
         if (id === 6) {
-          line(a, metal, [0, -0.2, 0.25], [0.12, 0.38, -1.78], 0.014)
-          line(a, 0x995228, [0, -0.184, 0.197], [0.023, -0.079, -0.17], 0.026)
-          tube(a, amber, -0.026, -0.069, -0.23, 0.053, 0.077).rotation.z = pi / 2
-          this.crank = group(a, -0.07, -0.069, -0.23)
-          line(this.crank, metal, [0, 0, 0], [-0.01, 0.062, 0.046], 0.009)
-          tube(this.crank, cream, -0.031, 0.062, 0.046, 0.013, 0.043).rotation.z = pi / 2
-          ring(a, cream, 0.12, 0.38, -1.78, 0.022, 0.006)
+          this.rod=makeRod(a)
+          this.charter??=new CharterShow(this.scene)
         }
         if (id === 8) {
-          a.position.set(0.086, -0.232, -0.56)
-          line(a, 0x78422e, [-0.25, -0.21, -0.03], [-0.19, -0.082, 0], 0.028)
-          line(a, 0x78422e, [0.086, -0.21, -0.03], [0.027, -0.082, 0], 0.028)
-          line(a, 0xd9aa66, [-0.19, -0.082, 0], [0.027, -0.082, 0], 0.027)
-        }
-        this.grip(a, id)
+          a.position.set(0,-.188,-.568)
+          line(a,0x845035,[-.153,-.09,0],[.153,-.09,0],.026)
+          for(let n=-3;n<=3;n++){
+            const coil=ring(a,n%2?0xc59555:0xf0c28b,n*.015,-.09,0,.026,.008)
+            coil.rotation.y=pi/2-.184
+          }
+          for(const d of [-1,1]){
+            line(a,0x78422e,[d*.21,-.279,-.036],[d*.153,-.09,0],.023)
+            ring(a,amber,d*.147,-.09,0,.029,.007).rotation.y=pi/2
+          }
+          const grip=group(a,.074,0,0)
+          this.grip(grip,id)
+          this.brace=group(a,-.074,0,0)
+          this.brace.scale.x=-1
+          this.grip(this.brace,id)
+        }else this.grip(a, id)
       }
     }
     if (preparing) {
@@ -207,76 +203,32 @@ export class Equipment {
       this.hand.rotation.z = !prefs.motion && k === 3 ? 0.17 * Math.sin(p.energy * 2 * pi) : 0
     }
     const shot = p.firedAt === undefined ? -1 : now - p.firedAt
-    this.laser.visible = id === 2 && shot >= 0 && shot < 150
     if (id === 2) {
-      this.hand.rotation.x = 0.235 + (this.laser.visible && !prefs.motion ? 0.073 * (1 - shot / 150) : 0)
-      this.hand.position.x = Math.min(0.243, this.camera.aspect * 0.24)
+      const kick=!prefs.motion&&shot>=0&&shot<175?Math.sin(pi*shot/175):0
+      const x=Math.min(.243, this.camera.aspect*.331)
+      this.hand.position.set(x,-.233+kick*.015,-.568+kick*.044)
+      this.hand.rotation.set(.137+kick*.075,Math.min(.224,x*.94),-.091)
     }
+    this.tag.update(w,s,i,now,this.camera,this.hand,this.otherGear,id===2&&!!w.goal)
     if (id === 8) {
       const bull = bullFrame(w, p, now)
+      const holding=!!p.saddle?.gripping
+      this.hand.position.set(prefs.motion?0:-.067*p.energy,-.153+(holding?.014:0),-.568)
       this.hand.rotation.x = prefs.motion ? 0 : -bull.pitch * 0.62
       this.hand.rotation.z = prefs.motion ? 0 : -bull.roll * 0.62
+      if(this.brace)this.brace.visible=holding
     }
     this.hand.visible = id !== 4 || (p.until <= now && p.tries < axeCount)
-    this.sight.visible = id === 4 && p.tries < axeCount && now >= p.until
-    if (this.sight.visible) {
-      const lane = station(w, i).x
-      const { dx, height, forward } = axeImpact(
-        { x: p.x, z: p.z, yaw: -this.camera.rotation.y, pitch: this.camera.rotation.x },
-        lane,
-      )
-      this.sight.visible = forward && Math.abs(dx) < 1.04 && height > 0.12 && height < 3.55
-      this.sight.position.set(lane + dx, height, targetZ - 0.095)
+    if (id === 4) {
+      const ready = prefs.motion ? 1 : clamp((now - p.until) / 235, 0, 1)
+      const ratio = this.camera.aspect
+      this.hand.position.set(Math.min(.284, ratio * .343), -.281 - (1 - ready) ** 2 * .28, -.656)
+      this.hand.rotation.z = -.135
     }
-    this.float.visible = id === 6 && p.work > 0
-    this.fishingLine.visible = this.float.visible
-    this.ripples.visible = this.spray.visible = false
-    if (id === 6 && !this.float.visible) {
-      this.hand.rotation.x = this.hand.rotation.z = 0
-      this.hand.position.y = -0.225
-    }
-    this.catch.visible = id === 6 && p.tag.startsWith('Landed') && now < p.until + 530
-    if (this.catch.visible) {
-      const progress = clamp((now - p.until + 820) / 1350, 0, 1)
-      this.catch.scale.setScalar(0.78 + p.progress * 0.055)
-      this.catch.position.set(-0.1, prefs.motion ? -0.06 : -0.25 + 0.28 * Math.sin(pi * progress), -0.82)
-      this.catch.rotation.z = prefs.motion ? 0 : 0.22 * Math.sin(progress * 14)
-    }
-    if (this.float.visible) {
-      const cast = castFrame(p, now)
-      const swing = prefs.motion ? 0 : cast.swing
-      this.hand.rotation.x = swing
-      this.hand.rotation.z = swing * 0.26
-      this.hand.position.y = -0.225 + swing * 0.14
-      if (this.crank) this.crank.rotation.x = prefs.motion ? 0 : cast.crank
-      this.hand.localToWorld(this.rodTip.set(0.12, 0.38, -1.78))
-      if (!cast.released) {
-        this.float.position.copy(this.rodTip)
-        this.float.position.y -= 0.63
-      } else {
-        this.float.position.set(
-          p.x + Math.sin(p.angle) * cast.distance,
-          cast.height,
-          p.z - Math.cos(p.angle) * cast.distance,
-        )
-      }
-      this.ripples.visible = cast.flight === 1
-      if (this.ripples.visible) {
-        this.ripples.position.set(this.float.position.x, 0.082, this.float.position.z)
-        this.ripples.children.forEach((r, j) => {
-          const phase = ((now - (p.firedAt ?? 0) - splashMs) / (now > p.until ? 900 : 1600) + j / 2) % 1
-          r.scale.setScalar(0.19 + phase * 0.68)
-        })
-        this.spray.visible = !prefs.motion && cast.splash < 1
-        this.spray.position.copy(this.ripples.position)
-        const spread = 0.18 + 0.58 * cast.splash
-        this.spray.scale.set(spread, 2.8 * cast.splash * (1 - cast.splash), spread)
-      }
-      const to = this.direction.copy(this.float.position)
-      to.y += 0.46
-      this.fishingLine.position.lerpVectors(this.rodTip, to, 0.5)
-      this.fishingLine.scale.y = to.sub(this.rodTip).length()
-      this.fishingLine.quaternion.setFromUnitVectors(this.up, to.normalize())
+    this.sight.update(p, station(w, i).x, (now - w.goal) / 1000, now, this.camera, id === 4 && !!w.goal)
+    if(this.charter){
+      this.charter.root.visible=false
+      if(id===6&&this.rod&&this.charter.update(p,aim,now,this.camera,this.hand,this.rod,prefs.motion))sound('splash')
     }
   }
 }

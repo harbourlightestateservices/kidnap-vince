@@ -1,0 +1,689 @@
+import { jumpLength } from '../../shared/festival/freestyle'
+import { snowPose } from './freestyle'
+import * as T from 'three'
+import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
+import { colors } from '../../shared/data'
+import { airTime, type AlpineState, type Rider } from '../../shared/festival/alpine'
+import {
+  bank,
+  bend,
+  clamp,
+  curve,
+  flight,
+  grade,
+  heading,
+  railRide,
+  jumps,
+  surface,
+  water,
+  type Run,
+} from '../../shared/festival/alpine-course'
+import { ball, box, group, line, shade, tube } from '../art'
+import { CrewMotion } from '../stylist-motion'
+import { ModelKit } from './kit'
+import { drivingRig } from './bumper-scene'
+import { cream, ice, ink, mint, sunny, coral, track } from './alpine-land'
+import type { ViewFrame } from './view'
+
+export type MountainFrame = ViewFrame<AlpineState>
+const { sin, cos, PI, max } = Math
+const tau = PI * 2
+const colorOf = (i: number) => new T.Color(colors[i] || '#e84137').getHex()
+const boot = 0x202635
+
+function plank(kit: ModelKit, root: T.Object3D, r: Run, c: number) {
+  const g = group(root)
+  // A shaped rocker at the nose and tail, with a continuous edge and
+  // a narrower waist. Bindings stand above the actual deck.
+  const ski = r.stop === 55,
+    surf = r.stop === 53,
+    tow = r.stop === 54
+  const half = surf ? 1.28 : tow ? 0.824 : ski ? 1.067 : 0.906
+  const width = surf ? 0.351 : tow ? 0.244 : ski ? 0.077 : 0.189
+  const depth = surf ? 0.122 : 0.072
+  const steps = 30
+  const coords: number[] = [],
+    tints: number[] = [],
+    index: number[] = []
+  const add = (x: number, y: number, z: number, tint: number) => {
+    coords.push(x, y, z)
+    const rgb = new T.Color(tint)
+    tints.push(rgb.r, rgb.g, rgb.b)
+  }
+  for (let j = 0; j <= steps; j++) {
+    const q = j / steps,
+      u = 2 * q - 1
+    const w =
+      width *
+      (surf
+        ? Math.sqrt(1 - u * u) * (0.96 + u * 0.106)
+        : (0.82 + 0.21 * u * u) * (0.31 + 0.69 * curve((1 - Math.abs(u)) / 0.07)))
+    const y = depth + (0.16 + Number(surf) * 0.066) * Math.max(0, (Math.abs(u) - 0.696) / 0.304) ** 2
+    const tint = j === 3 || j === 4 || j === 25 ? cream : j < 2 || j > 26 ? ink : j % 14 === 7 ? sunny : c
+    for (const side of [-1, 1]) {
+      add(w * side, y - depth, u * half, ink)
+      add(w * side, y, u * half, tint)
+    }
+    if (j > 0) {
+      const i = j * 4
+      for (const [a, b] of [
+        [0, 1],
+        [1, 3],
+        [3, 2],
+        [2, 0],
+      ])
+        index.push(i + a - 4, i + b - 4, i + a, i + a, i + b - 4, i + b)
+    }
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(coords, 3))
+  geo.setAttribute('color', new T.Float32BufferAttribute(tints, 3))
+  geo.setIndex(index)
+  geo.computeVertexNormals()
+  const material = new T.MeshStandardMaterial({ side: T.DoubleSide, vertexColors: true })
+  kit.mesh(g, geo, material)
+  const detail = group(g)
+  if (!surf) {
+    for (const side of [-1, 1]) {
+      const z = side * (ski ? 0.174 : 0.293)
+      box(detail, ink, 0, depth + 0.039, z, 2 * width * 0.86, 0.073, ski ? 0.1 : 0.134, 1)
+      box(detail, cream, 0, depth + 0.084, z, 2 * width * 0.792, 0.033, ski ? 0.08 : 0.07)
+    }
+  }
+  for (const side of [-1, 1])
+    box(
+      detail,
+      cream,
+      width * 0.31 * side,
+      depth + 0.004,
+      -half * 0.52,
+      width * 0.12,
+      0.015,
+      half * 0.221,
+    ).rotation.y = side * 0.21
+  kit.pack(detail)
+  return g
+}
+
+function sled(kit: ModelKit, root: T.Object3D, color: number) {
+  const g = group(root)
+  for (const side of [-1, 1]) {
+    box(g, ink, side * 0.272, 0.057, 0, 0.079, 0.106, 1.824)
+    box(g, 0xf09445, side * 0.266, 0.133, 0, 0.058, 0.11, 1.762)
+    box(g, color, side * 0.3, 0.141, -0.99, 0.06, 0.131, 0.258).rotation.x = 0.544
+    box(g, ink, side * 0.3, 0.255, -1.184, 0.067, 0.144, 0.225).rotation.x = 0.66
+    line(g, cream, [side * 0.272, 0.272, -1.215], [side * 0.299, 0.423, -0.28], 0.017)
+  }
+  for (let j = 0; j < 5; j++)
+    box(g, 0xbf693f + 0x030600 * (j % 2), (j - 2) * 0.139, 0.223, 0, 0.133, 0.077, 1.953)
+  box(g, color, 0, 0.274, -1.048, 0.694, 0.084, 0.247).rotation.x = 0.5
+  box(g, ink, 0, 0.413, -1.173, 0.717, 0.079, 0.245).rotation.x = 0.891
+  box(g, color, 0, 0.265, 0.432, 0.6, 0.128, 0.72, 1)
+  return kit.pack(g)
+}
+function canopy(kit: ModelKit, root: T.Object3D, c: number) {
+  const g = group(root)
+  const fabric = group(g)
+  for (let j = 0; j < 25; j++) {
+    const a = (j - 12) * 0.083
+    const cell = group(fabric, 5.55 * sin(a), 5.55 * cos(a), 0.14 - a * a * 0.894)
+    cell.rotation.z = -a
+    const color = j === 3 || j === 21 ? cream : j < 3 || j > 21 ? ink : j % 4 === 0 ? sunny : c
+    const d = 2.43 - 0.95 * a * a
+    box(cell, color, 0, 0, 0, 0.494, 0.308, d, 1)
+    box(cell, ink, 0, -0.049, -d * 0.497, 0.412, 0.104, 0.074)
+    if (j % 4 === 0) line(fabric, ink, [0.39 * Math.sign(a), 1.2, 0], cell.position.toArray(), 0.012)
+  }
+  for (const side of [-1, 1]) {
+    line(fabric, ink, [side * 0.246, 0.552, 0], [side * 0.39, 1.24, 0], 0.046)
+    line(fabric, sunny, [side * 0.387, 1.385, 0.152], [side * 3.27, 4.384, 0.65], 0.017)
+  }
+  kit.pack(fabric)
+  return g
+}
+function standIn(kit: ModelKit, body: T.Object3D, r: Run, c: number) {
+  const g = group(body)
+  const sit = r.stop === 57 || r.stop === 58
+  const h = sit ? 0.357 : 0.847
+  box(g, ink, 0, h + 0.295, 0, 0.464, 0.628, 0.352, 1)
+  box(g, c, 0, h + 0.413, -0.01, 0.494, 0.438, 0.389, 1)
+  box(g, cream, 0, h + 0.357, -0.03, 0.501, 0.091, 0.381)
+  ball(g, cream, 0, h + 0.786, 0.041, 0.225, 0.232, 0.222)
+  ball(g, ink, 0, h + 0.82, 0.131, 0.232, 0.116, 0.185)
+  ball(g, c, 0, h + 0.924, 0, 0.236, 0.169, 0.247)
+  for (const side of [-1, 1]) {
+    const knee: [number, number, number] = [side * 0.181, h - (sit ? 0.08 : 0.4), sit ? 0.47 : 0.191]
+    const foot: [number, number, number] = [side * 0.21, 0.092, sit ? 0.767 : 0]
+    line(g, boot, [side * 0.123, h, 0], knee, 0.117)
+    line(g, ink, knee, foot, 0.096)
+    ball(g, ink, foot[0], foot[1], foot[2] + 0.057, 0.109, 0.101, 0.172)
+    const reach = r.stop === 58 ? 0.834 : r.stop === 59 ? 0.45 : 0.056
+    const elbow: [number, number, number] = [0.404 * side, h + 0.32 + reach * 0.37, 0.172]
+    const hand: [number, number, number] = [
+      side * (sit ? 0.358 : 0.657),
+      h + 0.207 + reach,
+      r.stop === 54 ? 0.493 : 0.233,
+    ]
+    line(g, c, [side * 0.178, h + 0.498, 0], elbow, 0.094)
+    line(g, ink, elbow, hand, 0.071)
+    ball(g, boot, ...hand, 0.09)
+  }
+  return kit.pack(g)
+}
+
+class Cast {
+  private crew = new CrewMotion()
+  private b: Record<string, T.Object3D> = {}
+  private model: T.Object3D
+  private bones = new Set<T.Skeleton>()
+  private foot = new T.Vector3()
+  private ankle = new T.Vector3()
+  private index: number
+  constructor(kit: ModelKit, body: T.Group, r: Run, f: MountainFrame, i: number, focus: boolean) {
+    this.index = i
+    const a = f.actors?.[i]
+    if (!a?.j.head) {
+      this.model = standIn(kit, body, r, colorOf(i))
+      return
+    }
+    const model = (this.model = clone(a.model))
+    model.visible = true
+    model.rotation.set(0, 0, 0)
+    model.position.set(0, 0, 0)
+    model.traverse((o) => {
+      if (o instanceof T.Bone) this.b[o.name.replaceAll('.', '')] = o
+      if (o instanceof T.SkinnedMesh) {
+        o.frustumCulled = false
+        this.bones.add(o.skeleton)
+        // Remote riders keep their own outfits and skinning. Use the same
+        // per-bone simplifier as the kart arena, only on the private clone.
+        if (!focus) {
+          const far = drivingRig(o.geometry, f.low)
+          if (far !== o.geometry) o.geometry = kit.keep(far)
+        }
+      }
+    })
+    body.add(model)
+  }
+  draw(
+    r: Run,
+    t: number,
+    lean: number,
+    move: number,
+    jump: number,
+    finish: number,
+    pose?: ReturnType<typeof snowPose>,
+  ) {
+    const b = this.b,
+      model = this.model
+    if (!b.head) return
+    const sideOn = r.stop === 53 || r.stop === 56,
+      skis = r.stop === 55,
+      tow = r.stop === 54
+    const sit = r.stop === 57 || r.stop === 58,
+      wing = r.stop === 59
+    this.crew.pose(b, model, this.index, t, sit ? 'sit' : 'idle', lean, 0, 0)
+    const crouch = pose?.crouch ?? 0
+    const bend = 0.481 + 0.27 * crouch + 0.13 * max(0, lean ** 2) + jump * 0.276 + move * 0.16
+    b.chest.rotation.x = wing
+      ? 0.025
+      : skis
+        ? 0.39 + move * 0.123
+        : sit
+          ? 0.151
+          : 0.183 + jump * 0.16 + (tow ? 0.32 * move : 0)
+    b.chest.rotation.x += 0.32 * crouch
+    b.chest.rotation.z = lean * (sideOn ? 0.09 : 0.185)
+    b.chest.rotation.y = sideOn ? -0.41 : -lean * 0.172
+    b.head.rotation.y = sideOn ? -0.657 : -lean * 0.354
+    b.head.rotation.x = wing ? -0.722 : -b.chest.rotation.x * 0.743
+    for (const [side, s] of [
+      ['L', 1],
+      ['R', -1],
+    ] as const) {
+      const upper = b['upper_arm' + side],
+        lower = b['forearm' + side]
+      if (!sit && !wing) {
+        b['thigh' + side].rotation.set(-bend, 0, s * (sideOn || tow ? 0.29 : 0.14))
+        b['shin' + side].rotation.set(bend * 1.97, 0, 0)
+        b['foot' + side].rotation.set(
+          -bend * 0.97,
+          sideOn ? s * 0.242 : 0,
+          -s * (sideOn || tow ? 0.29 : 0.14),
+        )
+      }
+      if (wing) {
+        upper.rotation.set(0.072, 0, s * 1.327)
+        lower.rotation.set(0.012, 0, s * 0.134)
+        b['thigh' + side].rotation.z = s * 0.271
+      } else if (r.stop === 58) {
+        upper.rotation.set(-1.495, 0, s * 0.503)
+        lower.rotation.x = -1.203 + s * lean * 0.306
+      } else if (tow) {
+        const reach = s > 0 ? move : 0
+        upper.rotation.set(-1.16 + reach * 1.341, 0, s * (0.012 + 0.432 * reach))
+        lower.rotation.set(-0.671 + reach * 0.519, 0, -s * 0.132)
+      } else if (skis) {
+        upper.rotation.set(-0.344 + move * 0.961 + s * lean * 0.18, 0, s * 0.384)
+        lower.rotation.x = -0.826
+      } else if (!sit) {
+        upper.rotation.set(-0.533 + move * s * 0.609, 0, s * (1.13 + lean * 0.37 * s - 0.59 * jump))
+        lower.rotation.x = -0.231 - move * 0.54
+      } else {
+        b['thigh' + side].rotation.set(-1.494, 0, s * 0.132)
+        b['shin' + side].rotation.x = 0.244
+        b['foot' + side].rotation.x = 0.381
+      }
+      if (pose) {
+        if (pose.grip > 0 && s === pose.side) {
+          upper.rotation.x += (-0.41 - upper.rotation.x) * pose.grip
+          upper.rotation.z += (0.056 * s - upper.rotation.z) * pose.grip
+          lower.rotation.x += (-0.247 - lower.rotation.x) * pose.grip
+        }
+        if (pose.splay > 0) {
+          upper.rotation.z += 1.21 * s * pose.splay
+          b['thigh' + side].rotation.z += s * 0.39 * pose.splay
+        }
+        upper.rotation.z += s * pose.fall
+      }
+      if (finish && !wing) upper.rotation.z += s * finish * 1.22
+    }
+    if (!sit && !wing) {
+      // Anchor both soles to the bindings across the different cast heights.
+      model.updateWorldMatrix(true, true)
+      b.footL.getWorldPosition(this.foot)
+      b.footR.getWorldPosition(this.ankle)
+      model.worldToLocal(this.foot)
+      model.worldToLocal(this.ankle)
+      model.position.y = 0.087 - (this.foot.y + this.ankle.y) * 0.5
+      model.position.z = -(this.foot.z + this.ankle.z) * 0.5
+    } else if (sit) model.position.y = r.stop === 57 ? -0.739 : -0.558
+  }
+  dispose() {
+    this.bones.forEach((b) => b.dispose())
+  }
+}
+
+export class Athlete {
+  root: T.Group
+  private yaw: T.Group
+  private body: T.Group
+  private boards: T.Group[] = []
+  private cast: Cast
+  private chute?: T.Group
+  private shadow?: T.Mesh
+  private bar?: T.Group
+  private poles: T.Group[] = []
+  private wing?: T.Group
+  private boots?: T.Group
+  private contact = new T.Vector3()
+  readonly hand = new T.Vector3()
+  readonly tag = new T.Vector3()
+  constructor(
+    kit: ModelKit,
+    scene: T.Scene,
+    private r: Run,
+    f: MountainFrame,
+    i: number,
+    focus: boolean,
+  ) {
+    const c = colorOf(i)
+    this.root = group(scene)
+    this.yaw = group(this.root)
+    this.body = group(this.yaw)
+    this.cast = new Cast(kit, this.body, r, f, i, focus)
+    if (r.stop === 57) {
+      this.boards.push(sled(kit, this.yaw, c))
+      const boots = (this.boots = group(this.yaw))
+      for (const side of [-1, 1]) {
+        const x = 0.168 * side
+        line(boots, 0x25334a, [side * 0.176, 0.318, 0.037], [x, 0.378, -0.59], 0.113)
+        tube(boots, ink, x, 0.388, -0.505, 0.114, 0.136).rotation.x = PI * 0.529
+        box(boots, boot, x, 0.466, -0.662, 0.225, 0.371, 0.224, 1).rotation.x = -0.305
+        box(boots, 0x965034, x, 0.587, -0.709, 0.223, 0.171, 0.175, 1).rotation.x = -0.312
+        box(boots, cream, x, 0.538, -0.564, 0.163, 0.03, 0.062)
+        box(boots, cream, x, 0.494, -0.571, 0.157, 0.025, 0.057)
+        box(boots, boot, x, 0.473, -0.791, 0.242, 0.41, 0.052, 1).rotation.x = -0.27
+      }
+      kit.pack(boots)
+    } else if (r.stop === 55) {
+      for (const s of [-1, 1]) {
+        const ski = plank(kit, this.yaw, r, c)
+        ski.position.set(s * 0.216, 0, -0.074)
+        this.boards.push(ski)
+        const pole = group(this.yaw, s * 0.496, 1.014, -0.352)
+        tube(pole, ink, 0, -0.52, 0, 0.02, 1.421)
+        tube(pole, cream, 0, -0.51, 0, 0.021, 0.71)
+        tube(pole, sunny, 0, -1.122, 0, 0.101, 0.031)
+        tube(pole, boot, 0, 0.061, 0, 0.048, 0.241)
+        this.poles.push(kit.pack(pole))
+      }
+    } else if (!flight(r)) {
+      const board = plank(kit, this.yaw, r, c)
+      this.boards.push(board)
+      if (r.stop === 54) {
+        board.rotation.y = PI * 0.5
+        this.bar = group(this.yaw)
+        line(this.bar, ink, [-0.396, 0, 0], [0.396, 0, 0], 0.04)
+        for (const s of [-1, 1]) {
+          line(this.bar, sunny, [s * 0.378, 0, 0], [0, 0, -0.296], 0.018)
+          box(this.bar, coral, s * 0.387, 0, 0, 0.071, 0.129, 0.119)
+        }
+        kit.pack(this.bar)
+      }
+    } else {
+      this.chute = canopy(kit, this.root, c)
+      if (r.stop === 59) {
+        const wing = (this.wing = group(this.body))
+        for (const sign of [-1, 1]) {
+          const shape = new T.Shape()
+          shape.moveTo(sign * 0.151, 0.57)
+          shape.lineTo(sign * 0.913, 1.398)
+          shape.lineTo(sign * 0.216, 1.521)
+          shape.closePath()
+          const mesh = kit.mesh(
+            wing,
+            new T.ShapeGeometry(shape),
+            new T.MeshStandardMaterial({ color: c, side: T.DoubleSide }),
+          )
+          mesh.position.z = -0.06
+          line(wing, ice, [sign * 0.151, 0.569, -0.07], [sign * 0.914, 1.398, -0.07], 0.027)
+        }
+        box(wing, boot, 0, 1.195, -0.18, 0.329, 0.632, 0.167, 1)
+        box(wing, sunny, 0, 1.174, -0.27, 0.231, 0.072, 0.032)
+      }
+    }
+    if (!flight(r)) this.shadow = shade(scene, 0, 0, 0.716, 1.14)
+  }
+  draw(p: Rider, time: number, first: boolean, show: boolean, reduced: boolean) {
+    const r = this.r,
+      t = time * 0.001
+    const lean = clamp(p.vx / r.steer)
+    const move = sin(PI * curve((time - p.move) / (r.stop === 59 ? 796 : 671)))
+    const coast = flight(r) ? curve((p.s / r.length - 0.923) / 0.055) : 0
+    const active = time >= r.start
+    const length = jumpLength(r, p)
+    const pose = r.stop === 55 || r.stop === 56 ? snowPose(r, p, time, first, reduced) : undefined
+    const onRail = railRide(p.park) && time - p.jump < length
+    const jump = jumps(r) || r.stop === 55 ? sin(PI * clamp((time - p.jump) / length, 0, 1)) : 0
+    const finish = p.finish ? curve((time - p.finish) / 410) : 0
+    const turn = -heading(r, p.s)
+    const edge = bank(r, p.s, p.x, t)
+    // Follow the ramp angle at takeoff. A tall kicker lifts the equipment
+    // clear of the lip before the character tucks for the jump.
+    const approach = (r.stop === 55 || r.stop === 56) && p.y > 0.05 && time - p.jump > length
+    const incline = grade(r, p.s, p.x, t) + (approach ? 0.22 * Math.sqrt(p.y) : 0)
+    this.root.visible = show
+    if (!show) {
+      this.shadow && (this.shadow.visible = false)
+      return
+    }
+    this.root.position.copy(track(r, p.s, p.x, p.y + (flight(r) ? 0.048 : 0.053), t))
+    this.root.rotation.set(
+      flight(r) ? 0 : incline * (1 - jump * (onRail ? 0 : 0.71)),
+      turn,
+      -lean * (r.stop === 57 ? 0.096 : r.stop === 55 ? 0.082 : 0.238) + edge * (1 - jump),
+      'YXZ',
+    )
+    this.yaw.rotation.y = active ? -lean * 0.358 : 0
+    this.yaw.rotation.x =
+      jump * 0.198 + (!reduced && time - p.hit < 334 ? 0.114 * sin((time - p.hit) * 0.019) : 0)
+    this.yaw.rotation.z = 0
+    if (pose) {
+      this.yaw.rotation.y += pose.yaw
+      this.yaw.rotation.x += pose.tilt
+      this.yaw.rotation.z += pose.bank
+      // Revolve around the tucked centre of mass, keeping the bindings
+      // and model rigidly together during a flip.
+      const center = jump * 0.676
+      this.yaw.position.set(0, -center, 0).applyQuaternion(this.yaw.quaternion)
+      this.yaw.position.y += center
+    }
+    const body = this.body
+    body.visible = !first
+    body.position.set(0, r.stop === 53 ? 0.131 : 0.081, 0)
+    body.rotation.set(0, PI, 0, 'YXZ')
+    if (r.stop === 53 || r.stop === 56) {
+      body.rotation.y = -PI * 0.625
+      if (r.stop === 53) this.yaw.rotation.y += move * 0.727
+      else if (onRail && !p.set?.moves.length) {
+        this.yaw.rotation.y += jump * 0.803
+        this.yaw.rotation.x = move * 0.194
+      } else if (!p.set?.moves.length && p.move >= p.jump && p.move >= 0 && !reduced)
+        this.yaw.rotation.y += tau * curve((time - p.move) / max(225, p.jump + airTime(r) - p.move))
+    } else if (r.stop === 54) {
+      this.yaw.rotation.z = -move * 0.553
+      this.yaw.rotation.x += move * 0.432
+      this.bar!.position.set(0, 1.18 - jump * 0.237, -0.671)
+      this.bar!.visible = !first
+      this.bar!.localToWorld(this.hand.set(0, 0, -0.296))
+    } else if (r.stop === 55) {
+      if (onRail && !p.set?.moves.length) this.yaw.rotation.y += 0.617 * jump
+      // Each ski traces the slope under its own running surface. On a
+      // banked turn, a single height at the pelvis buries the downhill edge.
+      let lift = 0
+      for (const board of this.boards) {
+        let clearance = 0
+        if (jump < 0.16)
+          for (const z of [-0.77, -0.37, 0, 0.37, 0.77]) {
+            const v = this.contact.set(board.position.x, 0, board.position.z + z)
+            v.applyQuaternion(this.yaw.quaternion)
+              .applyQuaternion(this.root.quaternion)
+              .add(this.root.position)
+            const floor = surface(r, -v.z, v.x - bend(r, -v.z), t)
+            clearance = Math.max(clearance, floor + 0.026 - v.y)
+          }
+        if (!onRail && jump > 0.001) {
+          const sign = board.position.x > 0 ? 1 : -1
+          board.rotation.y = sign * (-0.17 * jump + 0.61 * (pose?.splay ?? 0))
+          board.position.x = sign * (0.216 + 0.259 * (pose?.splay ?? 0))
+          board.rotation.x = 0.23 * jump
+        } else {
+          board.rotation.set(0, 0, 0)
+          board.position.x = Math.sign(board.position.x) * 0.216
+        }
+        board.position.y = clearance * 1.08
+        lift += board.position.y * 0.5
+      }
+      body.position.y += lift
+      for (const [j, pole] of this.poles.entries()) {
+        pole.visible = !first
+        pole.rotation.x = -0.673 + move * 0.383 + lean * (j ? 1 : -1) * 0.162
+        pole.position.y = 1.014 + lift
+        pole.position.z = -0.337 + move * 0.771
+      }
+    } else if (r.stop === 57) {
+      this.boots!.visible = first
+      this.boots!.position.z = -move * 0.154
+      this.boots!.rotation.x = move * 0.131
+      body.position.set(0, 0.348, 0.516)
+      body.rotation.x = -0.15 + move * 0.24
+    } else {
+      const deploy = r.stop === 58 ? curve((time + 1983) / 1640) : coast
+      this.chute!.visible = !first && deploy > 0.023
+      this.chute!.scale.set(clamp(deploy * 1.38, 0, 1), deploy, deploy)
+      this.chute!.position.y = r.stop === 59 ? (1 - deploy) * 1.61 : 0
+      this.chute!.rotation.z = -lean * 0.212 - move * 0.082
+      if (r.stop === 59) {
+        body.rotation.x = 1.806 * (1 - coast)
+        body.position.set(0, 0.223 + coast * 0.15, 0.958 * (1 - coast))
+        if (!reduced) this.yaw.rotation.z = tau * curve((time - p.move) / 796)
+        this.wing!.visible = coast < 0.55
+      }
+    }
+    if (body.visible) this.cast.draw(r, t, lean, move, jump, finish, pose)
+    if (this.shadow) {
+      this.shadow.visible = show
+      this.shadow.position.copy(track(r, p.s, p.x, 0.074, t))
+      const q = clamp(1 - p.y * 0.153, 0.37, 1)
+      this.shadow.scale.set(0.94 * q, 1.36 * q, 1)
+      this.shadow.rotation.set(-PI * 0.5 + incline, turn, edge, 'YXZ')
+    }
+    this.tag.copy(this.root.position)
+    this.tag.y += flight(r) ? 1.687 : 2.254
+  }
+  hide() {
+    this.root.visible = false
+    if (this.shadow) this.shadow.visible = false
+  }
+  dispose() {
+    this.cast.dispose()
+  }
+}
+
+function glove(kit: ModelKit, g: T.Group, r: Run, sign: number, c: number) {
+  const waterSport = water(r)
+  const suit = waterSport ? 0x163f56 : c
+  const flesh = waterSport ? 0xc87952 : boot
+  // A sleeve tapers into a wrist strap, a padded palm and bent fingers.
+  line(g, suit, [sign * 0.202, -0.44, 0.303], [sign * 0.05, -0.09, 0.061], 0.143)
+  ball(g, ink, sign * 0.032, -0.075, 0.05, 0.132, 0.103, 0.129)
+  ball(g, waterSport ? mint : cream, sign * 0.021, -0.061, 0.039, 0.128, 0.075, 0.126)
+  box(g, flesh, 0, 0.046, 0, 0.181, 0.201, 0.158, 1)
+  box(g, waterSport ? flesh : c, sign * 0.029, 0.04, 0.069, 0.146, 0.163, 0.048, 1)
+  if (!waterSport) {
+    box(g, cream, sign * 0.033, 0.037, 0.102, 0.103, 0.028, 0.018)
+    box(g, ink, sign * 0.033, 0.087, 0.094, 0.105, 0.025, 0.019)
+  }
+  const open = r.stop === 59 || r.stop === 53 || r.stop === 56
+  if (!open) {
+    for (let j = 0; j < 4; j++) {
+      const y = -0.011 + 0.045 * j
+      box(g, flesh, -sign * 0.049, y, -0.073, 0.178, 0.052, 0.099, 1)
+      box(g, flesh, -sign * 0.112, y, -0.018, 0.074, 0.051, 0.097, 1)
+    }
+    line(g, flesh, [-sign * 0.056, 0.142, 0.036], [-sign * 0.158, 0.085, 0.019], 0.049)
+  } else {
+    for (let j = 0; j < 4; j++) {
+      const x = (j - 1.49) * 0.047,
+        h = 0.142 - 0.031 * Math.abs(1 - j)
+      line(g, flesh, [x, 0.085, 0], [x * 1.39, 0.105 + h, -0.039], 0.026)
+      ball(g, flesh, x * 1.39, 0.105 + h, -0.039, 0.026)
+    }
+    line(g, flesh, [-sign * 0.059, 0.036, 0.021], [-sign * 0.153, 0.118, 0.039], 0.04)
+  }
+  if (r.stop === 55) {
+    tube(g, ink, -sign * 0.091, 0.063, -0.04, 0.038, 0.369)
+    tube(g, sunny, -sign * 0.091, 0.248, -0.04, 0.052, 0.048)
+    line(g, ice, [-sign * 0.091, -0.038, -0.04], [-sign * 0.13, -0.921, 0.171], 0.021)
+    tube(g, sunny, -sign * 0.107, -0.262, 0.011, 0.034, 0.204)
+  }
+  if (r.stop === 58) {
+    line(g, ink, [-sign * 0.094, -0.049, -0.061], [sign * 0.021, 3.35, -0.163], 0.025)
+    line(g, c, [-sign * 0.11, -0.067, -0.073], [sign * 0.107, 3.27, -0.129], 0.014)
+    line(g, sunny, [-sign * 0.092, 0.076, -0.078], [sign * 0.136, 0.286, -0.118], 0.012)
+    line(g, ink, [sign * 0.136, 0.286, -0.118], [sign * 0.274, 3.36, -0.112], 0.008)
+    box(g, cream, -sign * 0.078, 0.251, -0.079, 0.086, 0.119, 0.067)
+    box(g, ink, -sign * 0.078, 0.251, -0.038, 0.052, 0.059, 0.019)
+  }
+  if (r.stop === 57) {
+    line(g, 0xc17b45, [-sign * 0.091, 0.112, -0.07], [-sign * 0.127, -0.708, -0.888], 0.028)
+    line(g, sunny, [-sign * 0.091, 0.116, -0.076], [sign * 0.014, -0.236, -0.31], 0.018)
+  }
+  if (r.stop === 59) {
+    const shape = new T.Shape()
+    shape.moveTo(sign * 0.026, -0.076)
+    shape.lineTo(sign * 0.181, -0.558)
+    shape.lineTo(-sign * 0.231, -0.609)
+    shape.closePath()
+    const fabric = kit.mesh(
+      g,
+      new T.ShapeGeometry(shape),
+      new T.MeshStandardMaterial({ color: c, side: T.DoubleSide }),
+    )
+    fabric.position.z = -0.126
+    line(g, cream, [sign * 0.019, -0.106, -0.133], [-sign * 0.209, -0.615, -0.133], 0.016)
+  }
+  kit.pack(g)
+}
+
+/** Dedicated near geometry keeps gloves crisp on narrow phone FOVs and
+ * stops skis and sleeves clipping through a gate on a hard turn. */
+export class Equipment {
+  private scene = new T.Scene()
+  private camera = new T.PerspectiveCamera(68, 1, 0.01, 4)
+  private hands: T.Group[] = []
+  private handle?: T.Group
+  constructor(
+    kit: ModelKit,
+    private r: Run,
+    index: number,
+  ) {
+    const c = colorOf(index)
+    this.scene.add(new T.HemisphereLight(0xffffff, 0x86a0bc, 1.53))
+    const sun = new T.DirectionalLight(0xffedd4, 2.65)
+    sun.position.set(-3, 5, 1)
+    this.scene.add(sun)
+    for (const sign of [-1, 1]) {
+      const g = group(this.scene)
+      glove(kit, g, r, sign, c)
+      this.hands.push(g)
+    }
+    if (r.stop === 54) {
+      const g = (this.handle = group(this.scene))
+      line(g, boot, [-0.98, 0, 0], [0.98, 0, 0], 0.043)
+      for (const sign of [-1, 1]) {
+        line(g, coral, [sign * 0.71, 0, 0], [sign * 0.884, 0, 0], 0.052)
+        line(g, sunny, [sign * 0.936, 0, 0], [0, 0, -0.584], 0.013)
+      }
+      kit.pack(g)
+    }
+  }
+  pose(f: MountainFrame, p: Rider, camera: T.Camera, rope: T.Vector3) {
+    const r = this.r,
+      lean = clamp(p.vx / r.steer),
+      t = f.time
+    const drift = f.reduced ? 0 : sin(t * 0.0053) * 0.013
+    const move = sin(PI * curve((t - p.move) / 624))
+    const pose = p.set ? snowPose(r, p, t, true, f.reduced) : null
+    const ratio = (this.camera.aspect = f.w / f.h)
+    this.camera.updateProjectionMatrix()
+    const size = clamp(ratio * 0.946, 0.486, 1)
+    const width = 0.675 * ratio
+    const gap = width * (r.stop === 54 ? 0.38 : r.stop === 58 ? 0.787 : r.stop === 57 ? 0.687 : 0.806)
+    const height =
+      (r.stop === 58
+        ? -0.186
+        : r.stop === 59
+          ? -0.344
+          : r.stop === 54
+            ? -0.385
+            : r.stop === 57
+              ? -0.355
+              : -0.417) + drift
+    for (const [j, g] of this.hands.entries()) {
+      const sign = j ? 1 : -1
+      const shift = lean * sign
+      const pull = move * (r.stop === 55 ? 0.176 : r.stop === 58 ? 0.124 : 0.05)
+      g.position.set(sign * gap - lean * 0.021, height - (r.stop === 54 ? 0 : shift * 0.085) - pull, -1)
+      g.rotation.set(
+        -0.138 + move * 0.235,
+        sign * (r.stop === 54 ? -0.086 : -0.26),
+        sign * (r.stop === 59 ? -0.708 : 0.248) - lean * 0.145,
+        'YXZ',
+      )
+      if (pose && pose.side === sign) {
+        g.position.x -= pose.grip * sign * gap * 0.34
+        g.position.y -= pose.grip * 0.23
+        g.rotation.z += pose.grip * sign * 0.38
+      }
+      g.scale.setScalar(size)
+    }
+    if (this.handle) {
+      this.handle.position.set(-0.021 * lean, height + 0.077 * size - 0.05 * move, -1 - 0.056 * size)
+      this.handle.scale.set(gap * 1.36, size, size)
+      // Match the world rope to the visible eye-space handle even when
+      // the camera banks and when a phone has a very narrow viewport.
+      this.handle.localToWorld(rope.set(0, 0, -0.584))
+      rope.project(this.camera).unproject(camera).sub(camera.position).setLength(1.42).add(camera.position)
+    }
+  }
+  draw(f: MountainFrame) {
+    const gl = f.gl
+    const restore = gl.autoClear
+    gl.autoClear = false
+    gl.clearDepth()
+    gl.render(this.scene, this.camera)
+    gl.autoClear = restore
+  }
+}

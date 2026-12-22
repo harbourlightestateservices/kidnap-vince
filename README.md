@@ -4,9 +4,15 @@ A first-person bachelor-party game for one to six friends. Vince knows about the
 
 ## [Play online](https://kidnap-vince.vercel.app/)
 
+[Browse the gameplay gallery](https://kidnap-vince.vercel.app/screenshots/) on a phone or computer. Choose a collection or search for a game, tap a screenshot and swipe left or right. Each screenshot has a share link.
+
 On a phone or computer, choose **Play solo** or **Host game**. Share **Invite** in a private game, or choose **Public game** to appear under **Join game**. Refresh the same tab to reconnect to an active room.
 
-The address stays the same between games. Each new room has about 35–45 minutes available, including time in the lobby. The lobby and settings show the time left. Start another room for a fresh run. To get back to this repository from the game, open **Settings → View source on GitHub**.
+**New here?** Take the interactive tutorial from the title screen. To test one activity choose **Play solo**, enter your nickname, then **Meet the crew** (or **New night** when a save exists). Choose a character, **Customize**, then **Try an activity**. You can play any of the 11 competitions, 12 sports and side games, 10 break challenges, helicopter flight or vault. Switch rounds from **Settings → Try another activity**. Practice has its own results and leaves your saved night alone.
+
+Solo runs in your browser without a room timer. Open **Play offline** to save the game on the device, or [download the single-file solo game](https://kidnap-vince.vercel.app/solo-offline.html) for a desktop browser with WebGL 2. Your saves stay in that browser. A downloaded copy and the website can have separate saves.
+
+A hosted room has about 35–45 minutes including time in the lobby. Watch the room timer in the lobby and settings. During a full game the host gets checkpoints on safe streets. To resume, the same host opens **Host game → Continue** on the same device and shares a fresh private code. A checkpoint can roll you back to the last safe street. Hosted saves can expire when a new server build goes live. To open this repository from the game, use **Settings → View source on GitHub**.
 
 ## Launch locally
 
@@ -31,7 +37,7 @@ For a temporary alternative, double-click **Play Online.cmd** in the project fol
 - **Host game** defaults to **Private game**. The invite link contains the six-character room code. Anyone who knows it can join or watch. There is no account or additional password.
 - Choose **Public game** to appear in **Join game** with your nickname, seat count and play status. Pick a nickname before clicking **Join**. New arrivals during a run can watch, then play in the next lobby.
 - Choose a character and ready up. The host can enable Quick start and select the ride before starting. Refresh the same tab to reconnect.
-- **Play solo** is unlisted and only accepts the original player's session once claimed.
+- **Play solo** runs locally. It doesn't create a public or private room.
 
 The host runs a separate production build from `dist/online` on 127.0.0.1 port 4385. Cloudflare Quick Tunnels uses a temporary address that changes when restarted. This is for play sessions without a hosting account. The link has no uptime guarantee. Game state lives in memory. Both public and private games use the same downloadable cast and static files. The original Blender project, source, test files, logs and personal media stay outside the served directory. No inbound port forwarding is needed.
 
@@ -47,11 +53,11 @@ For a standalone deployment, `npm run build:vercel` produces a complete upload i
 
 The browser asks the same-origin `/api/session` function for the room address. Hosts start a Vercel Sandbox on demand. New games use the same server for each ten-minute window per deployment. Its lifetime is 45 minutes. Browsing public games and joining by code search running servers across deployments. Only listed rooms appear in the public directory. Room data lives in memory. The 15-minute idle timeout for inactive lobbies still applies. Hosting consumes the team's Vercel usage allowance.
 
-Verify a release in PowerShell with `$env:BASE='https://kidnap-vince.vercel.app'` and `npm.cmd run test:online`. That check opens a private room and briefly lists a public room, joins from a second browser context and reconnects during play.
+Verify the live game in PowerShell with `$env:BASE='https://kidnap-vince.vercel.app'`, `$env:PRIVATE_ONLY='1'` and `npm.cmd run test:online`. It opens one private room, joins from a second browser context and reconnects during play. On loopback, leave `PRIVATE_ONLY` unset to also check public listings.
 
 ## Play a full day
 
-Every session includes all five events. Quick start lets the host choose a ride and skips the polls. With Quick start off, the crew votes on the ride, outfit and one supply kit. Each 60-second vote ends early when everyone locks in. The game shows the votes for 4.5 seconds, including skipped votes. Ties draw from the tied leaders. If nobody votes, the whole list is eligible. Vince chooses the scene, season and two shared rescue options. Each person can use one rescue during the day.
+Choose **Quick** for three events, **Medium** for six or **Long** for all eleven. Pick any order on the map, then get home. Changing the length also sets a suggested NPC skill, which you can adjust separately. Quick start lets the host choose a ride and skips the polls. With Quick start off, the crew votes on the ride, outfit and one supply kit. Each 60-second vote ends early when everyone locks in. The game shows the votes for 4.5 seconds, including skipped votes. Ties draw from the tied leaders. If nobody votes, the whole list is eligible. Vince chooses the scene, season and two shared rescue options. Each person can use one rescue during the day.
 
 The ride sets top speed and turning. Each player gets one use of an outfit ability and one use of the shared kit in **Pack**. Pickups use a separate pocket.
 
@@ -67,7 +73,7 @@ The ride sets top speed and turning. Each player gets one use of an outfit abili
 2. **Board.** The van has an opening driver door on the left, a passenger door on the right and a sliding door at the back right. In the other rides, aim directly at a seat. Look for Drive or Ride and the vehicle number. Six mopeds, two sedans, three golf carts or three tandem bikes seat the whole group. The other six choices each carry six people. NPCs can drive. You can still stow a pickup in the van and take it from a seat.
 3. **Drive.** Turn right at the traffic lights, then follow the gold route. Near the venue, any passenger or driver can press **E** or tap **Enter**. You can also walk through the front door. The crew meets at the entrance and the rides wait at the curb. To sprint on foot, hold **Shift** or push the touch stick to the edge.
 4. **Compete.** After each event the winner gets first pick from the Bag of Shame. Each player has five seconds to choose from the pictured gear. The timer picks a random remaining item if you miss your turn. The queue shows who chooses next. Gear raises visibility by the amount shown, up to eight points from gear alone. Leave the venue and board again for the next leg.
-5. **Get home.** Each surviving player enters a private room. Hold Space or Tiptoe, dodge red toys and loose boards, and stop by each of three random chores. Tap, hold or release as prompted before getting into bed. If either the wife or baby meter hits 100%, SWAT immediately takes you out of the game. Vince and at least one other player must succeed to unlock the wedding.
+5. **Get home.** Each survivor takes a separate route through their home. Start outside, get the door open quietly, cross the hall and finish the chores on your way to bed. Hold Space or Tiptoe, watch for noisy obstacles and follow the tap, hold or release prompt at each task. If either the wife or baby meter hits 100%, SWAT immediately takes you out of the game. Vince and at least one other player must succeed to unlock the wedding.
 
 | Event | How to play |
 |---|---|
@@ -76,6 +82,34 @@ The ride sets top speed and turning. Each player gets one use of an outfit abili
 | Axe throwing | Make nine throws. Aim high to compensate for drop. The middle targets move and the final three throws count double. |
 | Fishing | Board the charter at the pier and sail offshore. Cast higher for heavier fish. Wait for the bite, then reel in pulses to keep tension under control. Total weight wins. |
 | Mechanical bull | Steer against the lean. Hold E to steady yourself and release to recover grip. Each 20-second stage gets harder. A fall costs time before you remount. |
+| Poker tournament | Read your private hand at the table. Fold, check, call or raise. Most chips when the clock expires wins. |
+| Pottery class | Shape and decorate as many sculptures as possible. Precision and speed separate close results. |
+| Arcade brawl | Use the arcade cabinet to knock opponents over the edge. The last player on the docks wins. |
+| Mini Golf Quest | Read each hole from behind your golfer, aim and putt. Lowest total over nine holes wins. |
+| Skydiving | Jump from the plane and dodge incoming obstacles in first person. The last survivor opens a parachute. |
+| Bumper karts | Hit rivals with your front bumper. Take three hits and you are out. Last driver wins. |
+
+## Around town
+
+Press **M** or open the minimap to set a route. Only the main competitions need the whole crew. Join a friend at a venue, invite nearby visitors or start on your own. If someone is still on a side trip, they can finish while the crew waits to enter an event. You can get out of your ride, walk, take a taxi or follow a personal marker.
+
+- **Sports** include basketball, four gym stations, rock climbing, the board game lounge and freestyle skateboarding. On the waterfront you can surf or wakeboard.
+- **The mountains** have a road to the summit, a gondola, skiing, snowboarding, tobogganing, paragliding and wingsuit flight. Watch for kickers, boxes, rails and the big jump on the two terrain park runs.
+- **Cameras** change with **C** or the camera button while skateboarding, skiing, snowboarding, tobogganing, surfing, wakeboarding, paragliding and wingsuit flying. Each activity remembers its own view in your browser. Mini golf uses a third-person shot camera.
+- **Money** starts at $45 each. Search containers, complete wedding errands, win prizes or risk pickpocketing. You can send a teammate $5 from **Pack**, visit the bank, or use the timed vault challenge. With three trust points you can call a partner to ask for $28 up to twice. Keep enough for gifts, supplies or a ride.
+- **Services** include market stalls, shops, the hospital, public washrooms and the airport. Walk to a counter, speak with the staff and check the nearby prompts. There are also buskers and other locals to meet along the street.
+
+### Try the sports
+
+Choose **Sports** from **Try an activity** for a practice round. During a full night, set a map pin for the venue, go inside, and choose **Solo** or **Start a group**. A first clear pays cash and lowers Group Sus. A first gold rating earns an extra perk. The activity rating is out of 100. Your actual baskets, trick points or board score appear separately.
+
+- **The Dry Dock** is a free skate. Push with W, brake with S and carve with A and D. Use the left stick on a phone. Hold the right pad near the bottom, flick up and release for an ollie. Flick up-left for a kickflip, up-right for a heelflip or sideways for a shuvit. Scoop across before flicking up for a combination. Starting at the nose reverses the pop.
+- **Keyboard skating** uses Space to charge and release. While charging, press J or K to flip, L or O to shove, U or Y for a varial or hardflip, and T or G for a tre flip or laser flip. Hold N for a nollie, E to grab or M for a manual. Steer during airtime to spin. Land on a rail straight or sideways, then balance. Vary your tricks to keep scoring. **H** opens Tricks, **Q** picks a spot and **R** retries the current line.
+- **Powder Express and Halfpipe Lodge** have separate ski and snowboard trick lists. Hold the pad or Space on approach and flick at the lip. J or K grabs, L or O spins, U or Y flips, and T or G adds an off-axis trick. Watch for the link prompt, finish before landing and balance on rails. **H** or **Tricks** shows the moves for your gear. In solo practice the guide pauses the run. In a full night the clock keeps moving.
+- **Sunset Court** pits one to six players against the same number of Breakers, led by Malik. First to 11 wins, or lead when the 90-second clock runs out. Hold Space to line up a shot and release on green. Use Q to cross over, E to pass, call for the ball or steal, and Space to contest or rebound. Tap a teammate or use their number to direct a pass. The action buttons change with possession.
+- **Iron Gull Gym** lets you pick one exercise or try the circuit. Box with A, S and D for jab, duck and cross. Press A or D to raise the lower end of the bench bar. Hold Space while rowing, release in green and let the handle return. Throw a wall ball by clicking the moving target or aim with arrows and press Space. Touch controls follow each station.
+- **Table for Six** offers Pearl Cove, Star Stack, Lantern Lane and Match Catch. Play against Reese or vote with friends. Pick a box or press 1–4, then use the marked spaces on the board. The goal changes with the board and party size.
+- **Public restrooms** have two usable stalls. Walk to a free toilet and press E or tap **Use toilet**. Finish with **Flush** or wait for the automatic flush. The game removes up to four water units of intoxication and gives each person a 45-second cooldown. Wash at the sink to lower visibility.
 
 ## Phone controls
 
@@ -87,7 +121,7 @@ In vehicles, steer by sliding horizontally or pressing either end of the steerin
 
 ## Snacks and items
 
-Brew coffee by releasing at the mark, time the fries, steer and place the scoops and sort pastries into three baskets. Each stop has five steps. Getting at least 60% right as a team removes up to eight Sus. A messy order adds four. A perfect team order removes up to 15 Sus. Each player with a perfect order gets a 30-second boost. Missing the sundae target can cause Brain Freeze and slow your next fishing bites.
+Breaks are optional. Try coffee, fries, ice cream, pastries, the pub, spa, cigar shop, trading cards, karaoke or the photo booth. Reach the target to earn cash, a short boost and less Group Sus. A first flawless clear can award an escape pass, reduced visibility or extra cash. If at least three people earn their first perfect result together and everyone in the party does it, Group Sus drops to zero. A poor attempt can raise suspicion. You can improve your personal best without collecting the same award repeatedly.
 
 Look for teal rings at the start and beside the venues. Keep one item in your pocket. The label explains the effect before you spend it. Drop it to share with a friend. The intoxication meter tells you how many bottles of water you need to sober up. Water also clears Brain Freeze. Disguises give 12 seconds of cover, remove three Sus and lower your visibility by one.
 
@@ -126,7 +160,7 @@ Above 65 Sus, the chance of a raid grows rapidly. Reports can bring SWAT at any 
 
 After an arrest, you can spectate or choose **Play as an NPC** if a free computer-controlled character remains. You take over that character’s score and inventory. Your previous character stays in custody and can return as a teammate after a rescue. Disconnected friends keep their seats.
 
-Follow **Jail** on the minimap during a drive. Walk up to the jail entrance or stop your ride at the marker and choose **Break into jail**. You have **55 seconds** and one attempt per driving leg. Use the intercom to turn the guards away for seven seconds while someone takes the key from the marked rack. You can do both jobs alone. The key holder unlocks the cell and leads the prisoners back to the exit. Use the cabinets for cover and watch the guards’ beams. If spotted, you can end up in custody too.
+Follow **Jail** on the minimap during a drive. You can go alone or with a smaller team. Walk up to the jail entrance or stop your ride at the marker and choose **Break into jail**. You have **55 seconds** and one attempt per driving leg. Use the intercom to turn the guards away for seven seconds while someone takes the key from the marked rack. You can do both jobs alone. The key holder unlocks the cell and leads the prisoners back to the exit. Use the cabinets for cover and watch the guards’ beams. If spotted, you can end up in custody too.
 
 ## Phone check-ins
 
@@ -136,10 +170,12 @@ With 15 seconds left on the text, the wife sends a warning to **Cameron or Grant
 
 Press **P** or tap **Phone** to call proactively. Listen, then press **E** or tap the dial when the pointer reaches the green arc. Your character speaks the answer automatically. No microphone is used. Sober calls need one clear answer. Alcohol and mushrooms add questions and shrink the target. Hiding during a raid makes you whisper, which raises concern. One slip gives you another chance. Adjust **Voices** in settings to change the volume. Captions stay on.
 
-Missing the call or slipping twice starts a **two-minute** countdown. Only time with access to the street counts. Follow **GIFT** to a flower or chocolate shop, exit the vehicle with **X** and press **E** or tap **Buy** at the counter. Each player with a partner gets a voucher and a separate gift slot. You can buy ahead. When she arrives, press **E** or tap **Give** within ten seconds. A successful handoff restores your voucher. Otherwise she takes you home. You can take over a free NPC. A jailbreak can only free players captured by SWAT.
+Missing the call or slipping twice starts a **two-minute** countdown. Only time with access to the street counts. Follow **GIFT** to a flower or chocolate shop, exit the vehicle with **X** and press **E** or tap **Buy** at the counter. Flowers cost $18 and chocolates cost $14 from your wallet. Gifts have a separate slot. You can buy ahead. When she arrives, press **E** or tap **Give** within ten seconds. If you cannot hand over the gift, she takes you home. You can take over a free NPC. A jailbreak can only free players captured by SWAT.
 
 | Action | Desktop | Phone |
 |---|---|---|
+| City map or pack | M or I | Tap map or Pack |
+| Board, downhill or flight camera | C in supported sports | Tap the camera icon |
 | Phone, warning inbox or answer a call | P | Tap the phone or alert |
 | Speak on a call | E when the pointer reaches green | Tap the dial on green |
 | Buy or give a gift | E at the counter or after she arrives | Tap Buy or Give |
@@ -170,6 +206,8 @@ Create a private room on desktop. Use **Invite** or enter its six-character code
 
 ```powershell
 npm.cmd test
+npm.cmd run test:city
+npm.cmd run test:convoys
 npm.cmd run test:days
 npm.cmd run test:assets
 npm.cmd run build
@@ -187,11 +225,30 @@ npm.cmd run test:scenes
 npm.cmd run test:http
 ```
 
-Run the rate-limit test last. The 12 seeded routes in `test:days` cover all ten rides, one and two human input streams, ten stops, five results screens and the recap. For a focused browser pass, start `npm.cmd run test:encounter-server` in another terminal after building. Run `npm.cmd run test:encounters` against that loopback fixture on port 4464. On the same fixture, `npm.cmd run test:venues` opens a desktop host and a touch guest, blocks separate venue downloads, enters from a moving vehicle and captures all five minigames. It stages the situations and uses touch or keyboard input for each check. The browser tests use installed Chrome on Windows. Set `CHROME` to another executable if needed. `test:rooms` uses two live SDK clients and a spectator to drive the kart route. `test:witnesses` checks two clients see the same call, phone drop, crowd reaction and dispatch. `test:e2e` opens desktop and touch-emulated Chrome contexts, checks boarding and reconnect, and catches Vince and drives solo by touch. `test:scenes` takes several minutes. It pilots a full day over the network with normal inputs while a Chrome spectator saves in-game images to `.tmp/QA`. The pilot never sets positions, phase or scores. Older standalone test scripts for the original timing game are historical. Use the npm targets above. Several original rule tests explicitly use the legacy fixture. See [acceptance and limitations](ACCEPTANCE.md) for the distinction.
+Run the rate-limit test last. The 12 seeded routes in `test:days` cover all ten rides, one and two human input streams, ten stops, five results screens and the recap. For a focused browser pass, start `npm.cmd run test:encounter-server` in another terminal after building. Run `npm.cmd run test:encounters` against that loopback fixture on port 4464. On the same fixture, `npm.cmd run test:venues` opens a desktop host and a touch guest, blocks separate venue downloads, enters from a moving vehicle and captures the five original minigames. It stages the situations and uses touch or keyboard input for each check. The browser tests use installed Chrome on Windows. Set `CHROME` to another executable if needed. `test:rooms` uses two live SDK clients and a spectator to drive the kart route. `test:witnesses` checks two clients see the same call, phone drop, crowd reaction and dispatch. `test:e2e` opens desktop and touch-emulated Chrome contexts, checks boarding and reconnect, and catches Vince and drives solo by touch. `test:scenes` takes several minutes. It pilots a full day over the network with normal inputs while a Chrome spectator saves in-game images to `.tmp/QA`. The pilot never sets positions, phase or scores. Older standalone test scripts for the original timing game are historical. Use the npm targets above. Several original rule tests explicitly use the legacy fixture. See [acceptance and limitations](ACCEPTANCE.md) for the distinction.
 
 `/?lab` on the dev server selects a seeded starting scenario for the next room. `/?wardrobe` inspects character fittings. Both controls are excluded from production. Read [the asset inventory](ASSETS.md) for the source audit and replacement process.
 
+To exercise the activity picker against a built game, point `BASE` at its URL and run `node tests/try-browser.mjs`. For browser fixtures that stage a venue, use the Vite development server on loopback. Try `node tests/sport-camera-browser.mjs`, `node tests/golf-browser.mjs 1360x820 390x844` or `node tests/side-online.mjs`. These checks use Chrome. Set `CHROME_EXE` when it is outside the default location.
+
+For the sport controls, use a local development server and run the following in a second terminal.
+
+```powershell
+$env:BASE='http://127.0.0.1:4383/'
+node tests/skate-browser.mjs
+node tests/freestyle-browser.mjs
+node tests/flight-chart-browser.mjs
+node tests/court-browser.mjs
+node tests/workout-browser.mjs
+node tests/tabletop-browser.mjs
+node tests/washroom-browser.mjs
+```
+
+For two browsers in a private test room, start `node --import tsx server/local-test.ts --dev` with `GAME_SPEED=1` on loopback and run `node tests/sports-online.mjs` against that BASE. Keep test scenarios local.
+
 ## Implementation map
+
+`shared/city.ts` indexes venues, streets and map choices. `server/side.ts` owns independent visits and projects the appropriate view for each person. The simulation and first-person or rider camera for each new event are split across `shared/festival`, `server/festival` and `src/festival`. The in-browser solo host lives in `src/localRoom.ts`. `tools/portable.mjs` packs a separate offline HTML release.
 
 The original client used `src/stage.ts` to pose the cast from a fixed camera. Inputs for the opening, transit, events and bedroom were cue choices. It had no shared walkable surface, world collisions, steerable van, ordered track or seat ownership. The existing lobby, polls, six rigs, wardrobe, voting rules, private rooms, draft, personal results and wedding remain in use.
 

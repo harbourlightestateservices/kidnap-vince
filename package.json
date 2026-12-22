@@ -13,6 +13,8 @@
     "test:witnesses": "tsx tests/witness-room.ts",
     "assets": "node tools/assets.mjs",
     "test:assets": "node tests/assets.mjs",
+    "test:city": "tsx tests/city-night.ts",
+    "test:convoys": "tsx tests/convoy-city.ts",
     "test:days": "tsx tests/full-day.ts",
     "test:venues": "node tests/venue-browser.mjs",
     "test:encounters": "node tests/pressure-browser.mjs",

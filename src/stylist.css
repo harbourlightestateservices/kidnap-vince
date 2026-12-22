@@ -1,0 +1,566 @@
+/* The existing Stage canvas remains under the native modal. */
+body[data-styling] #ui,
+body[data-styling] #veil {
+  visibility: hidden;
+}
+body[data-styling] #world {
+  background: radial-gradient(
+    ellipse at 27% 44%,
+    #a9cfce 0%,
+    #528199 30%,
+    #244a69 62%,
+    #102c47 96%
+  ) !important;
+}
+.stylist {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  border: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  color: var(--ink);
+  background: transparent;
+  padding: max(18px, env(safe-area-inset-top)) max(3vw, env(safe-area-inset-right))
+    max(22px, env(safe-area-inset-bottom)) max(3vw, env(safe-area-inset-left));
+  overflow: hidden;
+  gap: 3vw;
+  grid-template-columns: minmax(0, 1fr) clamp(430px, 46vw, 610px);
+}
+.stylist[open] {
+  display: grid;
+}
+.stylist::backdrop {
+  background: transparent;
+}
+.stylist-preview {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  color: var(--cream);
+}
+.stylist-head,
+.stylist-window,
+.stylist-view,
+.stylist-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.stylist-head h2 {
+  color: var(--gold);
+  text-shadow: 0 3px #132a40;
+  font-size: clamp(36px, 6dvh, 70px);
+  line-height: 1;
+  padding-left: 0.075em;
+  transform: rotate(-3deg);
+}
+.stylist-preview button,
+.stylist-view label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 44px;
+  padding: 8px;
+  border: 1px solid #fff6d956;
+  border-radius: 50%;
+  background: #132a40c9;
+  color: var(--cream);
+  box-shadow: none;
+}
+.stylist-preview button {
+  width: 46px;
+  height: 46px;
+  min-height: 0;
+}
+.stylist-preview button:hover:enabled {
+  background: var(--ink);
+}
+.stylist-window {
+  cursor: grab;
+  touch-action: none;
+  min-height: 0;
+}
+.stylist-window:active {
+  cursor: grabbing;
+}
+.stylist-window button {
+  margin-inline: 1vw;
+}
+.stylist-view {
+  justify-content: center;
+  gap: clamp(6px, 1.2vw, 18px);
+}
+.stylist-view small {
+  font-size: 11px;
+  text-shadow: 0 1px 2px #123;
+}
+.stylist-view label {
+  flex-direction: row;
+  border-radius: 14px;
+  min-height: 44px;
+  padding: 0 10px;
+}
+.stylist-view select {
+  color: inherit;
+  width: auto;
+  min-width: 0;
+  min-height: 42px;
+  height: auto;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  text-transform: none;
+}
+.stylist-view select option {
+  background: var(--ink);
+}
+.stylist-tools {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  border-radius: 23px;
+  border: 3px solid var(--ink);
+  box-shadow: 0 6px var(--ink);
+  background: var(--cream);
+  min-height: 0;
+  min-width: 0;
+  height: min(100%, 790px);
+  align-self: center;
+  overflow: hidden;
+}
+.stylist-top {
+  padding: 18px 23px 15px;
+}
+.stylist-top h2 {
+  font-size: 38px;
+  font-style: italic;
+}
+.stylist-top small {
+  color: #325f6e;
+}
+.stylist-tools nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: var(--ink);
+}
+.stylist-tools nav button {
+  min-height: 65px;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--cream);
+  font-size: 13px;
+  box-shadow: none;
+}
+.stylist-tools nav button svg {
+  width: 22px;
+  height: 22px;
+}
+.stylist-tools nav button:hover:enabled {
+  background: #295374;
+}
+.stylist-tools nav button[aria-pressed='true'] {
+  background: var(--sea);
+  color: var(--ink);
+}
+.stylist-tools nav button:focus-visible {
+  outline-offset: -4px;
+}
+.stylist-body {
+  padding: 0 22px 18px;
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  scrollbar-color: #497385 transparent;
+  scrollbar-width: thin;
+}
+.stylist-body p {
+  color: #36566a;
+  margin: 16px 0 0;
+  font-size: 14px;
+}
+.stylist-field {
+  margin: 0;
+  border: 0;
+  padding: 0 0 17px;
+  min-width: 0;
+}
+.stylist-field + .stylist-field {
+  border-top: 1px dashed #a9b2a5;
+}
+.stylist-field legend {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  float: left;
+  font-size: 17px;
+  line-height: 1.1;
+  font-weight: 900;
+  padding: 16px 0 10px;
+}
+.stylist-field legend span {
+  font-size: 14px;
+  color: #345e6b;
+}
+.stylist-swatches,
+.stylist-choices {
+  clear: both;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.stylist-swatches {
+  gap: 4px;
+}
+.stylist-body button,
+.stylist-tools footer button {
+  font-size: 14px;
+  gap: 4px;
+  box-shadow: 0 2px var(--ink);
+}
+.stylist-body button {
+  min-height: 40px;
+  border: 1.5px solid var(--ink);
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: #fffcf2;
+}
+.stylist-choices button[aria-pressed='true'],
+.stylist-saved button[aria-pressed='true'] {
+  background: var(--sea);
+}
+.stylist-swatches button {
+  height: 39px;
+  width: 39px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  position: relative;
+  background: transparent;
+  color: var(--tick);
+  box-shadow: none;
+}
+.stylist-swatches button:before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  background: var(--paint);
+  border: 1px solid #12223647;
+  border-radius: inherit;
+}
+.stylist-swatches button[aria-pressed='true'] {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.stylist-swatches button svg {
+  z-index: 1;
+  width: 19px;
+  height: 19px;
+  stroke-width: 3;
+}
+.stylist-swatches.auto button {
+  width: clamp(29px, calc((100% - 32px) / 9), 43px);
+}
+.stylist-swatches button[style*='transparent'] {
+  color: var(--ink);
+}
+.stylist-swatches button[aria-pressed='false']:not([style*='transparent']) svg {
+  opacity: 0;
+}
+.stylist-swatches button:hover:enabled {
+  background: #132a4015;
+}
+.stylist-swatches button:focus-visible {
+  outline: 3px solid #da433a;
+  outline-offset: 0;
+}
+.stylist-tools footer {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 10px;
+  padding: 15px 20px 18px;
+  border-top: 2px solid var(--ink);
+}
+.stylist-tools footer button {
+  padding: 6px 13px;
+}
+.stylist-tools footer button:last-child {
+  font-size: 17px;
+}
+.stylist-save {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  margin-top: 18px;
+}
+.stylist-save label {
+  grid-column: 1/-1;
+  font-size: 16px;
+  font-weight: 900;
+}
+.stylist-save input {
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+  user-select: text;
+}
+.stylist-save button {
+  background: var(--blue);
+}
+.stylist-saved {
+  display: flex;
+  gap: 9px;
+  margin-top: 14px;
+}
+.stylist-saved button {
+  min-height: 45px;
+}
+.stylist-saved button:first-child {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.stylist-saved span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.stylist-saved i {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  flex: none;
+  border: 1px solid var(--ink);
+}
+.stylist-saved button:first-child svg {
+  margin-left: auto;
+}
+.stylist-saved button[aria-pressed='false'] svg {
+  display: none;
+}
+.stylist-saved [data-confirm] {
+  background: var(--red);
+}
+.lobby .tailor {
+  min-height: 36px;
+  padding: 6px 11px;
+  font-size: 14px;
+}
+@media (max-width: 910px) {
+  .stylist {
+    gap: 14px;
+    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+    grid-template-columns: minmax(0, 1fr) max(53%, 384px);
+  }
+  .stylist-view small {
+    display: none;
+  }
+  .stylist-body {
+    padding: 0 14px 12px;
+  }
+  .stylist-tools footer {
+    padding: 12px 14px 15px;
+    gap: 7px;
+  }
+  .stylist-tools footer button {
+    padding: 6px 8px;
+  }
+}
+@media (max-width: 710px) and (orientation: portrait) {
+  body[data-styling] #world {
+    background: radial-gradient(ellipse at 50% 17%, #91bfc3, #335c78 36%, #163450 65%) !important;
+  }
+  .stylist {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
+    gap: 10px;
+    padding: max(7px, env(safe-area-inset-top)) 7px max(12px, env(safe-area-inset-bottom));
+  }
+  .stylist-preview {
+    padding: 0 6px;
+    position: relative;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .stylist-head {
+    position: absolute;
+    top: 0;
+    left: 5px;
+    right: 5px;
+    pointer-events: none;
+    align-items: flex-start;
+  }
+  .stylist-head button {
+    pointer-events: auto;
+  }
+  .stylist-head h2 {
+    font-size: clamp(21px, 6.3vw, 30px);
+  }
+  .stylist-top {
+    display: none;
+  }
+  .stylist-tools {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    border-radius: 16px;
+  }
+  .stylist-view {
+    justify-content: space-between;
+  }
+  .stylist-tools nav button {
+    min-height: 52px;
+    font-size: 12px;
+    padding: 5px 0;
+  }
+  .stylist-tools nav button svg {
+    width: 19px;
+    height: 19px;
+  }
+  .stylist-tools footer button {
+    font-size: 13px;
+    min-height: 43px;
+    padding: 5px 7px;
+  }
+  .stylist-tools footer button:last-child {
+    font-size: 15px;
+  }
+  .stylist-field {
+    padding-bottom: 13px;
+  }
+  .stylist-field legend {
+    font-size: 16px;
+    padding: 13px 0 8px;
+  }
+  .stylist-swatches {
+    gap: 3px;
+  }
+  .stylist-swatches.auto button {
+    width: clamp(27px, calc((100% - 24px) / 9), 44px);
+  }
+  .stylist-swatches.auto button:before {
+    inset: auto 3px;
+    aspect-ratio: 1;
+  }
+  .stylist-swatches.auto button[aria-pressed='true'] {
+    outline: 0;
+  }
+  .stylist-swatches.auto button[aria-pressed='true']:before {
+    outline: 2px solid var(--ink);
+    outline-offset: 1px;
+  }
+  .stylist-swatches button {
+    height: 40px;
+    width: 40px;
+  }
+  .lobby > .space:nth-child(2) h3 {
+    font-size: clamp(15px, 4.6vw, 20px);
+  }
+  .lobby > .space:nth-child(2) button.tailor {
+    font-size: 12px;
+    padding: 5px 7px;
+    min-height: 36px;
+  }
+}
+@media (max-width: 360px), (max-height: 560px) and (orientation: landscape) {
+  .stylist-tools footer {
+    padding: 9px 8px 12px;
+    gap: 6px;
+  }
+  .stylist-tools footer button {
+    padding: 4px 7px;
+    min-height: 40px;
+    font-size: 13px;
+  }
+  .stylist-tools footer button:last-child {
+    font-size: 14px;
+  }
+  .stylist-tools footer button svg {
+    display: none;
+  }
+  .stylist-body {
+    padding: 0 10px 12px;
+  }
+  .stylist-view label {
+    padding: 0 6px;
+  }
+  .stylist-view select {
+    font-size: 13px;
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .stylist {
+    padding-block: 6px max(11px, env(safe-area-inset-bottom));
+    grid-template-columns: minmax(0, 1fr) min(59vw, 460px);
+    gap: 8px;
+  }
+  .stylist-tools {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    border-radius: 15px;
+  }
+  .stylist-top,
+  .stylist-view small,
+  .stylist-view svg {
+    display: none;
+  }
+  .stylist-head h2 {
+    font-size: 28px;
+  }
+  .stylist-preview button {
+    width: 38px;
+    height: 38px;
+    min-width: 0;
+  }
+  .stylist-view {
+    gap: 3px;
+    justify-content: space-evenly;
+  }
+  .stylist-view label {
+    min-height: 36px;
+    padding: 0 2px;
+  }
+  .stylist-view select {
+    padding: 0;
+    min-height: 36px;
+  }
+  .stylist-tools nav button {
+    min-height: 43px;
+    font-size: 12px;
+    gap: 1px;
+    padding: 3px 0;
+  }
+  .stylist-tools nav button svg {
+    width: 16px;
+    height: 16px;
+  }
+  .stylist-field {
+    padding-bottom: 10px;
+  }
+  .stylist-field legend {
+    font-size: 15px;
+    padding: 12px 0 6px;
+  }
+  .stylist-swatches button {
+    width: 36px;
+    height: 36px;
+  }
+  .stylist-swatches {
+    gap: 2px;
+  }
+  .lobby > .space:nth-child(2):has(.tailor) {
+    display: flex;
+  }
+  .lobby > .space:nth-child(2) button.tailor {
+    min-height: 31px;
+    font-size: 12px;
+  }
+}

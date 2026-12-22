@@ -1,44 +1,93 @@
-#fp:not(.bedroom) :is(#sleepers, #quietTask),
-#fp.bedroom :is(#notice, #gauge, #action, #pocket) {
+#fp:not(.bedroom) :is(#sleepers, #quietTask, #homeFeedback, #homeFinish, #homeProgress, #homeAdvice),
+#fp.bedroom :is(#notice, #gauge, #action, #pocket, #stats) {
   display: none;
 }
-#fp.bedroom #map {
-  top: calc(var(--top) + 172px);
-  width: 200px;
-  height: 133px;
+#fp.bedroom {
+  --sleepers-width: 188px;
+  --sleepers-top: var(--top);
+  --sleepers-right: calc(max(var(--gap), env(safe-area-inset-right)) + 54px);
 }
-#fp.bedroom #sleepers,
-#fp.bedroom #quietTask {
+#fp.bedroom #journey {
+  max-width: min(355px, calc(100% - var(--sleepers-width) - var(--sleepers-right) - var(--gap) - 10px));
+}
+#fp.bedroom #where {
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+#fp.bedroom #homeProgress {
+  display: flex;
+  margin-top: 9px;
+  gap: 4px;
+}
+#homeProgress i {
+  flex: 1;
+  height: 4px;
+  background: #e3f3ff38;
+  border-radius: 4px;
+}
+#homeProgress i.current {
+  background: var(--mark);
+}
+#homeProgress i.done {
+  background: #79e5c7;
+}
+#fp.bedroom > canvas#map {
+  top: calc(var(--sleepers-top) + 97px);
+  right: var(--sleepers-right);
+  width: var(--sleepers-width);
+  height: auto;
+  aspect-ratio: 3/2;
+  margin-right: 0;
+}
+#fp.bedroom > section#sleepers,
+#fp.bedroom #quietTask,
+#fp.bedroom #homeFeedback {
   background: var(--glass);
   border: 1px solid #bddffa45;
   border-radius: 12px;
-  padding: 10px 13px;
+  padding: 10px 12px;
   box-shadow: 0 4px 13px #0812212e;
 }
-#fp.bedroom #sleepers {
-  right: var(--gap);
-  top: calc(var(--top) + 57px);
-  width: 200px;
-  font-size: 14px;
+#fp.bedroom > section#sleepers {
+  right: var(--sleepers-right);
+  top: var(--sleepers-top);
+  width: var(--sleepers-width);
+  font-size: 13px;
 }
-#sleepers strong {
-  color: #b9d4ec;
-  letter-spacing: 1.6px;
-  font-size: 11px;
+#sleepers p {
+  margin: 0 0 5px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  color: #c6ddef;
+  letter-spacing: 0.08em;
+  font-size: 0.87em;
+  text-transform: uppercase;
+}
+#sleepers p small {
+  font-size: 0.97em;
+  letter-spacing: 0.02em;
+  color: #87e7cf;
+}
+#sleepers.loud small {
+  color: #ff9169;
 }
 #sleepers div {
   display: grid;
   align-items: center;
-  grid-template-columns: 4.1em minmax(22px,1fr) 2.7em;
-  gap: 7px;
-  margin: 6px 0 2px;
+  grid-template-columns: 4.1em minmax(18px, 1fr) 2.6em;
+  gap: 5px;
+  margin: 5px 0 1px;
   color: #8debd4;
 }
-#sleepers div.stirring {
+#sleepers .restless {
+  color: #ffd267;
+}
+#sleepers .stirring {
   color: #ff9169;
 }
 #sleepers span {
-  color: #f8ecd9;
+  color: #fff3df;
 }
 #sleepers output {
   text-align: right;
@@ -60,17 +109,34 @@
   border-radius: 5px;
   background: currentColor;
 }
-#fp.bedroom #quietTask {
+#sleepers i::after {
+  content: '';
+  position: absolute;
+  left: 74%;
+  width: 1px;
+  top: -1px;
+  bottom: -1px;
+  background: #ffb78eaa;
+}
+#fp.bedroom :is(#quietTask, #homeFeedback) {
   left: 50%;
   transform: translateX(-50%);
-  top: 36%;
-  width: min(280px, 60vw);
+  top: 30%;
   font-size: 15px;
   text-align: center;
 }
+#fp.bedroom #quietTask {
+  width: min(284px, 62vw);
+  background: #0c2036f5;
+}
+#fp.bedroom #quietTask.ready {
+  border-color: #80fcd2;
+  color: #9dffdf;
+}
 #quietTask div {
-  margin: 3px 0 8px;
+  margin: 3px 0 9px;
   height: 14px;
+  background: #3d5269;
 }
 #quietTask b {
   background: #55dcaa;
@@ -85,19 +151,77 @@
   background: #fff;
   box-shadow: 0 0 3px #082037;
 }
+#fp.bedroom #quietTask[data-mode='sleep'] {
+  color: #12253b;
+  background: #ffda72;
+  width: fit-content;
+}
+#fp.bedroom #homeFeedback {
+  background: #124942ed;
+  border-color: #a0ffc6;
+}
+#fp.bedroom #homeFeedback.danger {
+  background: #762b21ed;
+  border-color: #ff9983;
+  color: #fff2d7;
+}
+#fp.bedroom:has(#homeFeedback:not([hidden])) #navpoint {
+  display: none;
+}
 #fp.bedroom.touch:not(.watch) #partyActions {
   display: flex;
-  width: 80px;
+  right: var(--right);
+  width: min(85px, var(--cluster));
 }
 #fp.bedroom #partyActions button:not([data-role='centre']) {
   display: none;
 }
-@media (max-width: 650px), (max-height: 520px) {
-  #fp.bedroom #sleepers {
+#fp.bedroom.touch:not(.watch) #aux:has([data-role='Space']) {
+  left: auto;
+  right: var(--right);
+  bottom: var(--base);
+}
+#fp.bedroom.touch:not(.watch):has(#use:not([hidden])) #aux:has([data-role='Space']) {
+  left: auto;
+  right: calc(var(--right) + min(85px, var(--cluster)) + 6px);
+  bottom: calc(var(--base) + var(--primary) + 9px);
+}
+#fp.bedroom.touch:has(#use:not([hidden])) #aux [data-role='Space'] {
+  min-height: var(--tile);
+}
+#fp.bedroom:not(.touch) #guide {
+  bottom: var(--strip-height);
+}
+#fp.bedroom.settling > :not(#homeFinish, #crewStrip, #custody) {
+  display: none !important;
+}
+#homeFinish {
+  inset: 0;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-bottom: max(15vh, var(--strip-height));
+  text-shadow: 0 3px 6px #091923;
+  background: linear-gradient(#06111ca1, transparent 30%, transparent 60%, #06111ce8);
+}
+#homeFinish strong {
+  color: #fdcf60;
+  font:
+    900 clamp(34px, 6.5vh, 65px)/1.1 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+}
+#homeFinish small {
+  font-size: 16px;
+}
+@media (max-width: 920px), (max-height: 520px) {
+  #fp.bedroom {
+    --sleepers-width: 137px;
+  }
+  #fp.bedroom > section#sleepers {
     padding: 6px;
     font-size: 11px;
-    width: 138px;
-    top: calc(var(--top) + 52px);
   }
   #sleepers div {
     gap: 3px;
@@ -106,31 +230,139 @@
   #sleepers i {
     height: 6px;
   }
-  #sleepers strong {
-    font-size: 9px;
-  }
-  #fp.bedroom #map {
-    top: calc(var(--top) + 124px);
-    width: 138px;
-    height: 92px;
+  #fp.bedroom > canvas#map {
+    top: calc(var(--sleepers-top) + 68px);
   }
   #fp.bedroom #quietTask {
-    font-size: 12px;
-    padding: 7px;
-    max-width: 48vw;
+    font-size: 13px;
+    padding: 9px;
   }
-  #fp.bedroom #navpoint {
-    top: 39%;
+  #fp.bedroom :is(#quietTask, #homeFeedback, #navpoint) {
+    top: 36%;
+  }
+}
+@media (max-width: 500px) {
+  #fp.bedroom {
+    --sleepers-width: 122px;
+  }
+  #fp.bedroom > section#sleepers {
+    font-size: 10px;
+  }
+  #fp.bedroom #homeProgress {
+    margin-top: 6px;
+  }
+  #fp.bedroom > canvas#map {
+    top: calc(var(--sleepers-top) + 63px);
+  }
+  #fp.bedroom #journey {
+    padding: 7px;
+  }
+  #fp.bedroom #task {
+    font-size: 20px;
+  }
+  #fp.bedroom #where {
+    letter-spacing: 0;
+    font-size: 10px;
   }
 }
 @media (max-height: 520px) {
-  #fp.bedroom #map {
+  #fp.bedroom > canvas#map {
     display: none;
   }
-  #fp.bedroom #navpoint {
-    top: 34%;
-  }
   #fp.bedroom #quietTask {
-    max-width: 32vw;
+    width: min(242px, 38vw);
+    font-size: 12px;
+    top: 32%;
+    padding: 7px 9px;
   }
+  #fp.bedroom #journey {
+    max-width: min(39vw, 270px);
+  }
+  #fp.bedroom #navpoint {
+    top: 35%;
+  }
+}
+
+#fp.bedroom > #navpoint {
+  top: 24%;
+}
+#quietTask svg {
+  display: none;
+  margin: 0 auto 7px;
+  width: 136px;
+  height: auto;
+}
+#fp.bedroom #quietTask[data-mode='release'] {
+  top: 23%;
+}
+#quietTask[data-mode='release'] svg {
+  display: block;
+}
+#fp.bedroom #homeAdvice {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--strip-height) + 72px);
+  background: var(--glass);
+  color: #f2f6fa;
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: center;
+  padding: 9px 14px;
+  width: max-content;
+  max-width: min(400px, 60vw);
+  border-radius: 12px;
+  box-shadow: 0 4px 13px #0812212e;
+}
+#homeAdvice strong {
+  display: block;
+  color: #87e7cf;
+  font-size: 15px;
+}
+@media (max-width: 620px) and (orientation: portrait) {
+  #fp.bedroom #homeAdvice {
+    bottom: calc(var(--base) + var(--circle) + 20px);
+    width: 74vw;
+    max-width: none;
+    font-size: 12px;
+  }
+  #fp.bedroom > #navpoint {
+    top: 31%;
+  }
+  #fp.bedroom #quietTask[data-mode='release'] {
+    top: 28%;
+  }
+}
+@media (max-height: 520px) {
+  #fp.bedroom > #navpoint {
+    top: 31%;
+  }
+  #fp.bedroom #quietTask[data-mode='release'] {
+    top: 23%;
+  }
+  #quietTask svg {
+    width: 94px;
+  }
+  #fp.bedroom #homeAdvice {
+    bottom: calc(var(--strip-height) + 18px);
+    max-width: 42vw;
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+  #homeAdvice strong {
+    font-size: 12px;
+  }
+}
+#fp.bedroom #homeFeedback.freeze {
+  overflow: hidden;
+  width: min(174px, 44vw);
+  font-size: 18px;
+}
+#homeFeedback.freeze::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 5px;
+  background: #74ffda;
+  width: var(--settled);
 }

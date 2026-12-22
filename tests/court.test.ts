@@ -1,0 +1,404 @@
+import { describe, expect, it } from 'vitest'
+import { practice } from '../shared/festival'
+import court, { type CourtState } from '../shared/festival/court'
+import { setup } from './city-helper'
+import { names } from '../shared/data'
+import { place } from '../shared/city'
+import { stateFor } from '../server/festival/index'
+import { ballPoint } from '../shared/festival/court-ball'
+import {
+  canBlock,
+  canSteal,
+  captain,
+  charge,
+  dist,
+  height,
+  rim,
+  roster,
+  shotClock,
+  target,
+  team,
+} from '../shared/festival/court-rules'
+
+function game(crew = [0], seed = 534, difficulty = 1) {
+  const m = practice(51, court.duration, seed)
+  m.difficulty = difficulty
+  for (const a of m.people) {
+    a.active = crew.includes(a.i)
+    a.bot = false
+  }
+  const d = court.init(m)
+  let done = false
+  const act = (cmd: string, i = crew[0]) => court.act(d, m, i, cmd)
+  const run = (ms: number, delta = 40) => {
+    while (ms > 0 && !done) {
+      const step = Math.min(ms, delta)
+      m.elapsed += step
+      done = !!court.tick(d, m, step / 1000)
+      ms -= step
+    }
+    return done
+  }
+  return { d, m, act, run, me: d.players[crew[0]]!, malik: d.players[captain]!, rank: () => court.rank(d, m) }
+}
+
+describe('Sunset Court', () => {
+  it('shares the live ball only with checked-in seats and accepts the receiver’s own controls', () => {
+    const { game, w, s, t, use } = setup(11, 4)
+    const venue = place(51)
+    Object.assign(w.van, { x: venue.x - 2, z: venue.road + 2.5, yaw: Math.PI / 2, speed: 0 })
+    t.syncSeats()
+    const step = (ms: number) => {
+      for (let time = 0; time < ms; time += 40) game.advance(game.now + Math.min(40, ms - time))
+    }
+    const read = (i: number) => stateFor(s, names[i], t).world?.festival?.data as CourtState | undefined
+    for (const i of [1, 3]) {
+      use('visit:enter', i)
+      use('visit:counter', i)
+      use(i === 1 ? 'visit:invite' : 'visit:join:' + w.city!.guests![1].session, i)
+    }
+    use('visit:start', 1)
+    const d = read(1)!
+    expect(d.crew).toEqual([1, 3])
+    expect(read(3)).toBe(d)
+    expect(read(0)).toBeUndefined()
+    expect(read(2)).toBeUndefined()
+    step(4850)
+    use('fest:load', 3)
+    use('fest:shoot', 0)
+    expect(d.players[3]!.held).toBe(-1)
+    use('fest:pass:3', 1)
+    expect(d.ball.kind).toBe('pass')
+    step(632)
+    expect(d.ball.kind).toBe('held')
+    expect(d.ball.from).toBe(3)
+    use('fest:cross', 3)
+    step(348)
+    use('fest:load', 3)
+    expect(d.players[3]!.held).toBeGreaterThan(0)
+    step(charge(d.players[3]!))
+    use('fest:shoot', 3)
+    expect(d.ball.kind).toBe('shot')
+    step(1380)
+    expect(d.score[0]).toBeGreaterThan(0)
+    expect(d.players[1]!.assists).toBe(1)
+    use('visit:quit', 1)
+    step(40)
+    expect(read(1)).toBeUndefined()
+    expect(read(3)?.crew).toEqual([3])
+    expect(roster(d).map((p) => p.i)).toEqual([3, captain])
+  })
+  it.each([1, 2, 3, 4, 5, 6])('fields two teams of %i including the captain', (n) => {
+    const seats = [0, 1, 2, 3, 4, 5].slice(6 - n)
+    const { d, rank } = game(seats)
+    const live = roster(d)
+    expect(live.filter((p) => !team(p.i)).map((p) => p.i)).toEqual(seats)
+    expect(live.filter((p) => team(p.i))).toHaveLength(n)
+    expect(height(captain)).toBeGreaterThan(2.15)
+    expect(d.ball.from).toBe(seats[0])
+    expect(rank().map((p) => p.score)).toEqual(seats.map(() => 0))
+  })
+  it('rejects nonparticipants, malformed commands, early inputs and locked players', () => {
+    const { d, m, act } = game([1, 3])
+    const before = JSON.stringify(d)
+    for (const i of [0, -1, 6, 23, 1]) {
+      if (i === 1) m.elapsed = -1
+      for (const c of ['cross', 'load', 'shoot', 'pass:3', 'steal', 'block']) act(c, i)
+    }
+    m.elapsed = 80
+    m.people[1].locked = true
+    for (const c of ['load', 'cross', 'pass']) act(c)
+    m.people[1].locked = false
+    for (const c of ['shoot', 'score:99', 'pass:1', 'pass:7', 'pass:03', 'pass:NaN', 'block']) act(c)
+    expect(JSON.stringify(d)).toBe(before)
+  })
+  it.each([10, 33, 40, 80])('lets a well-timed jumper drop, with the same arc at %i ms ticks', (period) => {
+    const { d, me, run, act, rank } = game()
+    act('load')
+    run(charge(me), period)
+    act('shoot')
+    const b = d.ball
+    if (b.kind !== 'shot') throw Error('Expected a shot')
+    expect(ballPoint(d, b.at + b.ms / 2).y).toBeGreaterThan(rim)
+    expect(ballPoint(d, b.at + b.ms).y).toBeCloseTo(rim)
+    expect(d.score).toEqual([0, 0])
+    run(b.ms + 4, period)
+    expect(d.score).toEqual([3, 0])
+    expect(me.points).toBe(3)
+    expect(rank()[0].score).toBeLessThan(60)
+    run(1500, period)
+    expect(d.ball.from).toBe(captain)
+  })
+  it('dribbles, moves with the camera, shakes a guard and enforces the move clock', () => {
+    const { d, m, me, run, act } = game()
+    expect(ballPoint(d, 290).y).toBeCloseTo(0.122)
+    expect(ballPoint(d, 580).y).toBeGreaterThan(0.9)
+    const start = dist(me)
+    m.people[0].pad.go = 1
+    run(420)
+    expect(dist(me)).toBeLessThan(start - 0.9)
+    m.people[0].pad.go = 0
+    m.people[0].pad.steer = 1
+    const before = ballPoint(d, m.elapsed)
+    act('cross')
+    expect(ballPoint(d, m.elapsed)).toEqual(before)
+    expect(ballPoint(d, m.elapsed + 150).y).toBeCloseTo(0.122)
+    expect(d.until).toBe(shotClock)
+    const until = me.ready
+    run(320)
+    expect(me.x).toBeGreaterThan(1.45)
+    act('cross')
+    expect(me.ready).toBe(until)
+  })
+  it('keeps misses live for rebounds and expires a stalled possession', () => {
+    const { d, me, run, act } = game()
+    act('load')
+    run(110)
+    act('shoot')
+    run(1180)
+    expect(d.ball.kind).toBe('loose')
+    expect(d.score).toEqual([0, 0])
+    const q = ballPoint(d, 1910)
+    me.x = q.x
+    me.z = q.z
+    run(365)
+    act('block')
+    run(460)
+    expect(d.ball.from).toBe(me.i)
+    expect(me.boards).toBe(1)
+    const still = game()
+    still.m.people[0].locked = true
+    still.run(shotClock + 1450)
+    expect(still.d.ball.from).toBe(captain)
+  })
+  it('follows a miss off the iron without a jump in position and bounces after a make', () => {
+    const { d, run, act, me } = game()
+    act('load')
+    run(charge(me) + 320)
+    act('shoot')
+    const b = d.ball
+    if (b.kind !== 'shot') throw Error('No shot')
+    expect(b.error).toBeGreaterThan(1)
+    const hit = ballPoint(d, b.at + b.ms)
+    run(b.ms)
+    expect(d.ball.kind).toBe('loose')
+    const ricochet = ballPoint(d, b.at + b.ms)
+    expect(dist(hit, ricochet)).toBeLessThan(1e-6)
+    expect(ricochet.y).toBeCloseTo(hit.y, 6)
+    d.ball = { kind: 'dead', at: 0, from: me.i, points: 3 }
+    expect(ballPoint(d, 0)).toEqual({ x: 0, y: rim, z: 0 })
+    expect(ballPoint(d, 500).y).toBeLessThan(0.3)
+    expect(ballPoint(d, 980).y).toBeGreaterThan(1.07)
+    expect(ballPoint(d, 1400).y).toBeLessThan(0.5)
+  })
+  it('rebalances both teams on departures, including an intended receiver', () => {
+    const { d, run, m, act, rank } = game([1, 3, 5])
+    run(300)
+    act('pass:5')
+    expect(d.ball.kind).toBe('pass')
+    m.people[5].active = false
+    run(360)
+    expect(roster(d)).toHaveLength(4)
+    expect(d.players[d.ball.from]).toBeTruthy()
+    m.people[1].active = false
+    run(520)
+    expect(roster(d).map((p) => p.i)).toEqual([3, captain])
+    expect(rank().map((p) => p.i)).toEqual([3])
+    expect(JSON.stringify(d)).not.toContain('NaN')
+  })
+  it('requires real play to beat the Breakers', () => {
+    for (const n of [1, 3, 6]) {
+      const { d, m, run, rank } = game(Array.from({ length: n }, (_, i) => i))
+      expect(run(m.duration)).toBe(true)
+      expect(d.winner).toBe(1)
+      expect(d.score[1]).toBeGreaterThan(0)
+      expect(rank().every((r) => r.score < 60)).toBe(true)
+    }
+  })
+  it('rewards a player who creates space, times jumpers and guards Malik', () => {
+    const { d, m, me, act, run, rank } = game()
+    while (m.elapsed < m.duration && !run(40)) {
+      const b = d.ball
+      m.people[0].pad.go = 0
+      if (b.kind === 'held' && b.from === me.i) {
+        if (me.held >= 0) {
+          if (m.elapsed - me.held >= charge(me) - 15) act('shoot')
+        } else if ((me.move === 'cross' && m.elapsed - me.at >= 320) || m.elapsed < me.ready) act('load')
+        else act('cross')
+      } else if (b.kind === 'held') {
+        const rival = d.players[b.from]!
+        if (dist(me, rival) > 1.37) m.people[0].pad.go = 1
+        if (canSteal(d, me, m.elapsed)) act('steal')
+        if (rival.held >= 0 && m.elapsed - rival.held > 380 && canBlock(me, rival, m.elapsed)) act('block')
+      }
+    }
+    expect(d.winner).toBe(0)
+    expect(d.score[0]).toBeGreaterThanOrEqual(target)
+    expect(rank()[0].score).toBeGreaterThanOrEqual(90)
+    expect(rank()[0].detail).toContain(String(d.score[0]))
+  })
+  it('freezes between game ticks, cancels a gather on interruption and accepts a new shot', () => {
+    const { d, m, me, act, run } = game()
+    act('load')
+    run(264)
+    const paused = JSON.stringify(d)
+    for (let i = 0; i < 24; i++) court.tick(d, m, 0)
+    expect(JSON.stringify(d)).toBe(paused)
+    m.people[0].locked = true
+    run(40)
+    expect(me.held).toBe(-1)
+    m.people[0].locked = false
+    run(46)
+    act('shoot')
+    expect(me.shots).toBe(0)
+    act('load')
+    run(charge(me))
+    act('shoot')
+    expect(me.shots).toBe(1)
+  })
+  it('credits the passer on a catch-and-shoot but never resets the clock on a pass', () => {
+    const { d, run, act, me } = game([0, 3])
+    const mate = d.players[3]!
+    Object.assign(mate, { x: 4.4, z: 4.72 })
+    for (const i of [6, 7]) Object.assign(d.players[i]!, { x: -5, z: 1.75 + (i % 2) })
+    run(219)
+    act('call', 3)
+    act('pass')
+    const pass = d.ball
+    if (pass.kind !== 'pass') throw Error('Pass never left the shooter')
+    expect(pass.to).toBe(3)
+    run(pass.ms + 35)
+    expect(d.until).toBe(shotClock)
+    expect(d.ball.from).toBe(3)
+    expect(me.passes).toBe(1)
+    act('load', 3)
+    run(charge(mate))
+    act('shoot', 3)
+    run(1500)
+    expect(me.assists).toBe(1)
+    expect(mate.points).toBe(3)
+    expect(d.score[0]).toBe(3)
+  })
+  it('intercepts a pass through a defender in the lane', () => {
+    const { d, run, act, me, malik } = game([0, 4])
+    const wing = d.players[4]!
+    Object.assign(wing, { x: 5.62, z: me.z })
+    Object.assign(malik, { x: 2.92, z: me.z })
+    run(250)
+    act('pass:4')
+    run(508, 80)
+    expect(malik.steals).toBe(1)
+    expect(me.passes).toBe(0)
+    expect(d.play).toBe('pick')
+    expect(d.ball.from).toBe(captain)
+    expect(d.until).toBeGreaterThan(shotClock)
+  })
+  it('punishes a stationary shooter even on an otherwise perfect release', () => {
+    const { d, run, act, me, malik } = game()
+    run(2640)
+    act('load')
+    run(charge(me))
+    act('shoot')
+    expect(d.play).toBe('block')
+    expect(d.ball.kind).toBe('loose')
+    expect(malik.blocks).toBe(1)
+    expect(me.points).toBe(0)
+  })
+  it('lets a defender block Malik on the way up and prevents instant repeats', () => {
+    const { d, m, run, act, me, malik } = game()
+    act('load')
+    run(charge(me))
+    act('shoot')
+    run(2600)
+    for (let step = 0; step < 149; step++) {
+      if (d.ball.kind === 'held' && d.ball.from === captain) {
+        m.people[0].pad.go = 1
+        if (malik.held >= 0 && m.elapsed - malik.held > 390 && canBlock(me, malik, m.elapsed)) break
+      }
+      run(40)
+    }
+    expect(malik.held).toBeGreaterThanOrEqual(0)
+    act('block')
+    const at = me.at
+    run(145)
+    act('block')
+    act('steal')
+    expect(me.at).toBe(at)
+    run(390)
+    expect(me.blocks).toBe(1)
+    expect(d.play).toBe('block')
+    expect(d.score[1]).toBe(0)
+  })
+  it('allows an in-flight buzzer beater and has a deterministic tied horn', () => {
+    const last = game()
+    last.m.elapsed = last.m.duration - 840
+    last.d.until = last.m.duration + 900
+    last.d.score = [5, 7]
+    last.act('load')
+    // The opening call can be set late by a paused session. Keep the guard off this jumper.
+    last.malik.locked = true
+    last.run(charge(last.me))
+    last.act('shoot')
+    expect(last.d.ball.kind).toBe('shot')
+    expect(last.run(840 - charge(last.me))).toBe(true)
+    expect(last.d.winner).toBe(0)
+    expect(last.d.score).toEqual([8, 7])
+    expect(last.rank()[0].score).toBeGreaterThanOrEqual(60)
+    for (const lastScore of [0, 1] as const) {
+      const tie = game()
+      tie.m.elapsed = tie.m.duration - 40
+      tie.d.score = [8, 8]
+      tie.d.lastScore = lastScore
+      expect(tie.run(40)).toBe(true)
+      expect(tie.d.score[lastScore]).toBe(9)
+      expect(tie.d.winner).toBe(lastScore)
+    }
+  })
+  it('excludes an absent player from a group win bonus and rewards defense and assists', () => {
+    const { d, rank, m, run } = game([0, 1, 3])
+    m.elapsed = m.duration - 40
+    d.score = [10, 3]
+    Object.assign(d.players[0]!, { points: 8, shots: 4 })
+    // An idle seat can get a ricochet or intercept a poorly aimed pass.
+    Object.assign(d.players[1]!, { boards: 1, steals: 1 })
+    Object.assign(d.players[3]!, { points: 2, assists: 2, steals: 1, blocks: 1 })
+    run(40)
+    const rows = rank()
+    expect(rows.slice(0, 2).every((r) => r.perfect && r.score >= 90)).toBe(true)
+    expect(rows[2].i).toBe(1)
+    expect(rows[2].score).toBeLessThan(60)
+  })
+  it.each([1, 3, 6])('keeps snapshots bounded in a full match of size %i', (n) => {
+    const { d, rank, m, run } = game(
+      Array.from({ length: n }, (_, i) => i),
+      403 + n,
+      n % 3,
+    )
+    for (const a of m.people) a.bot = true
+    let pass = false,
+      shot = false
+    let j = 0
+    for (; j < 3500 && !run([80, 21, 37, 47][j % 4]); j++) {
+      pass ||= d.ball.kind === 'pass'
+      shot ||= d.ball.kind === 'shot'
+      if (j % 80) continue
+      const players = roster(d)
+      expect(players.length).toBe(2 * n)
+      expect(players.every((p) => Number.isFinite(p.x + p.z + p.vx + p.vz + p.yaw))).toBe(true)
+      expect(JSON.stringify(d).length).toBeLessThan(7600)
+    }
+    expect(j).toBeLessThan(3500)
+    expect(shot).toBe(true)
+    if (n > 1) expect(pass).toBe(true)
+    expect(d.winner).toBeGreaterThanOrEqual(0)
+    expect(d.score[0]).not.toBe(d.score[1])
+    const results = rank()
+    expect(results).toHaveLength(n)
+    for (const [k, r] of results.entries()) {
+      expect(Number.isInteger(r.score)).toBe(true)
+      expect(r.score).toBeLessThanOrEqual(k ? results[k - 1].score : 100)
+      expect(r.perfect).toBe(r.score >= 90)
+      if (d.winner === 1) expect(r.score).toBeLessThan(60)
+    }
+  })
+})

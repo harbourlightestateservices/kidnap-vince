@@ -1,8 +1,10 @@
+import { HomeScene } from './home-scene'
+import { doorTask, standOffset } from '../shared/homes'
 import { partnerLook } from '../shared/phone'
 import * as T from 'three'
 import { ball, box, group, batch, line, ring, tube, bedroom, shade } from './art'
-import { bedroomTarget, type Hazard, type Chore } from '../shared/bedrooms'
-import { pi, stopX, type World } from '../shared/sim'
+import { bedroomTarget, homeAddress, type Hazard, type Chore } from '../shared/bedrooms'
+import { angle, pi, stopX, type World } from '../shared/sim'
 
 const linen = 0xfff1d5,
   brass = 0xffbf49,
@@ -47,7 +49,26 @@ function hazard(parent: T.Group, kind: Hazard['kind']) {
 
 function prop(parent: T.Group, kind: Chore) {
   const a = group(parent)
-  if (kind === 'bear') {
+  if (kind === 'shoes') {
+    for (const d of [-1, 1]) {
+      const shoe = group(a, d * 0.149, 0.016, 0)
+      shoe.rotation.y = d * 0.161
+      box(shoe, linen, 0, 0.053, 0, 0.233, 0.082, 0.447, 1)
+      box(shoe, d < 0 ? 0x365c82 : 0x396891, 0, 0.136, 0.014, 0.228, 0.142, 0.401, 1)
+      ball(shoe, ink, 0, 0.213, 0.09, 0.073, 0.021, 0.09)
+      for (const z of [-0.109, -0.059, -0.009]) box(shoe, linen, 0, 0.211, z, 0.146, 0.019, 0.018)
+      batch(shoe)
+    }
+    return a
+  } else if (kind === 'keys') {
+    tube(a, 0x487577, 0, 0.086, 0, 0.271, 0.151, 1.27)
+    tube(a, 0xf7c975, 0, 0.157, 0, 0.309, 0.028)
+    ring(a, ink, 0, 0.202, 0, 0.089, 0.017).rotation.x = pi / 2
+    for (const d of [-1, 1]) {
+      box(a, brass, 0.164 * d, 0.212, 0, 0.169, 0.031, 0.057)
+      box(a, brass, 0.223 * d, 0.211, -0.039, 0.037, 0.033, 0.061)
+    }
+  } else if (kind === 'bear') {
     for (const d of [-1, 1]) {
       ball(a, 0x9a5e38, d * 0.19, 0.52, 0, 0.102)
       ball(a, 0x9a5e38, d * 0.19, 0.19, 0, 0.1, 0.16, 0.1)
@@ -119,6 +140,13 @@ function sleeper(root: T.Group, baby: boolean, owner = -1) {
     ring(face, linen, 0, -0.083, -0.259, 0.044, 0.011)
   } else ball(face, 0xaf665f, 0, -0.087, -0.224, 0.043, 0.012, 0.016)
   batch(face)
+  const eyes = group(a, 0, baby ? 0.17 : 0.23, -0.065)
+  if (baby) eyes.scale.setScalar(0.75)
+  for (const d of [-1, 1]) {
+    ball(eyes, linen, 0.091 * d, 0.041, -0.225, 0.051, 0.061, 0.018)
+    ball(eyes, ink, 0.091 * d, 0.039, -0.243, 0.023, 0.031, 0.012)
+  }
+  batch(eyes)
   const zzz = group(a, 0, 0.45, 0)
   for (let j = 0; j < 3; j++) {
     const z = group(zzz, 0.132 * j, 0.164 * j)
@@ -126,11 +154,20 @@ function sleeper(root: T.Group, baby: boolean, owner = -1) {
     for (const y of [-0.052, 0.052]) box(z, linen, 0, y, 0, 0.112, 0.018, 0.013).material = moon
     line(z, linen, [-0.048, 0.052, 0], [0.048, -0.052, 0], 0.01).material = moon
   }
-  return (level: number, t: number, visible = true) => {
+  return (level: number, t: number, visible = true, tuck = 0) => {
     a.visible = visible
     if (!visible) return
     const stirring = level > 70
-    zzz.visible = level < 100
+    eyes.visible = level >= 100 || (stirring && Math.sin(t * 0.006) > 0.56)
+    face.rotation.y = T.MathUtils.smoothstep(tuck, 0.18, 0.95) * 1.06
+    eyes.rotation.y = face.rotation.y
+    eyes.rotation.z = face.rotation.z
+    zzz.visible = level < 100 && !eyes.visible
+    zzz.children.forEach((letter, j) => {
+      const breath = t * 0.0023 - j * 0.91
+      letter.position.x = 0.132 * j + 0.036 * Math.sin(breath)
+      letter.position.y = 0.164 * j + 0.021 * Math.cos(breath)
+    })
     zzz.position.y = 0.64 + 0.047 * Math.sin(t * 0.0021)
     face.position.y = (baby ? 0.17 : 0.23) + 0.008 * Math.sin(t * 0.0028)
     face.rotation.z = stirring ? 0.075 * Math.sin(t * 0.013) : 0
@@ -141,6 +178,8 @@ function sleeper(root: T.Group, baby: boolean, owner = -1) {
 // One room at a time. Reuse its meshes across spectating, reconnects and raid resumes.
 export class BedroomScene {
   root = new T.Group()
+  private houses = new Map<number, HomeScene>()
+  private tables = group(this.root)
   private furniture = group(this.root)
   private marker = group(this.root)
   private quilt: T.Object3D
@@ -151,6 +190,21 @@ export class BedroomScene {
   private items = new Map<Chore, T.Group>()
   constructor() {
     bedroom(this.furniture)
+    for (const j of [1, 2, 4]) {
+      const stand = group(this.tables)
+      if (j === 4) {
+        box(stand, 0x6c9088, 0, 0.248, 0, 0.904, 0.466, 0.577, 1)
+        box(stand, linen, 0, 0.503, 0, 0.962, 0.068, 0.613, 1)
+        box(stand, brass, 0, 0.31, -0.304, 0.164, 0.072, 0.027)
+      } else {
+        box(stand, 0x885139, 0, 0.509, 0, 0.858, 0.097, 0.58, 1)
+        for (const d of [-1, 1])
+          for (const n of [-1, 1]) box(stand, 0x613f32, d * 0.341, 0.26, n * 0.209, 0.083, 0.528, 0.083)
+        box(stand, 0xbd8867, 0, 0.182, 0, 0.795, 0.057, 0.505)
+      }
+      batch(stand)
+      shade(stand, 0, 0, 0.695, 0.47, 0.007)
+    }
     this.quilt = this.furniture.getObjectByName('nursery-quilt')!
     this.quilt.name = 'private-quilt'
     const trim = group(this.furniture)
@@ -183,12 +237,27 @@ export class BedroomScene {
     const r = w.bedrooms?.[i]
     this.root.visible = !!r && w.step === 'house'
     if (!r || !this.root.visible) return
-    const x = stopX(w.trip)
-    this.furniture.position.x = x
+    const h = homeAddress(w, i)
+    const x = h?.x ?? stopX(w.trip)
+    this.furniture.position.set(x, 0, h?.z ?? 0)
+    for (const house of this.houses.values()) house.root.visible = false
+    this.tables.visible = !!h
+    if (h && r.home) {
+      if (!this.houses.has(i)) this.houses.set(i, new HomeScene(this.root, h, i))
+      const house = this.houses.get(i)!
+      house.root.visible = true
+      house.update(r, t)
+      this.tables.children.forEach((a, n) => {
+        const task = r.tasks[[1, 2, 4][n]]
+        a.visible = task.kind !== 'shoes'
+        a.position.set(task.x + standOffset(h, [1, 2, 4][n]), 0.247, task.z + 0.16)
+      })
+    }
     this.furniture.scale.x = r.side
     for (const m of this.accents) (m.material as T.MeshStandardMaterial).color.setHex(palette[r.theme])
-    this.wife.forEach((show, j) => show(r.wife, t, i === j))
-    this.baby(r.baby, t)
+    const stirred = r.home && r.home.hush > 0 ? r.home.listenAt : 0
+    this.wife.forEach((show, j) => show(stirred === 2 ? 78 : r.wife, t, i === j, r.home?.tuck))
+    this.baby(stirred === 4 ? 78 : r.baby, t)
     this.quilt.scale.y = 1 + (r.baby > 70 ? 0.15 : 0.04) * Math.sin(t * (r.baby > 70 ? 0.017 : 0.0032))
     for (const a of this.hazards.values()) a.visible = false
     r.hazards.forEach((h, j) => {
@@ -196,19 +265,59 @@ export class BedroomScene {
       if (!this.hazards.has(key)) this.hazards.set(key, hazard(this.root, h.kind))
       const a = this.hazards.get(key)!
       a.visible = true
-      a.position.set(h.x, 0.245, h.z)
+      a.position.set(h.x, r.home ? 0.274 : 0.245, h.z)
+      a.rotation.y = h.kind === 'train' && r.home && Math.cos(r.home.train) < 0 ? Math.PI : 0
+      a.rotation.z = j === r.contact && t ? Math.sin(t * 0.027) * 0.145 : 0
     })
     for (const a of this.items.values()) a.visible = false
     r.tasks.forEach((task, j) => {
-      if (j < r.done) return
+      if (r.home ? doorTask(j) : j < r.done) return
       if (!this.items.has(task.kind)) this.items.set(task.kind, prop(this.root, task.kind))
       const a = this.items.get(task.kind)!
       a.visible = true
-      a.position.set(task.x, 0.25, task.z)
+      const raised = r.home && task.kind !== 'shoes'
+      a.position.set(
+        task.x + (raised && h ? standOffset(h, j) : 0),
+        raised ? 0.796 : 0.27,
+        task.z + (raised ? 0.16 : 0),
+      )
+      const live = j === r.done
+      if (task.kind === 'shoes') {
+        a.children[0].visible = !r.home?.steps || j < r.done
+        if (j < r.done && h) a.position.set(x + r.side * 4.71, 0.26, h.z - 24.24)
+      }
+      if (task.kind === 'mobile') a.rotation.y = j >= r.done ? t * 0.0017 : 0
+      if (task.kind === 'alarm') a.rotation.z = live ? Math.sin(t * 0.049) * 0.09 : 0
+      if (task.kind === 'lamp') a.scale.y = j < r.done ? 0.81 : 1
+      if (task.kind === 'bear') a.rotation.z = 0
+      if (task.kind === 'bear' && r.home && j < r.done) {
+        a.position.set(x - r.side * 3.55, 1.005, (h?.z ?? 0) - 14.43)
+        a.rotation.z = r.side * 0.428
+      }
+      if (task.kind === 'keys') a.rotation.y = live ? r.charge * 0.453 : 0
     })
     const target = bedroomTarget(w, i)
-    this.marker.position.set(target.x, r.tasks[r.done] ? 0.28 : 1.32, target.z)
+    this.marker.visible = !r.home?.tuck
+    const door = r.home && doorTask(r.done)
+    this.marker.position.set(target.x, r.tasks[r.done] ? (door ? 0.36 : 0.29) : 1.32, target.z)
     this.marker.rotation.y = -w.people[i].yaw
     this.marker.scale.setScalar(1 + 0.045 * Math.sin(t * 0.004))
   }
+}
+
+// Keep the transition local to the successful player. Camera motion is based
+// on server progress, so a paused search or a rejoin cannot skip the finish.
+export function homeCamera(cam: T.PerspectiveCamera, w: World, i: number, reduced: boolean) {
+  const h = homeAddress(w, i),
+    state = w.bedrooms?.[i]?.home
+  if (!h || !state?.tuck) return
+  const u = reduced ? 1 : T.MathUtils.smoothstep(state.tuck, 0, 0.86)
+  const turn = reduced ? 1 : T.MathUtils.smoothstep(state.tuck, 0.19, 0.92)
+  cam.position.x += (h.x - h.side * 0.81 - cam.position.x) * u
+  cam.position.z += (h.z - 9.37 - cam.position.z) * u
+  cam.position.y += (1.59 - cam.position.y) * u + Math.sin(u * pi) * 0.227
+  cam.rotation.x += (-0.108 - cam.rotation.x) * u
+  const yaw = -h.side * 1.839
+  cam.rotation.y += angle(yaw - cam.rotation.y) * turn
+  if (!reduced) cam.rotation.z += h.side * 0.156 * turn
 }

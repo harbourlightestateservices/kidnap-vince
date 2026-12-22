@@ -138,10 +138,11 @@ export class Hunt {
       if (!k && w.takeover) continue
       const pad = t.pads[i],
         bot = !s.players[i].online
-      const u = now - pad.time < 410 ? { ...pad } : { ...pad, go: 0, steer: 0, brake: true }
+      const u = now - pad.time < 410 ? { ...pad } : { ...pad, go: 0, steer: 0, brake: true,hold:false }
       if (bot || u.hold) {
         const a = huntAim(v)
         const diff = angle(toward(v, a) - v.yaw)
+        if(!bot&&w.city&&u.hold&&!u.brake&&u.go===0&&Math.abs(u.steer)<.1)u.go=.79
         if (bot || Math.abs(u.steer) < 0.1) u.steer = clamp(diff * 2.5, -1, 1)
         if (!bot && !u.brake && u.go > 0 && v.x < 21) {
           u.go = Math.min(u.go, 0.46)

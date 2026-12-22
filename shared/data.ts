@@ -95,13 +95,20 @@ export const snackText = [
   'A fizzy cheer adds 2 Sus',
   'A crumb avalanche adds 1 Sus',
 ]
-export const events = ['Axe throwing', 'Laser tag', 'Fishing', 'Go-karts', 'Mechanical bull']
+export const events = ['Axe throwing', 'Laser tag', 'Fishing', 'Go-karts', 'Mechanical bull',
+ 'Poker tournament','Pottery class','Arcade brawl','Mini Golf Quest','Skydiving','Bumper karts']
 export const rules: Record<string, string> = {
   'Axe throwing': 'Throw nine axes. Allow for drop and lead the moving target.',
   'Laser tag': 'Tag the other players. Keep your blaster cool and use cover.',
   Fishing: 'Sail out, cast your line and keep the tension in the green.',
   'Go-karts': 'Wait for green. Race three laps through the gates and use the boost pads.',
-  'Mechanical bull': 'Lean with the arrow. Catch the next beat to recover from a wobble.',
+  'Mechanical bull': 'Counter the tilt. Hold to grip, release to recharge.',
+  'Poker tournament':'Check, call, raise or fold. Finish with the biggest chip stack.',
+  'Pottery class':'Spin, shape and decorate as many ridiculous pots as possible.',
+  'Arcade brawl':'Fight on the floating docks. Knock everyone overboard to win.',
+  'Mini Golf Quest':'Aim, set power and putt. Fewest strokes across nine holes wins.',
+  Skydiving:'Dodge obstacles in freefall. Last one flying opens their chute.',
+  'Bumper karts':'Hit a rival with your nose. Take three hits and you’re out.',
 }
 export const matchBeats = [3, 15, 16, 18, 14],
   finishLine = 18
@@ -202,6 +209,14 @@ export type Phase =
   | 'RECAP'
   | 'BONUS'
 export interface Player {
+  cash?: number
+  savings?: number
+  bag?: number[]
+  silent?:boolean
+  slippers?:boolean
+  safetyPass?: boolean
+  lastPay?: number
+  style?: string
   kitUsed?: boolean
   outfitUsed?: boolean
   concealment?: number
@@ -246,11 +261,15 @@ export type Cue = {
 }
 export type GameInput = { type: string; epoch?: number; id?: number; at?: number; value?: any }
 export type RoomState = {
+  night?: 3 | 6 | 11
   kit?: number
   reveal?: { round: number; picks: Record<string, number>; winner: number; until: number }
   draftPicks?: Record<string, number>
   draftTimeouts?: string[]
   world?: import('./sim.ts').World
+  lesson?:{page:number;instance:number}
+  practicing?: boolean
+  resume?:{events:number;total:number;time:number;character:string;locked?:boolean[]}
   solo: boolean
   listed: boolean
   phase: Phase
@@ -295,7 +314,7 @@ export type RoomState = {
   votesDone: boolean
 }
 export const eventName = (s: RoomState) => (s.full ? events[s.event] : 'Mechanical bull')
-export const rounds = (s: RoomState) => (s.full ? events.length : 1)
+export const rounds = (s: RoomState) => s.night ?? (s.full ? 5 : 1)
 export const standout = (gear: number[]) =>
   Math.min(
     cfg.cap,

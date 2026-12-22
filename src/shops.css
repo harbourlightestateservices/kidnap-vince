@@ -1,0 +1,373 @@
+#streetDesk {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 59;
+  background: #07162699;
+  padding: max(9px, env(safe-area-inset-top)) max(9px, env(safe-area-inset-right))
+    max(9px, env(safe-area-inset-bottom)) max(9px, env(safe-area-inset-left));
+}
+#streetDesk section {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  max-height: 100%;
+  width: min(450px, 100%);
+  color: #10283b;
+  background: #fff5da;
+  border: 2px solid #0c1f34;
+  box-shadow: 0 6px 0 #102235;
+  border-radius: 22px;
+  overflow: hidden;
+}
+#streetDesk .countertop {
+  background: #122e42;
+  color: #fff6dc;
+  padding: 16px 14px 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 5px solid #ffce45;
+}
+#streetDesk h2 {
+  color: inherit;
+  font:
+    900 clamp(23px, 6vw, 31px)/1.1 'Barlow Condensed',
+    sans-serif;
+  margin: 2px 0 0;
+}
+#deskTag {
+  font-size: 11px;
+  color: #75e6d4;
+  letter-spacing: 0.04em;
+}
+#deskWallet {
+  margin-left: auto;
+  font:
+    900 22px 'Barlow Condensed',
+    sans-serif;
+  color: #54efca;
+}
+#streetDesk button {
+  padding: 0;
+  background: none;
+  color: inherit;
+  box-shadow: none;
+  transform: none;
+  border: none;
+}
+#streetDesk #deskClose {
+  min-height: 42px;
+  min-width: 42px;
+  background: #fff1;
+  font-size: 22px;
+  border-radius: 12px;
+}
+#deskPitch,
+#deskNote {
+  padding: 12px 16px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+#deskNote {
+  background: #ffe5a0;
+  font-weight: 900;
+  color: #1b3846;
+}
+#deskMenu {
+  display: grid;
+  gap: 6px;
+  padding: 3px 10px 13px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+#streetDesk #deskMenu button {
+  border-radius: 13px;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 44px 1fr auto;
+  gap: 9px;
+  border: 1.5px solid #233f53;
+  text-align: left;
+  background: #fffdf1;
+  padding: 10px;
+  min-height: 68px;
+  text-transform: none;
+  touch-action: pan-y;
+  position: relative;
+  cursor: pointer;
+}
+#streetDesk #deskMenu button:is(:hover, :focus-visible) {
+  background: #fff0b9;
+}
+#streetDesk #deskMenu button:disabled {
+  opacity: 0.61;
+}
+#deskMenu kbd {
+  position: absolute;
+  left: 5px;
+  top: 4px;
+  font: 900 11px 'Nunito Sans';
+  opacity: 0.7;
+}
+#deskMenu i {
+  font: 900 28px/1 'Nunito Sans';
+  text-align: center;
+}
+#deskMenu b {
+  display: block;
+  font:
+    900 18px/1.12 'Barlow Condensed',
+    sans-serif;
+  margin-bottom: 4px;
+  text-transform: uppercase;
+}
+#deskMenu span {
+  display: block;
+  font:
+    700 12.5px/1.2 'Nunito Sans',
+    sans-serif;
+  color: #375167;
+}
+#deskMenu strong {
+  color: #145a4e;
+  padding: 7px;
+  background: #c8f4de;
+  border-radius: 9px;
+  font-weight: 900;
+  font-size: 14px;
+  text-align: center;
+  max-width: 84px;
+}
+#fp #sideMission:not([hidden]) {
+  position: static;
+  margin-top: 6px;
+  background: #154d46;
+  color: #aaf1d1;
+  border: 1px solid #67d7ba80;
+  border-radius: 7px;
+  padding: 4px 7px;
+  display: block;
+  font:
+    900 12px/1.2 'Nunito Sans',
+    sans-serif;
+  max-width: 100%;
+}
+@media (pointer: coarse) {
+  #deskMenu kbd {
+    display: none;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #streetDesk section {
+    width: min(720px, 100%);
+  }
+  #deskMenu {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #streetDesk .countertop {
+    padding: 4px 10px;
+  }
+  #deskPitch,
+  #deskNote {
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+  #streetDesk h2 {
+    font-size: 20px;
+  }
+  #streetDesk #deskMenu button {
+    min-height: 55px;
+    grid-template-columns: 29px 1fr auto;
+    padding: 6px;
+  }
+  #deskMenu span {
+    font-size: 11px;
+  }
+}
+
+/* Buskers keep their stage when the player looks across the conversation. */
+#streetDesk.localHero {
+  background: linear-gradient(90deg, #0611200d 18%, #06112040 60%, #061120a8);
+  place-items: center end;
+  padding-right: clamp(12px, 4vw, 68px);
+}
+#streetDesk.localHero section {
+  width: min(410px, 39vw);
+  max-height: calc(100dvh - 34px);
+}
+#streetDesk.perform .countertop {
+  border-bottom-color: #67e1c2;
+}
+#streetDesk.perform #deskMenu {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#streetDesk.perform #deskMenu button {
+  grid-template-columns: 31px 1fr auto;
+  padding: 8px;
+  min-height: 62px;
+  gap: 6px;
+}
+#streetDesk.perform #deskMenu button:has(strong:not(:empty)):disabled {
+  background: #ffc847;
+  opacity: 1;
+}
+#streetDesk.perform #deskMenu :is(strong, span):empty {
+  display: none;
+}
+#streetDesk.perform #deskMenu button:last-child:nth-child(4) {
+  grid-column: 1 / -1;
+}
+#streetDesk.perform #deskMenu button[data-buy^='social:again'] {
+  min-height: 44px;
+}
+#streetDesk.perform #deskMenu b {
+  margin-bottom: 0;
+}
+.riffLine {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 2px 8px;
+}
+#deskMenu .riffLine span {
+  font-weight: 900;
+  margin-right: 6px;
+  text-transform: uppercase;
+}
+#deskMenu .riffLine b {
+  margin: 0 0 0 9px;
+  font-size: 18px;
+  min-width: 2.2em;
+  text-align: right;
+  color: #183047;
+}
+#deskMenu .riffLine i {
+  flex: 1;
+  height: 10px;
+  border-radius: 10px;
+  background: #b5b6ae;
+}
+#deskMenu .riffLine .live {
+  background: #ffc439;
+  box-shadow: 0 0 0 2px #6e5118;
+}
+#deskMenu .riffLine .hit {
+  background: #1c956f;
+}
+@media (max-width: 820px) and (orientation: portrait) {
+  #streetDesk.localHero {
+    padding: max(8px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
+    place-items: end center;
+    background: linear-gradient(#06112005 18%, #06112092);
+  }
+  #streetDesk.localHero section {
+    width: min(460px, 100%);
+    max-height: 80dvh;
+  }
+  #streetDesk.localHero .countertop {
+    padding: 6px 12px;
+  }
+  #streetDesk.localHero #deskPitch,
+  #streetDesk.localHero #deskNote {
+    padding: 7px 14px;
+    font-size: 13px;
+  }
+  #streetDesk.localHero #deskMenu button {
+    min-height: 56px;
+    padding: 7px;
+    gap: 6px;
+    grid-template-columns: 32px 1fr auto;
+  }
+  #streetDesk.localHero #deskMenu {
+    gap: 5px;
+    padding-bottom: 7px;
+  }
+  #streetDesk.localHero #deskMenu b {
+    font-size: 16px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #streetDesk.localHero {
+    padding: 6px 10px;
+  }
+  #streetDesk.localHero section {
+    width: clamp(286px, 48vw, 430px);
+    max-height: calc(100dvh - 16px);
+  }
+  #streetDesk.localHero #deskMenu b {
+    font-size: 15px;
+  }
+  #streetDesk.localHero #deskMenu button {
+    gap: 5px;
+  }
+  #streetDesk.localHero #deskNote {
+    line-height: 1.18;
+  }
+  #streetDesk.perform #deskMenu button {
+    min-height: 41px;
+    padding: 5px 9px;
+  }
+  #streetDesk.perform .riffLine {
+    padding-top: 0;
+    padding-bottom: 1px;
+  }
+  #streetDesk.localHero #deskMenu {
+    padding-bottom: 5px;
+    gap: 4px;
+  }
+  #streetDesk.perform #deskMenu:has(button:nth-child(6)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+body:has(#streetDesk)
+  #fp
+  :is(
+    #action,
+    #guide,
+    #use,
+    #keys,
+    .cross,
+    #notice,
+    #aux,
+    #partyActions,
+    #notifications,
+    #drivepad,
+    #joystick,
+    #searchSpot,
+    #pocket,
+    #pedals
+  ) {
+  visibility: hidden;
+  pointer-events: none;
+}
+#streetDesk #deskWallet {
+  margin-right: 6px;
+}
+#streetDesk #deskClose:focus-visible {
+  outline-offset: 0;
+  outline-width: 2px;
+}
+
+body:has(#streetDesk.localHero)
+  #fp
+  :is(
+    #journey,
+    #map,
+    #navpoint,
+    .vitals,
+    #crewStrip,
+    #crewstrip,
+    #crewBar,
+    #checkin,
+    #pack,
+    #pocket,
+    #hudGuide
+  ) {
+  visibility: hidden;
+  pointer-events: none;
+}

@@ -1,0 +1,180 @@
+.sheet.practicePicker {
+  width: min(892px, 94vw);
+  gap: 12px;
+  overflow: hidden;
+  max-height: calc(100dvh - max(22px, env(safe-area-inset-top)) - max(19px, env(safe-area-inset-bottom)));
+}
+.practicePicker h2,
+.practicePicker p {
+  margin: 0;
+}
+.practicePicker p {
+  font-size: 15px;
+  line-height: 1.2;
+}
+.practiceTabs,
+.practiceCards {
+  display: grid;
+  gap: 9px;
+}
+.practiceTabs {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 1px 3px;
+}
+.practiceTabs button {
+  min-width: 0;
+  padding: 7px 4px;
+}
+.practiceTabs [aria-pressed='true'] {
+  background: var(--gold);
+}
+.practiceCards {
+  overflow: auto;
+  grid-auto-rows: max-content;
+  min-height: 0;
+  overscroll-behavior: contain;
+  padding: 4px 5px 9px;
+  margin: 0 -4px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px 9px;
+}
+.practiceCards button {
+  padding: 12px;
+  text-align: left;
+  display: grid;
+  justify-content: start;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto 1fr;
+  gap: 4px 10px;
+  background: var(--ink);
+  color: var(--cream);
+  box-shadow: 0 4px #081c30;
+}
+.practiceCards button:hover:enabled {
+  background: var(--blue);
+}
+.practiceCards span {
+  display: grid;
+  place-items: center;
+  grid-row: 1/3;
+  width: 39px;
+  height: 39px;
+  border-radius: 11px;
+  background: var(--sea);
+  color: var(--ink);
+  font-size: 14px;
+}
+.practiceCards strong {
+  font-size: 17px;
+}
+.practiceCards small {
+  color: var(--gold);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.practiceCards em {
+  grid-column: 1/-1;
+  align-self: start;
+  font-style: normal;
+  font-size: 14px;
+  line-height: 1.25;
+  font-weight: 600;
+  padding-top: 5px;
+}
+@media (max-width: 760px) {
+  .practiceCards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .practiceCards button {
+    padding: 10px;
+  }
+}
+@media (max-width: 530px) {
+  .practiceCards {
+    grid-template-columns: 1fr;
+  }
+  .practiceTabs button {
+    font-size: 14px;
+  }
+  .practicePicker .space h2 {
+    font-size: 24px;
+  }
+  .practiceCards em {
+    display: none;
+  }
+  .practiceCards button {
+    grid-template-rows: auto auto;
+    min-height: 59px;
+    padding: 8px 10px;
+  }
+}
+@media (max-height: 500px) {
+  .sheet.practicePicker {
+    gap: 6px;
+    padding: 10px 13px;
+    max-height: calc(100dvh - 21px);
+  }
+  .practicePicker .space h2 {
+    font-size: 21px;
+  }
+  .practicePicker .space small,
+  .practicePicker p {
+    display: none;
+  }
+  .practicePicker .space button,
+  .practiceTabs button {
+    min-height: 35px;
+    font-size: 14px;
+    padding: 6px;
+  }
+  .practiceCards button {
+    padding: 9px;
+  }
+}
+
+.soloReport :is(p, h2, ol) {
+  margin: 0;
+}
+.soloReport ol {
+  display: grid;
+  gap: 3px;
+  padding: 0;
+  list-style: none;
+}
+.soloReport li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  border-radius: 9px;
+  padding: 9px 12px;
+  background: #183b5012;
+}
+.soloReport li.mine {
+  background: var(--sea);
+}
+.soloReport li span {
+  text-align: right;
+  font-size: 14px;
+}
+.soloReport .row button {
+  flex: 1;
+  padding-inline: 5px;
+}
+.soloReport .row {
+  gap: 9px;
+}
+@media (max-height: 480px) {
+  .sheet.soloReport {
+    padding: 11px 16px;
+    gap: 7px;
+    max-height: calc(100dvh - 24px);
+  }
+  .soloReport li {
+    padding: 4px 8px;
+    font-size: 14px;
+  }
+  .soloReport h2 {
+    font-size: 24px;
+  }
+}

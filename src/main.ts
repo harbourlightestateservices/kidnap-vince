@@ -1,3 +1,12 @@
+import {practiceList,practiceReport} from './quick-activity'
+import './practice-picker.css'
+import {lessonOverlay} from './lessonHud'
+import {downloadSheet,connectDownload} from './download'
+import {portable} from './assets'
+import {finishRun,latest,resumeButton,storeRun} from './nightSave'
+import type {LocalRoom} from './localRoom'
+import {readingGuide} from './festival'
+import { openStylist, restoreStyle } from './stylist'
 import { controlRing } from '../shared/struggle'
 import { tickCheck } from './struggle'
 import { rideLabel } from '../shared/fleet'
@@ -50,7 +59,7 @@ const esc = (s: string) =>
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
-let room: Room | undefined,
+let room: Room | LocalRoom | undefined,
   s: RoomState | null = null,
   me = '',
   code = '',
@@ -81,6 +90,8 @@ let linkCode =
     .replace(/[^A-Z0-9]/g, '')
     .slice(0, 6) || ''
 const svg: Record<string, string> = {
+  learn: 'M3 6l9-4 9 4-9 4-9-4m4 3v7q5 6 10 0V9m4-3v10',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   host: 'M12 4v16M4 12h16',
   join: 'M3 12h12m-5-5 5 5-5 5M13 3h7v18h-7',
   solo: 'M6 4v16l14-8z',
@@ -136,18 +147,18 @@ function home() {
   return `<section class="home">
  <div class="logo"><div class="ribbon">${icon('anchor')} BACHELOR PARTY</div>
  <h1><span>Kidnap</span> <strong>Vince</strong> <em>Simulator</em></h1></div>
- <p>Catch Vince, survive five events and dodge SWAT on the way to the wedding.</p>
+ <p>Catch Vince, choose your events and dodge SWAT on the way to the wedding.</p>
  <div class="actions">${[
    ['host', 'Host game'],
    ['join', 'Join game'],
    ['solo', 'Play solo'],
- ]
+ ].filter(([mode])=>!portable||mode==='solo')
    .map(
      ([a, t]) =>
        `<button class="action ${a}" data-go="${a}">${icon(a)}<span>${t}${a === 'solo' ? '' : '<small>' + (a === 'host' ? 'Private or public' : 'Browse or use a code') + '</small>'}</span>${icon('next')}</button>`,
    )
    .join('')}
- <div class="footer">${btn('settings', icon('settings') + ' Settings', 'flat')}<small>1–6 PLAYERS</small></div></div></section>
+ <div class="footer"><button class="flat learn" data-act="learn">${icon('learn')} How to play</button>${btn('settings', icon('settings') + ' Settings', 'flat')}${portable?'<small>SOLO · OFFLINE</small>':btn('download',icon('download')+' Download','flat')}</div></div></section>
  <div class="postmark"><b>STAG DAY</b><span>${icon('anchor')} 08:00 AM</span></div>
  <div class="load" id="load">${stage?.ready ? '' : 'Getting the crew together…'}</div>`
 }
@@ -196,13 +207,15 @@ function entry() {
   const modes = `<fieldset class="modes"><legend>Who can join?</legend>
  <label><input type="radio" name="visibility" value="private" checked><span>Private game</span><small>Invite link or code only</small></label>
  <label><input id="listed" type="radio" name="visibility" value="public"><span>Public game</span><small>Anyone can find it</small></label></fieldset>`
+  const saved=join?'':resumeButton(!host)
   const rooms = `<div class="directory"><div class="space"><h3>Public games</h3>${btn('refresh', 'Refresh', 'flat')}</div><div id="rooms" aria-live="polite"><p>Finding games…</p></div></div>`
   return `<section class="sheet entry ${join ? 'find' : ''}">${btn('back', icon('back') + ' Back', 'flat')}${banner(join && linkCode ? 'Crew invitation' : view === 'solo' ? 'One player' : 'Online multiplayer', view === 'solo' ? 'Play solo' : host ? 'Host a game' : 'Join a game')}
  <form id="entry"><label>Nickname<input id="nick" maxlength="18" required autocomplete="nickname" placeholder="Your nickname" value="${esc(nick)}"></label>
+ ${saved}
  ${host ? modes : ''}
  ${join ? `<label>Room code<input id="joincode" minlength="6" maxlength="6" required autocomplete="off" placeholder="ABC123" value="${esc(linkCode)}"></label>` : ''}
- ${btn('enter', trying ? 'Connecting…' : (join ? 'Join with code ' : 'Meet the crew ') + icon('next'), 'yellow wide', trying)}</form>
- ${join ? rooms : '<p>' + (host ? 'No account needed. Empty seats go to NPCs.' : 'Pick any friend. The other five play as NPCs.') + '</p>'}</section>`
+ ${btn('enter', trying ? 'Connecting…' : (join ? 'Join with code ' : saved?'New night ':'Meet the crew ') + icon('next'), 'yellow wide', trying)}</form>
+ ${join ? rooms : '<p>' + (host ? 'No account needed. Empty seats go to NPCs.' : 'Play on this device. Return here to continue from the last safe street.') + '</p>'}</section>`
 }
 let practiceStart = 0
 function settings() {
@@ -221,32 +234,38 @@ ${
     : ''
 }
 ${s && roomEnd ? '<small>Room time · <span data-room-time>' + roomTime() + '</span></small>' : ''}
-<a class="sourceLink" href="https://github.com/harbourlightestateservices/kidnap-vince" target="_blank" rel="noopener noreferrer">View source on GitHub ↗</a>
-</div><div class="row">${s ? btn('leave', 'Leave room', 'flat wide') : ''}${btn('close', 'Done', 'yellow wide')}</div></section></div>`
+${s&&!s.lesson&&s.phase!=='LOBBY' ? `<small class="savedNote">${s.solo?'Paused · ':''}${room&&'training' in room&&room.training!==undefined?'Solo practice · Your saved night stays untouched.':s.solo||s.host===me?(latest(s.solo)?.room===code?'Autosaved · Continue from the last safe street.':'Saves automatically on the street after the heist.'):'The host saves between events.'}</small>` : ''}
+<a class="sourceLink"  href="https://github.com/harbourlightestateservices/kidnap-vince" target="_blank" rel="noopener noreferrer">View source on GitHub ↗</a>
+</div>${room&&'training' in room&&room.training!==undefined?btn('moreActivities','Try another activity','blue wide'):''}
+<div class="row">${s ? btn('leave', 'Leave room', 'flat wide') : ''}${btn('close', 'Done', 'yellow wide')}</div></section></div>`
 }
 function lobby(a: RoomState) {
   const mine = a.players.find((p) => p.id === me),
     host = a.host === me,
     online = a.players.filter((p) => p.online),
     ready = online.every((p) => p.ready)
-  return `<section class="sheet lobby"><div class="space"><div><small>${a.solo ? 'SOLO RUN' : a.listed ? 'PUBLIC ROOM' : 'PRIVATE ROOM'}${roomEnd ? ' · <span data-room-time>' + roomTime() + '</span>' : ''}</small><h2 id="roomcode">${code}</h2></div>${a.solo ? '' : btn('copy', icon('copy') + ' Invite', 'blue')}${btn('settings', icon('settings') + '<span class="sr">Settings</span>', 'square')}</div>
- <div class="space"><h3>Choose your character</h3><small>${online.length} / 6</small></div>
+  return `<section class="sheet lobby"><div class="space"><div><small>${a.solo ? 'SOLO RUN' : a.listed ? 'PUBLIC ROOM' : 'PRIVATE ROOM'}${roomEnd ? ' · <span data-room-time>' + roomTime() + '</span>' : ''}</small><h2 id="roomcode">${a.solo?'Your crew':code}</h2></div>${a.solo ? '' : btn('copy', icon('copy') + ' Invite', 'blue')}${btn('settings', icon('settings') + '<span class="sr">Settings</span>', 'square')}</div>
+ <div class="space"><h3>Choose your character</h3>${btn('style', 'Customize', 'blue tailor', !mine || !stage?.ready)}<small>${online.length} / 6</small></div>
  <div class="crew">${a.players
    .map(
      (
        p,
        i,
      ) => `<button data-claim="${p.id}" class="card ${me === p.id ? 'selected' : ''}" style="--t:${colors[i]}" ${p.nick && p.id !== me ? 'disabled' : ''}>
- <div class="picture">${profile(p.id)}</div><b>${tag(p.id)}</b><small>${p.nick ? (p.ready ? '✓ ' : p.online ? '● ' : '○ ') + (p.id === me ? 'You' : esc(p.nick)) : 'Open · NPC'}</small></button>`,
+ <div class="picture">${profile(p.id)}</div><b>${tag(p.id)}</b><small>${p.nick ? (p.ready ? '✓ ' : p.online ? '● ' : '○ ') + (p.id === me ? 'You' : esc(p.nick)) : a.resume?.locked?.[i]?'Busted':'Open · NPC'}</small></button>`,
    )
    .join('')}</div>
- <div class="options"><label>NPC skill<select id="skill" ${host ? '' : 'disabled'}>${hostOptions.map((v, i) => `<option ${a.skill === i ? 'selected' : ''} value="${i}">${v}</option>`).join('')}</select></label>
+ ${a.resume?`<div class="resumeBrief"><strong>Continue · ${a.resume.events}/${a.resume.total} events</strong><span>${rideLabel(a.ride)} · ${costumes[a.outfit]}</span></div>`:` <div class="nightModes" role="group" aria-label="Night length">
+ ${([3,6,11] as const).map((size,j)=>`<button data-night="${size}" aria-pressed="${(a.night??6)===size}" ${host?'':'disabled'}><b>${['Quick','Medium','Long'][j]}</b><small>${['3 events','6 events','11 events'][j]}</small></button>`).join('')}
+ </div><div class="options"><label>NPC skill<select id="skill" ${host ? '' : 'disabled'}>${hostOptions.map((v, i) => `<option ${a.skill === i ? 'selected' : ''} value="${i}">${v}</option>`).join('')}</select></label>
  <label>${btn('quick', 'Quick start ' + (a.quick ? '✓' : '○'), a.quick ? 'blue' : '', !host)}</label>
- ${a.quick ? `<label>Ride<select id="quickride" ${host ? '' : 'disabled'}>${rides.map((v, i) => `<option value="${i}" ${a.ride === i ? 'selected' : ''}>${rideLabel(i)}</option>`).join('')}</select></label>` : '<small>5 events · 4 food stops</small>'}</div>
+ ${a.quick ? `<label>Ride<select id="quickride" ${host ? '' : 'disabled'}>${rides.map((v, i) => `<option value="${i}" ${a.ride === i ? 'selected' : ''}>${rideLabel(i)}</option>`).join('')}</select></label>` : '<small>Any order · Finish at home</small>'}</div>
  ${a.quick ? quickRide(a.ride) : ''}
+`}
+ ${a.solo&&!a.resume&&room&&'quickActivity' in room?btn('activities','Try an activity','blue wide',!mine):''}
  <div class="row">${btn('ready', mine?.ready ? '✓ Ready' : 'Ready up', mine?.ready ? 'blue' : 'yellow', !mine)}
  ${host ? btn('start', 'Start game ' + icon('next'), 'yellow', !ready) : '<small>Waiting for host</small>'}</div>
- <small>${a.quick ? 'Skip the polls with a random outfit and kit. All five events stay in.' : 'Vote for a ride, outfit and supply kit.'}</small></section>
+ <small>${a.resume?'Wallets, prizes and progress stay with each character.':a.quick ? 'Skip voting · Random outfit and kit · All 11 events on the map.' : 'Vote on gear, then choose any '+(a.night??6)+' of 11 events. Breaks are optional.'}</small></section>
  <div class="nameplate">${me ? tag(me) : 'Spectating'}${missing.includes(me) ? ' · stand-in' : ''}</div>`
 }
 function vote(a: RoomState) {
@@ -301,7 +320,7 @@ function body(a: RoomState) {
  }</div></div>
  ${a.players.map((p) => `<div class="score"><b>${tag(p.id)}</b><span>${p.passed ? '✓ Mission passed' : p.sentHome ? p.caught : 'Caught • ' + p.caught}</span><strong>${p.total}</strong></div>`).join('')}
  ${a.awards.map((v) => `<p>★ ${v}</p>`).join('')}
- <div class="row">${btn('leave', 'Main menu')}${a.host === me ? btn('rematch', 'Rematch', 'yellow') : '<small>Waiting for host</small>'}</div></section>`
+ <div class="row">${btn('leave', 'Main menu')}${room&&'training' in room&&room.training!==undefined?btn('moreActivities','Try another activity','yellow'):a.host === me ? btn('rematch', 'Rematch', 'yellow') : '<small>Waiting for host</small>'}</div></section>`
   if (ph === 'DRAFT') {
     if (stage) preparePrizes(stage.gl, [...a.hand, ...Object.values(a.draftPicks || {})])
     return draft(
@@ -416,6 +435,7 @@ function render() {
       ),
     }
   controls.set(s || undefined, me)
+  lessonOverlay(s)
   if (s?.phase === 'WORLD') {
     if (stage && s.world?.step === 'places') preparePrizes(stage.gl, s.hand)
     return
@@ -461,7 +481,7 @@ function updateRoomTime() {
   const minutes = remaining <= 60000 ? 1 : remaining <= 300000 ? 5 : 0
   if (minutes && minutes !== roomWarning) {
     roomWarning = minutes
-    notify(minutes === 1 ? 'Room closes in under a minute.' : 'Room closes in 5 minutes.')
+    notify((minutes === 1 ? 'Under a minute left. ' : 'Room closes in 5 min. ')+(s.host===me?'Continue from Host game after it closes.':'Rejoin with the host’s new code.'))
   }
 }
 async function roomServer(roomCode: string) {
@@ -479,7 +499,7 @@ async function roomServer(roomCode: string) {
   if (target.protocol !== 'https:') throw new SessionError('Could not connect to the room server.')
   return { origin: target.origin, remainingMs }
 }
-async function connect(retry = false) {
+async function connect(retry = false,resume=false) {
   if (trying || (closed && retry)) return
   const mine = ++version
   trying = true
@@ -489,22 +509,35 @@ async function connect(retry = false) {
       enterButton.disabled = true
       enterButton.textContent = code ? 'Finding room…' : 'Starting game…'
     }
-    const { origin, remainingMs } = await roomServer(code)
-    if (mine !== version) return
-    const api = new Client(origin)
     const seed = import.meta.env.DEV
       ? Number(new URLSearchParams(location.search).get('seed')) || undefined
       : undefined
     const scenario = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get('scenario')) : 0
+    const local=view==='learn'||(view==='solo'&&!scenario&&!code)
+    const save=resume?latest(local):undefined
+    if(resume&&!save)throw new SessionError('Could not read the saved night.')
     const opt = {
       nick,
       token,
       seed,
       scenario,
       solo: view === 'solo',
+      ...(save&&typeof save.data==='string'?{resume:save.data}:{}),
       listed: view === 'host' && ($('listed') as HTMLInputElement | null)?.checked === true,
     }
-    const r = code ? await api.joinById(code, opt) : await api.create('crew', opt)
+    let r:Room|LocalRoom,remainingMs=0
+    if(local){
+      const {LocalRoom}=await import('./localRoom')
+      if(mine!==version)return
+      r=new LocalRoom({nick,seed,readingGuide,lesson:view==='learn',restore:save&&typeof save.data!=='string'?structuredClone(save.data):undefined})
+      rtt=0
+    }else{
+      const service=await roomServer(code)
+      if(mine!==version)return
+      remainingMs=service.remainingMs
+      const api=new Client(service.origin)
+      r=code ? await api.joinById(code, opt) : await api.create('crew', opt)
+    }
     if (mine !== version) {
       r.leave()
       return
@@ -513,6 +546,14 @@ async function connect(retry = false) {
     roomEnd = remainingMs ? Date.now() + remainingMs : 0
     r.reconnection.enabled = false
     code = r.roomId
+    let failedSave=false
+    r.onMessage('checkpoint',(m:any)=>{
+      if(mine!==version||failedSave||!m?.data)return
+      if(!storeRun(m,r.roomId)){
+        failedSave=true
+        notify('Storage full. This night will only last while you play.')
+      }
+    })
     r.onMessage('welcome', (m: any) => {
       token = m.token
       lan = m.lan
@@ -524,8 +565,10 @@ async function connect(retry = false) {
     })
     r.onMessage('state', (m: { me: string; now: number; s: RoomState; speed: number }) => {
       if (mine !== version) return
+      if(m.s.phase==='RECAP'&&s?.phase!=='RECAP')finishRun(local,code)
       s = m.s
       me = m.me
+      restoreStyle(s, me, code, send)
       time0 = m.now + rtt * 0.5 * m.speed
       stamp = performance.now()
       speed = m.speed
@@ -553,6 +596,22 @@ async function connect(retry = false) {
         sound('squeak')
       }
       warning = stir
+      // Simulation frames always update the HUD. Serialising every piece
+      // of scenery here was expensive, particularly on mobile browsers.
+      if (s.phase==='WORLD'){
+        signature='WORLD'
+        render()
+        if ('training' in r && r.training!==undefined && !overlay.textContent){
+          const report=practiceReport(s,r.training,me)
+          if(report){
+            controls.release()
+            if(document.pointerLockElement)document.exitPointerLock()
+            overlay.innerHTML=report
+            overlay.querySelector<HTMLButtonElement>('[data-act=replayActivity]')?.focus()
+          }
+        }
+        return
+      }
       const k =
         JSON.stringify(s, (k, v) => (k === 'turn' && typeof v === 'number' ? 0 : v)) +
         String(s.players.find((p) => p.id === me)?.turn) +
@@ -587,11 +646,11 @@ async function connect(retry = false) {
     console.warn(e)
     if (retry && e instanceof RoomClosed) {
       leave(false)
-      notify('Room closed. Start a new game to play again.')
+      notify(latest(false)?'Room closed. Open Host game to continue this night.':'Room closed. Ask the host for a new code.')
     } else if (retry) reconnect()
     else {
       notify(
-        e instanceof SessionError ? e.message : 'Could not enter the room. Check the code and connection.',
+        e instanceof SessionError ? e.message : resume?'Could not reopen this save. Online saves require the same game release.':'Could not enter the room. Check the code and connection.',
       )
       code = ''
       room = undefined
@@ -601,7 +660,7 @@ async function connect(retry = false) {
     const button = ui.querySelector<HTMLButtonElement>('[data-act=enter]')
     if (button) {
       button.disabled = false
-      button.textContent = view === 'join' ? 'Join with code' : 'Meet the crew'
+      button.textContent = view === 'join' ? 'Join with code' : latest(view==='solo')?'New night':'Meet the crew'
     }
   }
 }
@@ -643,10 +702,10 @@ function leave(exit = true) {
   $('reconnect').textContent = ''
   linkCode = ''
   sessionStorage.removeItem('kvs.join')
-  history.replaceState({}, '', '/')
+  if(location.protocol!=='file:')history.replaceState({}, '', '/')
   render()
 }
-function enter() {
+function enter(resume=false) {
   if (trying) return
   nick = get('nick').trim().slice(0, 18)
   if (!nick) return notify('Choose a nickname.')
@@ -654,7 +713,7 @@ function enter() {
   if (view === 'join' && !/^[A-Z0-9]{6}$/.test(code)) return notify('Enter your six-character room code.')
   localStorage.setItem('kvs.nick', nick)
   closed = false
-  connect()
+  connect(false,resume)
 }
 function press(i: number) {
   if (
@@ -705,6 +764,50 @@ document.addEventListener('click', async (e) => {
     render()
     return
   }
+  if(a==='learn'&&!room&&!trying){
+    view='learn'
+    code=''
+    closed=false
+    await connect()
+    if(!room){view='menu';render()}
+    return
+  }
+  if ((a==='moreActivities'||a==='replayActivity')&&room&&'training' in room&&room.training!==undefined){
+    const previous=me,id=room.training,skill=room.game.s.skill,style=room.game.seat('local')?.style
+    leave()
+    view='solo'
+    closed=false
+    await connect()
+    if (room&&'quickActivity' in room){
+      room.send('act',{type:'claim',value:previous})
+      room.send('act',{type:'option',value:skill})
+      if(style)room.send('act',{type:'style',value:style})
+      if (a==='replayActivity'&&room.quickActivity(id))return
+      overlay.innerHTML=practiceList()
+    }
+    return
+  }
+  if (room&&'quickActivity' in room&&room.game.s.phase==='LOBBY') {
+    if (a==='activities'||d.activities!=null){
+      overlay.innerHTML=practiceList(+(d.activities??0))
+      overlay.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({preventScroll:true})
+      return
+    }
+    if(d.try!=null){
+      if(room.quickActivity(+d.try))overlay.innerHTML=''
+      return
+    }
+  }
+  if(s?.lesson&&b.dataset.lesson){
+    controls.release()
+    const action=b.dataset.lesson
+    if(action==='done'||action==='play'){
+      leave()
+      if(action==='play'){view='solo';render()}
+    }else if(room&&'tutorial' in room)room.send('lesson',s.lesson.page+(action==='skip'?1:action==='previous'?-1:0))
+    return
+  }
+  if (a === 'resume')return enter(true)
   if (a === 'refresh') return browse()
   if (d.room && view === 'join') {
     ;($('joincode') as HTMLInputElement).value = d.room
@@ -735,8 +838,14 @@ document.addEventListener('click', async (e) => {
     leave(false)
     return
   }
+  if(a==='download'&&!portable){
+    overlay.innerHTML=downloadSheet()
+    connectDownload()
+    return
+  }
   if (a === 'settings') {
     controls.release()
+    if(room&&'setPaused' in room)room.setPaused(true)
     overlay.innerHTML = settings()
     return
   }
@@ -749,12 +858,13 @@ document.addEventListener('click', async (e) => {
   if (a === 'back') {
     if (linkCode) {
       linkCode = ''
-      history.replaceState({}, '', '/')
+      if(location.protocol!=='file:')history.replaceState({}, '', '/')
     }
     view = 'menu'
     render()
   }
   if (a === 'close') {
+    if(room&&'setPaused' in room)room.setPaused(false)
     overlay.innerHTML = ''
   }
   if (a === 'leave') {
@@ -777,6 +887,8 @@ document.addEventListener('click', async (e) => {
   }
   if (d.standin) send('standin', d.standin)
   if (d.claim) send('claim', d.claim)
+  if (a === 'style' && stage && s?.phase === 'LOBBY') return openStylist(stage, send, notify)
+  if(d.night)send('option',{night:Number(d.night)})
   if (a === 'quick') send('option', a)
   if (a && ['ready', 'start', 'rematch', 'skip', 'fast'].includes(a)) send(a)
   if (a === 'random') send('setup', 'random')
@@ -825,8 +937,13 @@ window.addEventListener('keydown', (e) => {
     document.querySelector<HTMLButtonElement>('[data-act=tap]')?.click()
     return
   }
+  if(e.key==='Escape'&&overlay.querySelector('.soloReport')){
+    overlay.querySelector<HTMLButtonElement>('[data-act=moreActivities]')?.click()
+    return
+  }
   if (e.key === 'Escape') {
     if (document.pointerLockElement) document.exitPointerLock()
+    if(room&&'setPaused' in room)room.setPaused(false)
     overlay.innerHTML = ''
     return
   }
@@ -876,12 +993,12 @@ function timing() {
 }
 requestAnimationFrame(timing)
 const again = JSON.parse(sessionStorage.getItem('kvs.join') || 'null')
-if (again && (!linkCode || again.code === linkCode)) {
+if (!portable && again && (!linkCode || again.code === linkCode)) {
   code = again.code
   token = again.token
   nick = again.nick
   connect(true)
-} else if (linkCode) view = 'join'
+} else if (!portable&&linkCode) view = 'join'
 render()
 if (import.meta.env.DEV && stage) import('./dev').then((m) => m.debug(stage))
 

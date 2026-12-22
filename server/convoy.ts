@@ -1,3 +1,4 @@
+import { Navigation } from './navigation.ts'
 import { active, names } from '../shared/data.ts'
 import { capacity, arrival, dockable, rideOf, vehicleOf } from '../shared/fleet.ts'
 import { angle, boarder, clamp, dist, roadAim, separateFleet, toward, type Input } from '../shared/sim.ts'
@@ -7,7 +8,8 @@ import type { Street } from './street.ts'
 export class Convoy {
   private parkedSince = 0
   private waiting: number[] = []
-  constructor(public t: Street) {}
+  gps:Navigation
+  constructor(public t: Street) { this.gps=new Navigation(t) }
   get w() {
     return this.t.w
   }
@@ -15,6 +17,7 @@ export class Convoy {
     if (this.parkedSince) this.parkedSince += ms
   }
   start() {
+    this.gps.reset()
     const w = this.w
     this.waiting = []
     this.parkedSince = 0
@@ -37,6 +40,7 @@ export class Convoy {
     if (!this.parkedSince) this.parkedSince = this.t.now
   }
   reset(k: number) {
+    this.gps.reset(k)
     if (this.w.parkedFleet?.[k]) return
     Object.assign(this.w.fleet![k], this.w.starts![k], { slide: 0, speed: 0 })
     this.waiting[k] = 0
@@ -57,11 +61,25 @@ export class Convoy {
           const seat = p.seat >= 0 ? p.seat : p.lastSeat
           return seat !== undefined && Math.floor(seat / size) === k && active(t.s.players[j])
         })
-        if (!waiting) this.park(k)
+        if (!waiting&&!w.city) this.park(k)
         continue
       }
       const pad = t.pads[i],
         bot = !t.s.players[i].online
+      if (w.city) {
+        if (bot) this.gps.drive(k,i,dt)
+        else {
+          const u = t.now - pad.time < 410 ? pad : { ...pad, go: 0, steer: 0, brake: true,hold:false }
+          if (u.hold&&!u.brake&&u.go>=0&&Math.abs(u.steer)<.22) this.gps.drive(k,i,dt,true)
+          else {
+            this.gps.reset(k)
+            if(!k) w.wheel=u.steer
+            t.roll(v,{...u,steer:clamp(u.steer+(w.people[i].sway||0),-1,1)},dt,false,i)
+          }
+          if(w.incident) return
+        }
+        continue
+      }
       if (bot) {
         const q = arrival(w, k),
           gap = dist(v, q)
@@ -92,6 +110,7 @@ export class Convoy {
       }
     }
     separateFleet(w, rideOf(w), t.now)
+    if(w.city){t.syncSeats();return}
     // A stranded player has a generous recovery window after the first arrival.
     if (this.parkedSince && this.parkedSince + 45000 < t.now) {
       t.game.log('Roadside rescue', 4)

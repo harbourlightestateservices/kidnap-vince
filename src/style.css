@@ -1772,3 +1772,53 @@ header button {
     display: none;
   }
 }
+
+.lobby .nightModes {display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:0}
+.lobby .nightModes button {
+ display:grid;justify-items:center;gap:1px;border:1px solid #93adba;
+ padding:6px 2px;background:#e4eef1;box-shadow:none;border-radius:11px;
+ color:#143046;min-height:44px;min-width:0
+}
+.lobby .nightModes button b {font:900 18px/1 'Barlow Condensed', sans-serif;text-transform:uppercase}
+.lobby .nightModes button small{font:800 clamp(10px,1.8vw,12px)/1.25 'Nunito Sans', sans-serif;color:inherit;white-space:nowrap}
+.lobby .nightModes button[aria-pressed=true] {background:#ffce3b;border-color:#ac7918;box-shadow:0 3px 0 #b88527;opacity:1}
+.lobby .nightModes button:disabled{cursor:default}
+@media(max-height:610px) and (orientation:landscape){
+ .lobby .nightModes button {display:flex;gap:4px;justify-content:center;flex-wrap:wrap;align-items:center;min-height:32px;padding:3px}
+ .lobby .nightModes button b{font-size:15px}
+ .lobby > .crew{min-height:108px}
+ .lobby.sheet{overflow:auto; gap:4px}
+}
+
+.continueNight, .resumeBrief {
+  display:grid;
+  grid-template-columns:1fr;
+  align-items:center;
+  justify-items:start;
+  gap:5px;
+  text-align:left;
+  padding:14px 16px;
+  border-radius:14px;
+  background:#a5f2de;
+  border:2px solid var(--ink);
+  color:var(--ink);
+}
+.continueNight:hover:enabled{background:#84ebce}
+.continueNight b,.resumeBrief strong{
+  font:900 clamp(19px,3.4vh,26px)/1 'Barlow Condensed', sans-serif;
+  text-transform:uppercase;
+}
+.continueNight small,.resumeBrief span{
+  font:800 12px/1.26 'Nunito Sans',sans-serif;
+  text-transform:none;
+  letter-spacing:0;
+  color:#154654;
+}
+.savedNote{display:block;font-size:13px;line-height:1.34;text-transform:none;letter-spacing:0}
+
+.downloadMark{display:flex;gap:15px;align-items:center}
+.downloadMark img{border-radius:14px}
+.downloads p{font-size:14px;line-height:1.4}
+.downloads .fileGame{display:block;background:#183c55;color:#fff7df;text-align:center;padding:15px 7px;border-radius:11px;font-weight:900;text-decoration:none}
+.downloads .fileGame:hover,.downloads .fileGame:focus-visible{background:#255977}
+.downloads [hidden]{display:none}
