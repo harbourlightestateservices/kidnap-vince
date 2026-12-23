@@ -67,6 +67,8 @@ export class Buzz {
     if (!spot) return
     const p = w.people[i],
       key = spotKey(spot)
+    if (spot.kind === 'Dumpster' || spot.kind === 'Closet')
+      p.gesture = { kind: spot.kind, at: now, x: spot.x, z: spot.z }
     if(this.t.commerce.search(i,spot))return
     const searches = (w.searches ??= {})
     const fresh=!searches[key]
@@ -319,7 +321,9 @@ export class Buzz {
     if (rate > 0) {
       const credit = (w.susProgress || 0) + dt * rate
       const points = Math.floor(credit + 1e-9)
-      s.sus = Math.min(100, s.sus + points)
+      const before = s.sus
+      s.sus = Math.min(100, before + points)
+      this.t.side.recordClock(s.sus - before, before)
       w.susProgress = s.sus === 100 ? 0 : Math.max(0, credit - points)
     }
     for (const [i, p] of w.people.entries()) {

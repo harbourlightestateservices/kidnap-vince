@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { practice } from '../shared/festival'
 import workout, {
+  activeTime,
   bell,
   rowRest,
   setTime,
@@ -9,7 +10,8 @@ import workout, {
   type Workout,
 } from '../shared/festival/workout'
 import type { ViewFrame } from '../src/festival/view'
-import { GymInput, stationTime } from '../src/festival/workout-input'
+import create, { gymSeat } from '../src/festival/workout'
+import { available, GymInput, stationTime } from '../src/festival/workout-input'
 
 function game(plan: Exercise) {
   const m = practice(52, workout.duration)
@@ -39,6 +41,82 @@ function game(plan: Exercise) {
   return { f, controls, tick, sent, p: data.players[0] }
 }
 describe('Gym timing and gestures', () => {
+  it('lets spectators follow a participating athlete without gaining their controls', () => {
+    const { f, sent } = game('row')
+    f.event.data.mask = 0b101001
+    f.follow = 5
+    expect(gymSeat(f)).toBe(0)
+    f.me = -1
+    expect(gymSeat(f)).toBe(5)
+    expect(available(f)).toBe(false)
+    create().key!(f, 'Space', true)
+    expect(sent).toEqual([])
+    f.event.data.mask = 0b001000
+    expect(gymSeat(f)).toBe(3)
+    f.event.data.mask = 0
+    expect(gymSeat(f)).toBe(-1)
+  })
+  it('keeps the last instant of a set playable until the room closes it', () => {
+    const { f, tick } = game('wall')
+    tick(activeTime - 45)
+    expect(available(f)).toBe(true)
+    tick(activeTime)
+    expect(available(f)).toBe(false)
+  })
+  it('starts a queued pull exactly at the earlier catch after two gold strokes', () => {
+    const { controls, f, tick, p } = game('row')
+    const s = p.station!
+    if (s.type !== 'row') throw Error('Expected row')
+    controls.startRow(f)
+    tick(s.held + s.target)
+    controls.endRow(f, 'release')
+    tick(s.at + rowRest)
+    controls.startRow(f)
+    tick(s.held + s.target)
+    controls.endRow(f, 'release')
+    const release = s.at
+    controls.startRow(f)
+    tick(release + 535)
+    expect(stationTime(f)).toBeLessThan(release + 560)
+    expect(controls.queued).toBe(true)
+    tick(release + 560)
+    expect(s.held).toBe(release + 560)
+  })
+  it('makes the fast rebound available only after the room confirms the catch', () => {
+    const { f, tick, p } = game('wall')
+    Object.assign(p.station!, { last: 5, clean: true, at: 100, throws: 1 })
+    tick(1300)
+    expect(stationTime(f)).toBeLessThan(1310)
+    tick(1310)
+    expect(stationTime(f)).toBe(1395)
+  })
+  it('accepts the first ready throw even if the display loses its lead between shots', () => {
+    const { f, tick, p, sent } = game('wall')
+    const view = create()
+    view.key!(f, 'Space', true)
+    view.key!(f, 'Space', false)
+    tick(900)
+    Object.assign(p.station!, { last: 5, clean: true })
+    tick(1310)
+    f.time = f.event.elapsed
+    view.key!(f, 'Space', true)
+    expect(sent).toEqual(['wall:0:0:0', 'wall:0:0:0'])
+    expect(p.station).toMatchObject({ throws: 2 })
+  })
+  it('clears an orphaned pull when the phone intercepted the cancel packet', () => {
+    const { f, tick, controls, p, sent } = game('row')
+    controls.startRow(f)
+    tick(620)
+    f.interrupted = true
+    controls.cancel(f)
+    tick(700)
+    expect(available(f)).toBe(false)
+    f.interrupted = false
+    tick(810)
+    expect(sent).toEqual(['row:0:pull', 'row:0:cancel'])
+    expect(p.station).toMatchObject({ held: -1, strokes: 0 })
+    expect(p.misses).toBe(0)
+  })
   it('allows players to read the next instruction before punching', () => {
     const { controls, f, tick, sent } = game('box')
     tick(2050)

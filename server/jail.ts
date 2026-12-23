@@ -2,22 +2,28 @@ import { detectionFactor } from '../shared/loadout.ts'
 import { active, names, type RoomState } from '../shared/data.ts'
 import { place, precinct } from '../shared/city.ts'
 import { impaired } from '../shared/buzz.ts'
-import { capacity, rideOf } from '../shared/fleet.ts'
+import { capacity, rideOf, vehicleOf } from '../shared/fleet.ts'
 import { speedFactor } from '../shared/party.ts'
 import { angle, boarder, clamp, dist, toward, type Point, type World } from '../shared/sim.ts'
 import {
+  breaker,
   cellDoor,
   contact,
+  entryLane,
+  hatch,
   intercom,
   patrols,
   passTo,
   posts,
+  trays,
   sight,
-  exitDoor,
+  escapeDoor,
   inBeam,
   jailAction,
+  jailAssist,
   jailFloor,
   keyRacks,
+  pickupDriver,
   type JailState,
 } from '../shared/jail.ts'
 import type { Street } from './street.ts'
@@ -26,6 +32,7 @@ export class Jail {
   private outside: (Point & { seat: number; yaw: number; pitch: number })[] = []
   private paths: { points: Point[]; remaining: number }[] = []
   private looking = [0, 0]
+  private lastTick = 0
   private room?: World
   constructor(private t: Street) {}
 
@@ -82,11 +89,12 @@ export class Jail {
     this.room.until = this.t.now + 3600
   }
 
-  private pavement(i: number) {
+  private pavement(i: number, pickup?: number) {
     const { w, now } = this.t
     const door = place(precinct)
+    const x = pickup === undefined ? door.x : vehicleOf(w, w.people[pickup].seat).x
     Object.assign(w.people[i], {
-      x: door.x + (i - 2.5) * 0.851,
+      x: x + (i - 2.5) * 0.851,
       z: door.road - 8.2,
       seat: -1,
       inside: false,
@@ -150,7 +158,7 @@ export class Jail {
     Object.assign(actor, {
       ...p,
       x: 13.625 + ((i - current.leader + 6) % 6) * 0.95,
-      z: -135.1,
+      z: entryLane,
       seat: -1,
       kart: -1,
       inside: false,
@@ -171,42 +179,51 @@ export class Jail {
   // continue to come from the live road actor rather than a snapshot.
   private refresh() {
     const floor = this.room!
+    floor.jail!.pickup = pickupDriver(this.t.w, this.t.s)
     for (const i of floor.jail!.members!) {
       const { phone, buzz, sway, boostUntil, stumble, ring } = this.t.w.people[i]
       Object.assign(floor.people[i], { phone, buzz, sway, boostUntil, stumble, ring })
     }
   }
 
-  private release(j: JailState, success: boolean, message: string) {
+  private release(j: JailState, success: boolean, message: string, pickup?: number) {
     const { w, s } = this.t,
       guests = w.city?.guests
     w.jailVisited = w.city?.outing ?? w.trip
     for (const i of j.members!) {
       if (guests?.[i]?.place === precinct) delete guests[i]
-      this.pavement(i)
+      this.pavement(i, pickup)
       this.t.party.feed(i, message)
     }
     if (success)
       for (const i of j.prisoners) {
         if (!active(s.players[i])) continue
-        this.pavement(i)
-        this.t.party.feed(i, 'Free again · Central lockup')
+        this.pavement(i, pickup)
+        this.t.party.feed(i, pickup === undefined ? 'Free again · Central lockup' : 'Free again · Pickup bay')
       }
+    if (pickup !== undefined) this.t.party.feed(pickup, message)
     this.resetPads(success ? [...j.members!, ...j.prisoners] : j.members)
     this.paths = []
     this.room = undefined
   }
 
-  private divert(j: JailState, by: number, knock = false) {
+  private divert(j: JailState, by: number, call: JailState['call'] = 'intercom') {
     const { now } = this.t
+    const p = this.world.people[by]
+    const target = call === 'pipes' ? cellDoor : call === 'bell' ? hatch : intercom
+    p.gesture = { kind: call === 'intercom' ? 'radio' : 'knock', at: now, ...target }
+    j.call = call
+    j.caller = by
     j.radioUntil = now + 7000
     j.rearm = now + 9450
-    if (knock) j.knocked = true
-    this.announce(names[by] + (knock ? ' rattled the pipes' : ' paged the guards') + ' • 7 seconds')
+    if (call === 'pipes') j.knocked = true
+    const act =
+      call === 'pipes' ? ' rattled the pipes' : call === 'bell' ? ' rang for doughnuts' : ' paged the guards'
+    this.announce(names[by] + act + ' • 7 seconds')
   }
 
-  // Captives keep spectating. They can trigger one timed distraction as a group,
-  // even in a six-human room where there is no NPC to take over.
+  // The cell shares one pipe rattle. During the escape each captive gets
+  // one chance to call everyone down low without steering another player.
   knock(i: number) {
     const { s, now } = this.t,
       w = this.world,
@@ -214,19 +231,25 @@ export class Jail {
     if (
       !j ||
       (this.room && this.suspended) ||
-      j.opened ||
-      j.knocked ||
-      j.rearm ||
       now >= j.deadline ||
       !j.prisoners.includes(i) ||
       !s.players[i].caught ||
       !s.players[i].online
     )
       return
-    this.divert(j, i, true)
+    const assist = jailAssist(j, i)
+    if (assist === 'pipes') this.divert(j, i, 'pipes')
+    if (assist === 'duck') {
+      ;(j.ducked ??= []).push(i)
+      j.duckUntil = now + 3500
+      this.announce(names[i] + ' called duck • low for 3.5s')
+    }
   }
 
   input(i: number, use?: string) {
+    // Stale lockup packets can arrive through the ordinary street handler
+    // while a raid owns the controls. The projected world still says road.
+    if (this.room && this.suspended) return
     const { s, now } = this.t,
       w = this.world,
       p = w.people[i],
@@ -244,6 +267,14 @@ export class Jail {
     if (!j) return this.enter(i)
     if (now >= j.deadline) return
     switch (use) {
+      case 'jailCap':
+        j.cap = i
+        p.gesture = { kind: 'pick', at: now, ...hatch }
+        this.announce(names[i] + ' is on delivery • walk to fool the guards')
+        break
+      case 'jailBell':
+        this.divert(j, i, 'bell')
+        break
       case 'jailRadio':
         this.divert(j, i)
         break
@@ -256,24 +287,37 @@ export class Jail {
         )
           this.divert(j, j.radioBot)
         break
-      case 'jailKey':
-        if (!j.dropped && now >= j.radioUntil) return
+      case 'jailKey': {
+        if (!j.dropped && j.cap !== i && now >= j.radioUntil) return
+        const bluff = !j.dropped && j.cap === i && j.caller !== i && now < j.radioUntil
+        if (bluff) {
+          j.bluff = true
+          j.radioUntil += 3000
+          j.rearm += 3000
+        }
         j.dropped = false
         j.carrier = i
-        this.announce(names[i] + (j.opened ? ' is leading the escape' : ' has the key'))
+        p.gesture = { kind: 'key', at: now, x: j.key.x, z: j.key.z }
+        this.announce(
+          names[i] + (j.opened ? ' is leading the escape' : bluff ? ' fooled them • +3s' : ' has the key'),
+        )
         break
+      }
       case 'jailPass': {
         const to = passTo(w, i, s)
         if (to < 0) return
         j.carrier = to
+        p.gesture = { kind: 'key', at: now, x: w.people[to].x, z: w.people[to].z }
         this.announce(names[i] + ' passed the key to ' + names[to])
         break
       }
       case 'jailCut':
+        p.gesture = { kind: 'switch', at: now, ...breaker }
         j.darkUntil = now + 8000
         this.announce('Backup lights • shorter beams for 8 seconds')
         break
       case 'jailOpen':
+        p.gesture = { kind: 'unlock', at: now, ...cellDoor }
         j.opened = true
         j.openedAt = now
         this.paths = j.prisoners.map((n) => {
@@ -287,6 +331,11 @@ export class Jail {
         break
       case 'jailExit':
         this.finish(j, true)
+        break
+      case 'jailBay':
+        // The driver can pull away between seeing the prompt and pressing it.
+        if (j.pickup !== undefined && pickupDriver(this.t.w, s) === j.pickup)
+          this.finish(j, true, [], j.pickup)
         break
       case 'jailReturn':
         this.drop(i)
@@ -311,14 +360,18 @@ export class Jail {
       pitch: p.pitch,
     }))
     w.jailVisited = w.city?.outing ?? w.trip
+    // A single seeded draw rotates the watch and places the key. Rejoining
+    // never rerolls a floor or consumes another draw from the night.
+    const shift = game.pick(keyRacks.length * patrols[0].length)
     const j: JailState = (w.jail = {
       leader,
       members: this.room ? [leader] : undefined,
+      pickup: this.room ? pickupDriver(this.t.w, s) : undefined,
       started: now,
       deadline: now + 55000,
       prisoners: s.players.flatMap((a, i) => (a.caught && !a.sentHome && !a.passed ? [i] : [])),
       guards: patrols.map((path, k) => {
-        const index = (2 * k + w.trip) % path.length,
+        const index = (2 * k + w.trip + (w.city ? Math.floor(shift / keyRacks.length) : 0)) % path.length,
           next = (index + 1) % path.length
         return { ...path[index], yaw: toward(path[index], path[next]), next }
       }),
@@ -328,19 +381,24 @@ export class Jail {
       dropped: false,
       openedAt: 0,
       exposure: w.people.map(() => 0),
-      key: keyRacks[game.pick(keyRacks.length)],
+      key: keyRacks[shift % keyRacks.length],
       carrier: -1,
       opened: false,
       radioUntil: 0,
       rearm: 0,
     })
     this.looking = [0, 0]
+    this.lastTick = now
     if (!this.room)
       w.fleet!.forEach((v) => {
         v.speed = v.slide = 0
       })
     w.people.forEach((p, i) => {
       const captive = j.prisoners.indexOf(i)
+      // Fill from the sightline through the lock. Even with one person
+      // inside the first-person approach to the door shows who needs help.
+      const x = captive < 0 ? 13.625 + ((i - leader + 6) % 6) * .95 : [24.2,23.2,22.2,25.2,21.2][captive]
+      const z = captive < 0 ? entryLane : -146.3
       Object.assign(p, {
         seat: -1,
         kart: -1,
@@ -350,10 +408,10 @@ export class Jail {
         stance: undefined,
         lift: 0,
         jumpAt: undefined,
-        yaw: captive < 0 ? -1.65 : Math.PI,
+        yaw: captive < 0 ? -1.65 : toward({x,z},cellDoor),
         pitch: -0.12,
-        x: captive < 0 ? 13.625 + ((i - leader + 6) % 6) * 0.95 : 21 + captive,
-        z: captive < 0 ? -135.1 : -146.3,
+        x,
+        z,
       })
     })
     this.resetPads()
@@ -396,7 +454,8 @@ export class Jail {
       const path = patrols[k],
         diverted = !!j.radioUntil
       g.range = now < j.darkUntil ? 3.1 : sight
-      let to = diverted ? posts[k] : path[g.next!]
+      const bell = j.call === 'bell'
+      let to = diverted ? (bell ? trays[k] : posts[k]) : path[g.next!]
       if (!diverted && dist(g, to) < 0.05) {
         this.looking[k] = now + 720
         g.next = (g.next! + 1) % path.length
@@ -406,7 +465,9 @@ export class Jail {
       const gap = dist(g, to)
       const face =
         diverted && gap < 0.05
-          ? toward(g, { x: 16, z: -140.55 })
+          ? bell
+            ? Math.PI
+            : toward(g, { x: 16, z: -140.55 })
           : wait
             ? g.z < -142
               ? 0
@@ -428,6 +489,8 @@ export class Jail {
   private support(j: JailState, dt: number) {
     const { s } = this.t,
       w = this.world
+    if (j.cap !== undefined && (!s.players[j.cap].online || (j.members && !j.members.includes(j.cap))))
+      delete j.cap
     if (!s.players[j.leader].online || (j.members && !j.members.includes(j.leader))) {
       const next = s.players.findIndex(
         (a, i) => a.online && active(a) && (!j.members || j.members.includes(i)),
@@ -445,7 +508,7 @@ export class Jail {
     j.radioBot = s.players.findIndex((a) => !a.online && !a.nick && active(a))
     if (j.radioBot < 0) return
     const p = w.people[j.radioBot],
-      to = { x: 8.95, z: -135.2 }
+      to = { x: 8.95, z: entryLane }
     const gap = dist(p, to)
     p.yaw = toward(p, gap > 0.03 ? to : intercom)
     if (gap <= 0.03 || dt <= 0 || impaired(p, this.t.now)) return
@@ -461,12 +524,15 @@ export class Jail {
     const { now } = this.t,
       w = this.world,
       leader = w.people[j.carrier]
-    const gathering = leader && dist(leader, exitDoor) < 1.85
+    const gathering = leader && dist(leader, escapeDoor(j, leader)) < 1.85
+    if (j.duckUntil && now >= j.duckUntil) delete j.duckUntil
+    const low = leader?.stance === 'crouch' || !!j.duckUntil
     j.prisoners.forEach((i, k) => {
       const p = w.people[i],
         trail = this.paths[k],
         path = trail.points
       p.speed = 0
+      p.stance = low ? 'crouch' : undefined
       if (!leader) return
       const gap = dist(path.at(-1) ?? p, leader)
       if (gap > 0.01) {
@@ -474,8 +540,8 @@ export class Jail {
         path.push({ x: leader.x, z: leader.z })
       }
       if (now < j.openedAt + 350 + k * 130) return
-      const spacing = (gathering ? 0.23 : 0.76) * (k + 1)
-      let budget = Math.min(5.1 * dt, trail.remaining - spacing)
+      const spacing = (gathering ? 0.23 : low ? 0.52 : 0.76) * (k + 1)
+      let budget = Math.min((low ? 4.05 : 5.1) * dt, trail.remaining - spacing)
       while (budget > 0 && path.length) {
         const to = path[0],
           gap = dist(p, to),
@@ -497,6 +563,8 @@ export class Jail {
       j = w.jail
     if (!j) return false
     const fullParty = !j.members
+    const elapsed = now - this.lastTick
+    this.lastTick = now
     if (j.members) {
       for (const i of [...j.members]) {
         if (!s.players[i].online || !active(s.players[i]) || this.t.w.city?.guests?.[i]?.session !== -1)
@@ -509,13 +577,17 @@ export class Jail {
       if (this.suspended) {
         // A room-wide emergency may interrupt the rescue. Keep every local
         // timer, including an active diversion, frozen until the road resumes.
-        const ms = dt * 1000
+        // Wall clocks may advance farther than the capped movement step.
+        const ms = elapsed
         j.started += ms
         j.deadline += ms
         if (j.openedAt) j.openedAt += ms
+        if (j.duckUntil) j.duckUntil += ms
         if (j.darkUntil) j.darkUntil += ms
         if (j.radioUntil) j.radioUntil += ms
         if (j.rearm) j.rearm += ms
+        w.until += ms
+        for (const p of w.people) if (p.gesture) p.gesture.at += ms
         this.looking = this.looking.map((n) => (n ? n + ms : 0))
         return false
       }
@@ -534,10 +606,16 @@ export class Jail {
     if (j.opened) this.escort(j, dt)
     const seen: number[] = []
     w.people.forEach((p, i) => {
+      // The private lockup has its own projected copies of the drivers.
+      if (p.gesture && now - p.gesture.at > 1300) delete p.gesture
       const rescuer = active(s.players[i]) && (!j.members || j.members.includes(i))
       if (!rescuer && !(j.opened && j.prisoners.includes(i) && p.z > cellDoor.z)) return
       const visible = j.guards.some((g) => inBeam(g, p))
-      const rate = ((p.stance ? 50 : p.speed > 5.2 ? 115 : 86) + s.sus * 0.14) * detectionFactor(s, i)
+      const cover = (j.cap === i && p.speed <= 5.2) || (!rescuer && !!j.duckUntil)
+      const rate =
+        ((p.stance ? 50 : p.speed > 5.2 ? 115 : 86) + s.sus * 0.14) *
+        detectionFactor(s, i) *
+        (cover ? 0.3 : 1)
       j.exposure[i] = j.guards.some((g) => dist(g, p) < contact)
         ? 100
         : clamp(j.exposure[i] + dt * (visible ? rate : -70), 0, 100)
@@ -556,18 +634,23 @@ export class Jail {
     return fullParty
   }
 
-  private finish(j: JailState, success: boolean, seen: number[] = []) {
+  private finish(j: JailState, success: boolean, seen: number[] = [], pickup?: number) {
     const { s, game, now } = this.t,
       w = this.world,
       elapsed = now - j.started
     const caught = seen.filter((i) => !j.prisoners.includes(i))
     delete w.jail
     if (success) {
+      if (pickup !== undefined) game.creditMoment(pickup, 'rescue')
+      for (const [i, player] of s.players.entries())
+        if (active(player) && (!j.members || j.members.includes(i)) && !j.prisoners.includes(i))
+          game.creditMoment(i, 'rescue')
       for (const i of j.prisoners) {
         const a = s.players[i],
           p = this.t.w.people[i]
         if (a.sentHome || a.passed) continue
         a.caught = ''
+        game.creditMoment(i, 'freed')
         a.last = 'Rescued'
         p.tag = ''
         delete p.arrestedAt
@@ -577,7 +660,10 @@ export class Jail {
       s.fastMode = false
     }
     const message = success
-      ? 'Rescued ' + j.prisoners.map((i) => names[i]).join(' & ')
+      ? 'Rescued ' +
+        j.prisoners.map((i) => names[i]).join(' & ') +
+        (j.bluff ? ' • Doughnut bluff' : '') +
+        (pickup !== undefined ? ' • ' + names[pickup] + ' pickup' : '')
       : caught.length
         ? 'Caught • ' + caught.map((i) => names[i]).join(' & ')
         : seen.length
@@ -585,10 +671,12 @@ export class Jail {
           : now >= j.deadline
             ? 'Lockdown • rescue failed'
             : 'Rescue aborted'
-    this.announce(message)
-    game.log(message, success ? 4 : seen.length ? 12 : 2)
+    const sus = s.sus
+    game.log(message, success ? 4 - (j.bluff ? 2 : 0) - (pickup !== undefined ? 2 : 0) : seen.length ? 12 : 2)
+    const result = message + ' • +' + Math.round((s.sus - sus) * 100) / 100 + ' Sus'
+    this.announce(result)
     if (j.members) {
-      this.release(j, success, message)
+      this.release(j, success, result, pickup)
       if (!game.live.length) game.recap()
       return
     }

@@ -1,20 +1,26 @@
 import { snowPose } from './freestyle'
 import * as T from 'three'
-import type { Rider } from '../../shared/festival/alpine'
+import { tension, type Rider } from '../../shared/festival/alpine'
+import { recovery } from '../../shared/festival/alpine-water'
+import { crossWind, deployment, standUp } from '../../shared/festival/alpine-flight'
 import {
   altitude,
   bend,
   clamp,
   curve,
   flight,
+  fork,
   heading,
   lipHeight,
+  powder,
   runAt,
   sample,
   snow,
   surface,
-  surfCrest,
+  foamLine,
+  curlAt,
   towDistance,
+  towLead,
   wakeRidge,
   water,
   type Run,
@@ -22,6 +28,7 @@ import {
 import { ModelKit } from './kit'
 import { Landscape, track } from './alpine-land'
 import { Course } from './alpine-course'
+import { Tracks } from './alpine-tracks'
 import { Athlete, Equipment, type MountainFrame } from './alpine-rider'
 
 const { sin, cos, abs, atan, PI, max, min } = Math
@@ -33,6 +40,8 @@ export interface Projected {
 export interface FrameGuide {
   me: Rider
   target: Projected
+  option?: Projected
+  rider?: { top: Projected; deck: Projected }
   tags: { i: number; point: Projected }[]
   lift: boolean
 }
@@ -61,7 +70,7 @@ class Drift {
     this.spray.instanceMatrix.setUsage(T.DynamicDrawUsage)
     scene.add(this.spray)
   }
-  draw(p: Rider, t: number, quiet: boolean) {
+  draw(p: Rider, t: number, quiet: boolean, seed: number, eye: T.Vector3) {
     const r = this.r,
       mesh = this.spray,
       g = this.pin
@@ -69,37 +78,51 @@ class Drift {
     const hit = t - p.hit * 0.001
     const impact = hit >= 0 && hit < 0.57
     const waterRun = water(r)
+    const lead = r.stop === 54 ? towLead(r, p.s, p.x, p.y) : towDistance
     const spray = 1 - curve(p.y / 0.14)
     const cut = r.stop === 53 ? sin(PI * curve((t - p.move * 0.001) / 0.67)) : 0
-    const splash = r.stop === 54 && p.landed !== undefined ? 1 - curve((t - p.landed * 0.001) / 0.61) : 0
+    const splash = waterRun && p.landed !== undefined ? 1 - curve((t - p.landed * 0.001) / 0.61) : 0
+    const wipe = waterRun ? recovery(p, t * 1000) : 0
+    const depth = powder(r, p.s, p.x)
+    const wind = flight(r) ? crossWind(r, seed, p.s, t * 1000) : 0
     for (let j = 0; j < mesh.count; j++) {
       const a = sample(r.stop, j),
         b = sample(r.stop, j + 203),
         c = sample(r.stop, j + 512)
-      const u = (t * (flight(r) ? 1.23 : 1.69) + a) % 1
+      const breaking = r.stop === 53 && j % 3 === 0
+      const rate = breaking ? 1 / (0.68 + 0.21 * b) : flight(r) ? 1.23 : 1.69
+      const u = (t * rate + a) % 1
       const shape = sin(PI * u)
       const side = b > 0.5 ? 1 : -1
       const d = 0.017 + 0.078 * b
       if (flight(r)) {
         const s = p.s + 35 - u * 40
-        g.position.set(bend(r, p.s) + p.x + side * (2 + 12 * c), altitude(r, p.s) + p.y + 13 * (b - 0.5), -s)
+        g.position.set(bend(r, p.s) + p.x + side * (2 + 12 * c) + u * wind, altitude(r, p.s) + p.y + 13 * (b - 0.5), -s)
         g.scale.set(0.013, 0.013, (r.stop === 59 ? 0.883 : 0.36) * shape)
-        g.rotation.set(-0.23, -heading(r, p.s), 0, 'YXZ')
-      } else if (r.stop === 53 && j % 3 === 0) {
-        const s = p.s + c * 28 - 8
-        const crest = surfCrest(s, t)
-        const curl = 0.16 + 0.84 * curve(0.5 + 0.68 * sin(s * 0.084 - t * 0.38))
-        const x = crest - 0.31 + curl * (0.98 + u + b * 0.23)
+        g.rotation.set(-0.23, -heading(r, p.s) + wind * 0.062, 0, 'YXZ')
+      } else if (breaking) {
+        // Recycle each drop only after it has fallen behind the camera.
+        // Its trajectory starts at the crest's position at launch.
+        const s = 28 * (Math.floor((p.s + 20) / 28 - c) + c)
+        const launch = t - u / rate
+        const strength = curlAt(s, launch)
+        const crest = foamLine(s, launch, strength)
+        const curl = 0.113 + 0.887 * strength
+        const x = crest + curl * (0.04 + u * (0.61 + b * 0.61))
         g.position.set(
           bend(r, s) + x,
-          surface(r, s, crest, t) + curl * (0.42 + shape * (0.25 + 0.63 * b)),
+          surface(r, s, crest, launch) + (1 - u) * (1.14 * curl + 4.905 * u / (rate * rate)),
           -s,
         )
         g.rotation.set(0, 0, u * 1.9 - 0.8)
-        g.scale.set(0.42, 1, 0.63).multiplyScalar(d * shape * (0.4 + curl))
+        const fade = curve((p.s + 20 - s) / 3.5)
+        // A first-person rider can pass right through the spray. Bound
+        // its angular size to keep the next opening visible.
+        const size = min(0.011 * g.position.distanceTo(eye), d * shape * (0.14 + 1.31 * curl) * fade)
+        g.scale.set(0.43, 1, 0.52).multiplyScalar(size)
       } else if (r.stop === 54 && j % 4 === 0) {
         const trail = 2.89 + u * 5.27
-        const s = p.s + towDistance - trail
+        const s = p.s + lead - trail
         const x = side * (wakeRidge(trail) - 0.52 + c * 0.96)
         g.position.set(bend(r, s) + x, surface(r, s, x, t, trail) + shape * (0.17 + 0.65 * b), -s)
         g.rotation.set(0.7, 0, 0)
@@ -109,12 +132,16 @@ class Drift {
         const tail = surf ? 0.68 : 0.12
         const age = u * (surf ? 0.46 : 0.279)
         const s = p.s - tail - age * p.speed
-        const burst = 0.61 * cut + 0.85 * splash + (0.41 * abs(p.vx)) / r.steer
+        const burst = 0.61 * cut + 0.85 * splash + (0.53 * abs(p.vx)) / r.steer + 1.32 * wipe
         const x = p.x - p.vx * age * 0.87 + side * ((surf ? 0.22 : 0.594) + u * (0.13 + 0.54 * c + burst))
-        const y = surface(r, s, x, t, towDistance + p.s - s)
+        const y = surface(r, s, x, t, lead + p.s - s)
         g.position.set(bend(r, s) + x, y + shape * (0.047 + c * (0.16 + 0.61 * burst)), -s)
         g.rotation.set(0.49 - u, side * (0.31 + 0.69 * burst), 0)
-        g.scale.set(0.56, 0.51, 2.28 + 0.85 * burst).multiplyScalar(spray * d * shape * (0.84 + burst))
+        // A wipeout throws spray back towards the chase camera. Taper
+        // those droplets as they pass the eye so they leave a clear view.
+        const mist = 1 - curve((p.s - s - 1.58) / 1.87)
+        g.scale.set(0.49, 0.62, 1.48 + 0.43 * burst)
+          .multiplyScalar(spray * mist * d * shape * (0.72 + 0.37 * burst))
       } else if (snow(r) && j % 4 === 0) {
         g.position.set(
           bend(r, p.s) + p.x + 13 * side * c,
@@ -124,11 +151,12 @@ class Drift {
         g.scale.setScalar(0.029 * shape)
       } else {
         const s = p.s - 4 * u
-        const offset = side * (0.34 + u * (0.73 + 1.43 * b)) - p.vx * u * 0.22
-        const y = shape * (0.21 + c * (0.427 + abs(p.vx) * 0.078) + (impact ? 1.874 : 0))
-        g.position.copy(track(r, s, p.x + offset, 0.19 + y, t))
+        const offset = side * (0.34 + u * (0.73 + 1.43 * b + depth * 0.68)) - p.vx * u * 0.22
+        const y = shape * (0.21 + c * (0.427 + abs(p.vx) * 0.078 + depth * 0.92) + (impact ? 1.874 : 0))
+        const x = p.x + offset
+        g.position.set(bend(r, s) + x, surface(r, s, x, t) + 0.19 + y, -s)
         g.rotation.set(0.262, 0, -side * u)
-        g.scale.setScalar(shape * d * 0.76 * (p.y > 0.43 ? 0 : 1))
+        g.scale.setScalar(shape * d * (0.76 + depth * 0.46) * (p.y > 0.43 ? 0 : 1))
         g.scale.y *= 1.61
       }
       mesh.setMatrixAt(j, g.matrix.compose(g.position, g.quaternion, g.scale))
@@ -147,6 +175,7 @@ export class AlpineScene {
   private riders: (Athlete | null)[]
   private gloves: Equipment
   private trail: Drift
+  private tracks?: Tracks
   private projection = new T.Vector3()
   private handle = new T.Vector3()
   private eye = new T.Vector3()
@@ -161,8 +190,9 @@ export class AlpineScene {
     this.land = new Landscape(this.kit, this.scene, r, d.seed, f.low)
     this.course = new Course(this.kit, this.scene, r, d.seed)
     this.riders = d.crew.map((p, i) => (p ? new Athlete(this.kit, this.scene, r, f, i, i === focus) : null))
-    this.gloves = new Equipment(this.kit, r, focus)
+    this.gloves = new Equipment(this.kit, r, focus, f.s?.players?.[focus]?.style)
     this.trail = new Drift(this.kit, this.scene, r, f.low)
+    if (snow(r)) this.tracks = new Tracks(this.kit, this.scene, r)
   }
   private project(f: MountainFrame, point: T.Vector3): Projected {
     const n = this.projection.copy(point).project(this.camera)
@@ -219,7 +249,7 @@ export class AlpineScene {
         ? fly
           ? 0.045
           : water(r)
-            ? 0.237
+            ? r.stop === 54 ? 0.312 : 0.251
             : 0.274
         : fly
           ? 0.134
@@ -231,7 +261,19 @@ export class AlpineScene {
     const eye = this.eye
     if (first) {
       eye.set(bend(r, s) + x + lean * 0.116, ground + p.y + size + bob, -s + 0.286)
+      if (r.stop === 58) eye.y += 0.766 + 0.481 * standUp(r, p)
+      if (r.stop === 59) eye.y += 1.247 * deployment(r, p)
       if (r.stop === 53) eye.x += 0.226 * curve((-x - 2) / 2)
+      if (waterView) {
+        // Sit back against the tow. Leave both boots in the lower field
+        // of view as a reference for the board's angle on touchdown.
+        if (r.stop === 54) {
+          eye.z += 0.736
+          eye.y -= 0.198
+        }
+        eye.y -= 0.082 * tension(p, f.time)
+        if (!f.reduced) eye.y -= 0.22 * recovery(p, f.time)
+      }
     } else {
       const y = max(ground + rise, surface(r, s - rear, x, t) + (fly ? 1.21 : 1.832))
       // Stay beside the shoulder. Lean gradually away from the curl
@@ -306,7 +348,7 @@ export class AlpineScene {
         ...p,
         s: min(r.length, p.s + ahead * p.speed),
         x: clamp(p.x + ahead * p.vx, -r.edge, r.edge),
-        y: p.y + ahead * p.vy,
+        y: flight(r) ? p.y + ahead * p.vy : max(0, p.y + ahead * p.vy),
       }
     })
     const p = states[index]!
@@ -321,17 +363,20 @@ export class AlpineScene {
         continue
       }
       const crowded =
-        i !== index && (Math.hypot(a.s - p.s, a.x - p.x) < 1.85 || a.s < p.s - 3.5 || a.s > p.s + 95)
+        i !== index && (Math.hypot(a.s - p.s, a.x - p.x) < (r.stop === 57 ? 0.716 : 1.85) ||
+          a.s < p.s - (r.stop === 57 ? 1.64 : 3.5) || a.s > p.s + 95)
       actor.draw(a, f.time, first && i === index, !crowded && !riding, f.reduced)
     }
     const handle = this.handle
     const lift = this.course.liftAt(f.time)
     this.motion(f, p, index, first, riding ? lift : undefined)
+    if (first && r.stop === 54) this.riders[index]?.fitKnees(this.camera)
     if (first && !riding) this.gloves.pose(f, p, this.camera, handle)
     else handle.copy(this.riders[index]!.hand)
     this.course.draw(p.s, t, handle, p.x, p.y)
     this.land.draw(this.camera, p.s, t, p)
-    this.trail.draw(p, t, riding || f.reduced)
+    this.trail.draw(p, t, riding || f.reduced, d.seed, this.camera.position)
+    this.tracks?.draw(p, index, first || riding)
     f.gl.render(this.scene, this.camera)
     if (first && !riding) this.gloves.draw(f)
     const m = p.next < r.count ? this.course.markers[p.next] : { s: r.length, x: 0, y: 0, radius: 7 }
@@ -356,7 +401,13 @@ export class AlpineScene {
       const actor = this.riders[i]
       if (actor?.root.visible && i !== index) tags.push({ i, point: this.project(f, actor.tag) })
     }
-    return { me: p, target, tags, lift: riding }
+    const extra = fork(r, d.seed, p.next, m)
+    const option = extra && this.project(f, track(r, extra.s, extra.x, lipHeight(extra.feature) + 0.97, t))
+    const actor = this.riders[index]
+    const rider = actor && !first && water(r)
+      ? { top: this.project(f, actor.tag), deck: this.project(f, actor.root.position) }
+      : undefined
+    return { me: p, target, tags, lift: riding, option, rider }
   }
   dispose() {
     for (const a of this.riders) a?.dispose()

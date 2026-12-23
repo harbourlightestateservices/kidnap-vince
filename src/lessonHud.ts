@@ -1,3 +1,4 @@
+import {keys as gameKeys} from './bindings'
 import type { RoomState } from '../shared/data'
 import { sound } from './audio'
 import './lesson.css'
@@ -82,7 +83,7 @@ export function lessonOverlay(s: RoomState | null) {
   }
   document.body.classList.add('learning')
   const touch = f.classList.contains('touch')
-  const current = lesson.instance + '-' + touch
+  const current = lesson.instance + '-' + touch + '-' + gameKeys.revision
   if (current === key && document.getElementById('lesson')) return
   if (key && key.split('-')[0] !== String(lesson.instance)) sound('hit')
   key = current
@@ -107,7 +108,7 @@ export function lessonOverlay(s: RoomState | null) {
       '<strong>' +
       item[0] +
       '</strong><p>' +
-      item[touch ? 1 : 2] +
+      (touch ? item[1] : gameKeys.prompt(item[2])) +
       '</p><div class="lessonBtns">' +
       button('retry', '↻', 'Restart this step') +
       (lesson.page ? button('previous', '‹', 'Previous step') : '') +

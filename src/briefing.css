@@ -1,0 +1,160 @@
+/* One scroll surface between the room code and ready-up. The full roster
+   stays together, including in landscape and in a room with a chosen car. */
+.lobby.briefing {
+  --gap: clamp(7px,1.2dvh,14px);
+  gap:var(--gap);
+  padding:clamp(12px,1.95dvh,22px);
+  overflow:hidden;
+  max-height:calc(100dvh - max(15px,env(safe-area-inset-top)) - max(22px,env(safe-area-inset-bottom)));
+}
+.briefing .roomHeader {gap:8px;margin:0}
+.briefing .roomHeader > div {flex:1; min-width:0}
+.briefing .roomHeader button {min-height:44px; padding:7px 12px; font-size:14px}
+.briefing .roomHeader .square {width:44px;min-width:44px;padding:0}
+.briefing .roomHeader small {letter-spacing:.085em;font-size:11px}
+.briefing h2 { font-size:clamp(28px,4dvh,38px); line-height:1 }
+.briefing > .lobbyScroll {
+  min-height:0;flex:1 1 auto;overflow-y:auto;overflow-x:hidden;
+  display:flex;flex-direction:column;gap:var(--gap);
+  padding:1px 3px 3px; margin:0 -3px; overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:#638295 #eee5c6;scroll-padding:9px;
+}
+.briefing .lobbyScroll > * {flex:none}
+.briefing .crewIntro {display:flex;gap:10px;min-width:0;margin:0}
+.briefing .crewIntro h3 {font-size:clamp(18px,2.8dvh,24px)}
+.briefing .crewIntro small {margin-right:auto;opacity:.8;font-size:12px}
+.briefing .crewIntro button {min-height:42px;font-size:14px;padding:5px 12px}
+.briefing .crew {
+  min-height:max-content;overflow:visible;
+  grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;
+  padding:1px 0 5px;
+}
+.briefing .crew .card {
+  display:grid; width:100%; min-width:0; gap:3px; padding:0 0 6px;
+  justify-items:center;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr) auto auto;
+  min-height:65px;
+  border-radius:12px;
+  align-items:center;
+  font-size:15px;
+}
+.briefing .card .picture {
+  height:clamp(61px,calc(27dvh - 118px),138px);
+  background:linear-gradient(135deg,#dbebe7, #81a3bb);
+  overflow:hidden;
+}
+.briefing .card img {max-width:100%; object-position:bottom}
+.briefing .card.selected .picture {background:var(--t)}
+.briefing .crew .card b {display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;line-height:1.12;margin-top:2px}
+.briefing .crew .card small {font-size:11px;line-height:1.12;max-width:100%;letter-spacing:.07em}
+.briefing .crew .card small {max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.briefing .crew .card small:has(.crewRoleName){font-size:11px;letter-spacing:0;text-transform:none}
+@media(max-width:374px),(max-height:400px){.briefing .crewRoleName{display:none}}
+.briefing .crew .card:disabled {opacity:.89;filter:none}
+.briefing .crew .card:disabled .picture {background:#92a2b1}
+.briefing .nightModes {margin:0;gap:7px}
+.briefing .nightModes button {min-height:45px; padding:5px 3px}
+.briefing .nightModes button[aria-pressed=true] {border-color:#122b42;box-shadow:0 2px #122b42}
+.briefing .startOptions {
+  display:grid; grid-template-columns:1fr 1fr 1.55fr; gap:8px;
+  align-items:end;
+}
+.briefing .startOptions label {min-width:0;gap:3px;font-size:13px}
+.briefing .startOptions select,
+.briefing .startOptions button,
+.briefing .roomExtras button {
+  min-height:45px;min-width:0;width:100%;padding:5px 7px;
+  font-size:14px; line-height:1.18;
+}
+.briefing .houseRules {display:grid;justify-items:center;gap:2px;background:#e0f1ec}
+.briefing .houseRules small {font-size:12px;font-weight:700;letter-spacing:0;text-transform:none}
+.briefing .houseRules b {font-size:14px}
+.briefing .roomExtras {display:flex; align-items:stretch; gap:8px; padding:2px 0 3px}
+.briefing .roomExtras:empty {display:none}
+.briefing .nightDetail {text-align:center;font-weight:700;line-height:1.32;font-size:14px;margin:1px 0;color:#345166}
+.briefing .startNight {flex:none;gap:8px}
+.briefing .startNight > button {min-height:46px;flex:1;min-width:0;padding:6px 3px}
+.briefing .startNight small {text-align:center;flex:1}
+.briefing .startNight button[data-act=jumpOptions] {
+  flex:0 0 75px; color:var(--ink); background:#daede9; font-size:14px; white-space:nowrap;
+}
+.briefing .startNight button[hidden] {display:none}
+.briefing .startNight button[data-act=jumpOptions]:hover {background:#bde9e2}
+@media(max-width:400px){
+  .briefing .startNight button[data-act=jumpOptions] {flex-basis:64px;font-size:13px}
+  .briefing .startNight:has(button[data-act=jumpOptions]:not([hidden])) button {font-size:13px}
+  .briefing .startNight:has(button[data-act=jumpOptions]:not([hidden])) svg {display:none}
+}
+.sheet.ruleSheet {width:min(475px,94vw);gap:clamp(12px,2.2dvh,22px);padding:clamp(14px,2.4dvh,24px)}
+.ruleSheet h3 {font-size:23px}
+.ruleSheet p {font-size:14px;line-height:1.35;font-weight:700;margin:3px 0 9px}
+.ruleSheet .ruleChoices {display:grid;grid-template-columns:repeat(3, 1fr); gap:7px}
+.ruleSheet .ruleChoices button {min-height:44px;font-size:14px;padding:6px 2px;min-width:0}
+.ruleSheet .ruleChoices button {transition:transform .12s}
+.ruleSheet .ruleChoices button[aria-pressed=true],
+.ruleSheet .ruleChoices button[aria-pressed=true]:hover {color:white;background:var(--ink);opacity:1}
+.briefing .quickStats .roadTest {color:#315369}
+.briefing .crewIntro h3 {display:block}
+.briefing ~ .nameplate {bottom:max(12px,1.7dvh);font-size:18px}
+.briefing .lobbyScroll {scrollbar-gutter:auto}
+@media(max-height:760px) and (orientation:portrait) {
+ .briefing .crew {gap:6px}
+ .briefing .quickStats {font-size:12px}
+ .briefing .startOptions label {font-size:12px}
+ .lobby.briefing {--gap:6px}
+}
+@media(max-width:815px) {
+  .lobby.briefing {--gap:8px;padding:12px}
+  .briefing .crew {gap:7px}
+  .briefing .crew .card {font-size:13px}
+  .briefing .crew .card small {font-size:11px}
+  .briefing .crewIntro {gap:7px}
+  .briefing .crewIntro h3 {font-size:19px}
+  .briefing .crewIntro button,.briefing .roomHeader button {font-size:13px;padding:5px 8px}
+  .briefing .roomHeader {gap:6px}
+  .briefing .roomHeader small {font-size:10px;letter-spacing:.04em}
+  .briefing .startOptions { gap:6px; grid-template-columns:1fr 1.08fr 1.46fr }
+  .briefing .startOptions select,.briefing .startOptions button,.briefing .roomExtras button {font-size:13px;padding:5px 3px}
+  .briefing .houseRules b,.briefing .nightDetail {font-size:13px}
+  .briefing .houseRules small {font-size:11px;line-height:1.12}
+}
+@media(max-width:710px) and (orientation:portrait){
+  .lobby.briefing {max-height:min(85dvh,calc(100dvh - max(40px,env(safe-area-inset-top)) - max(20px,env(safe-area-inset-bottom))))}
+  .briefing .card .picture {height:clamp(50px,calc(28dvh - 164px),96px)}
+}
+@media(max-width:380px) {
+ .briefing .crewIntro h3 {font-size:17px}
+ .briefing .crewIntro small {font-size:11px}
+ .briefing .crew .card b {font-size:12px}
+ .briefing .crew .card .mark {padding:0}
+ .briefing .startOptions select {font-size:12px}
+ .briefing .roomHeader > .blue svg {display:none}
+ .briefing .roomHeader h2 {font-size:24px}
+ .briefing .roomHeader button {font-size:12px; padding:5px 6px}
+}
+@media(max-height:610px) and (orientation:landscape) {
+ .lobby.briefing {--gap:6px; padding:8px 11px 12px; max-height:calc(100dvh - 24px)}
+ .briefing .crewIntro h3 {font-size:18px}
+ .briefing .crew .card {grid-template-columns:40% 60%;grid-template-rows:1fr 1fr;gap:0;min-height:54px;padding:0}
+ .briefing .crew .card b {font-size:12px;align-self:end;padding-bottom:2px}
+ .briefing .crew .card small {align-self:start}
+ .briefing .crew .card .mark {display:none}
+ .briefing .card .picture {height:52px;grid-row:1/-1}
+ .briefing .startNight > button {min-height:42px}
+ .briefing .roomHeader h2 {font-size:23px}
+ .briefing .nightModes button {min-height:42px}
+}
+
+/* Allow a native select's chevron and the full longest ride name on handhelds. */
+@media (max-width: 435px) {
+  .briefing .startOptions { grid-template-columns: minmax(83px, 1fr) 1fr 1.55fr }
+  .briefing.quickSetup .startOptions { grid-template-columns: 1fr 1fr }
+  .briefing.quickSetup .startOptions label:has(#quickride) {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 12px;
+    align-items: center;
+  }
+}

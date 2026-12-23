@@ -3,20 +3,23 @@ import { clamp } from '../../shared/festival/sports-rules'
 
 const { min, max } = Math
 
-export function menuLayout(w: number, h: number) {
+export function menuLayout(w: number, h: number, unlocked = false) {
+  const choices = unlocked ? plans : plans.filter((plan) => plan !== 'pro')
   const stack = (w < 660 || w < 0.956 * h) && h > 424
   const small = h < 430
   const gap = clamp(min(w, h) * 0.019, 7, 16)
   const width = min(w - 2 * gap, stack ? 534 : 1112)
   const height = stack ? clamp(h * 0.13, 60, 104) : clamp(h * 0.211, 82, 157)
-  const bw = stack ? (width - gap) / 2 : (width - gap * 4) / 5
+  const bw = stack ? (width - gap) / 2 : (width - gap * (choices.length - 1)) / choices.length
   const footer = small ? 26 : stack ? 45 : 52
   const y = h - footer - height / 2
-  const cards = plans.map((plan, i) => ({
+  const cards = choices.map((plan, i) => ({
     plan,
-    w: stack && i === 4 ? width : bw,
+    w: stack && !unlocked && i === 4 ? width : bw,
     h: height,
-    x: w / 2 + (stack ? (i === 4 ? 0 : (i % 2) - 0.5) : i - 2) * (bw + gap),
+    x:
+      w / 2 +
+      (stack ? (!unlocked && i === 4 ? 0 : (i % 2) - 0.5) : i - (choices.length - 1) / 2) * (bw + gap),
     y: y - (stack ? 2 - Math.floor(i / 2) : 0) * (gap + height),
   }))
   return { stack, small, gap, cards, footer, top: cards[0].y - height / 2 }
@@ -29,7 +32,7 @@ export function hudLayout(w: number, h: number) {
   const button = compact ? 48 : clamp(0.1 * h, 55, 76)
   const base = h - button / 2 - gap
   const head = compact ? 43 : narrow ? 56 : 66
-  const dw = min(212, w * 0.46 - gap)
+  const dw = compact && w >= 470 ? min(182, w * 0.295) : min(212, w * 0.46 - gap)
   return { compact, narrow, gap, button, base, head, dw, top: gap + head, bottom: base - 0.5 * button }
 }
 

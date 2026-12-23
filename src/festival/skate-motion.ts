@@ -30,7 +30,8 @@ export function skateMotion(p: Rider, t: number) {
   const turn = active ? turnProgress(p, t) : 0
   const roll = 2 * PI * trick.roll * turn
   const spin = PI * trick.spin * turn
-  const snap = curve(elapsed / 89) * curve((226 - elapsed) / 137)
+  // A delayed flick moves the feet but never pops the tail a second time.
+  const snap = active ? curve(age / 89) * curve((226 - age) / 137) : 0
   const before = p.air ? p.power * (1 - curve(age / 107)) : holdPower(p, t)
   const grab =
     p.air && p.grab ? curve((t - p.catchAt) / 169) * (p.released ? 1 - curve((t - p.released) / 118) : 1) : 0

@@ -1,6 +1,6 @@
 import type { PerspectiveCamera } from 'three'
 import { names, type RoomState } from '../shared/data'
-import { kartTime } from '../shared/karts'
+import { kartTime, photoFinish } from '../shared/karts'
 import { place } from '../shared/city'
 
 // Never sort the score a second time. Secondary scores have different
@@ -26,11 +26,28 @@ function result(s: RoomState, i: number) {
       return p.finish ? kartTime(p.finish) : 'Gate ' + Math.max(0, p.gate)
   }
 }
+// Preserve the referee's exact order. A difference of a few millimetres
+// can decide first pick even when the rounded score rows look identical.
+function winningMargin(s: RoomState) {
+  const w = s.world!
+  if (s.order.length < 2 || (w.stop !== 0 && w.stop !== 2 && w.stop !== 4)) return ''
+  const a = names.indexOf(s.order[0]), b = names.indexOf(s.order[1])
+  if (!w.stop) return photoFinish(w.people[a], w.people[b])
+  if (s.players[a].score !== s.players[b].score) return ''
+  const gap = s.players[a].secondary - s.players[b].secondary
+  if (gap > 0 && w.stop === 2) return 'Fewer shots win'
+  if (gap > 0) {
+    if (gap < 0.001) return 'Under 1 mm closer'
+    return gap < 0.1 ? Math.round(gap * 1000) + ' mm closer' : Math.round(gap * 100) + ' cm closer'
+  }
+  if (w.stop === 4 && w.people[a].tries !== w.people[b].tries) return 'More throws completed'
+  return 'Draw for first pick'
+}
 export function resultsMarkup(s: RoomState, me: string) {
   const w = s.world!,
     c = w.city
   const title = c ? place(w.stop).game : w.sign
-  const count = c ? 'Event ' + c.done.length + ' / ' + c.target : 'Event results'
+  const count = winningMargin(s) || (c ? 'Event ' + c.done.length + ' / ' + c.target : 'Event results')
   const rows = s.order
     .map((id, j) => {
       const i = names.indexOf(id),

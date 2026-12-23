@@ -1,3 +1,4 @@
+import {keys as gameKeys} from './bindings'
 import { earnsGold, goalText, optionalRound, rewardsFor } from '../shared/activity-perks'
 import { names } from '../shared/data'
 import {
@@ -27,12 +28,14 @@ import {
   canSearch,
   canWire,
   care,
+  counterThanks,
   destinationFor,
   errandHelp,
   errandSteps,
   itemsFor,
 } from '../shared/services'
-import { procured } from '../shared/commerce'
+import { assignments, jobFor, procured } from '../shared/commerce'
+import { paradeGoal, paradeRunner, parades, paradeStreet } from '../shared/fair'
 import { pickupIcon } from './propIcon'
 import type { Controls } from './drive'
 import './visit.css'
@@ -73,7 +76,8 @@ function button(value: string, title: string, detail = '', cost = '', disabled =
     '</b>' +
     (detail ? '<small>' + safe(detail) + '</small>' : '') +
     '</span>' +
-    (cost ? '<strong>' + safe(cost) + '</strong>' : '') +
+    (cost ? (cost==='E' || value.startsWith('desk:tap:') ? '<strong class="deskShortcut">' : '<strong>') +
+      safe(cost==='E'?gameKeys.label('KeyE'):cost) + '</strong>' : '') +
     '</button>'
   )
 }
@@ -101,8 +105,15 @@ export class VisitHud {
       el.querySelector<HTMLButtonElement>('.closeRoom')?.click()
       return true
     }
-    if (code === 'KeyE') {
-      el.querySelector<HTMLButtonElement>('.roomOptions button:not(:disabled)')?.click()
+    if (code === 'KeyE' || code === 'ArrowUp' || code === 'ArrowDown') {
+      const choices = [...el.querySelectorAll<HTMLButtonElement>('.roomOptions button:enabled')]
+      const current = choices.findIndex(b => b === document.activeElement)
+      if (code === 'KeyE') (choices[current] ?? choices[0])?.click()
+      else if (choices.length) {
+        const dir = code === 'ArrowUp' ? -1 : 1
+        const next = current < 0 && dir < 0 ? -1 : current + dir
+        choices[(next + choices.length) % choices.length].focus()
+      }
       return true
     }
     return !['KeyP', 'KeyR', 'KeyM', 'Space', 'Enter', 'Tab'].includes(code)
@@ -133,12 +144,13 @@ export class VisitHud {
       a = s.players[i],
       cash = a.cash ?? 0
     const task = care(v),
-      lookup = itemsFor(v),
+      lookup = itemsFor(v, c, i),
+      thanks = counterThanks(v, c, i),
       has = hasRound(q),
       name = attendant(k)
     let heading = deskLabels(k)[desks.indexOf(v.menu!)],
       subtitle = name[0] + ' · ' + name[1],
-      text = name[2],
+      text = thanks ? thanks.name + ' left $' + thanks.amount + ' for your next item. Prices include the discount.' : name[2],
       list = '',
       close = 'visit:close'
     if (restrooms.includes(k)) {
@@ -291,7 +303,7 @@ export class VisitHud {
         list += button(
           'desk:buy:' + it.key,
           it.name,
-          it.desc,
+          (it.key === 'flowers' || it.key === 'chocolate') && !s.world!.people[i].phone ? 'Carry to a friend and offer it through Pack → Trade.' : it.desc,
           why || '$' + it.price,
           !!why || cash < it.price,
           it.prop !== undefined ? '<i>' + pickupIcon(it.prop) + '</i>' : '',
@@ -372,16 +384,47 @@ export class VisitHud {
             : '<p>Be the first to set a score.</p>') +
           '</div>'
       }
+      const fair = c.fair
+      if (v.menu === 'counter' && !v.errand && fair?.site === k) {
+        const story = parades[fair.season]
+        const me = jobFor(c, i)
+        const live = assignments(c).find(j => j.kind === 7)
+        if (fair.result) {
+          text = (fair.result === 'encore' ? 'They’re still asking for an encore!' :
+            fair.result === 'quiet' ? 'Every last guest made it. Even the best man’s plus-three.' :
+            'We packed up early. The gulls did the catering.') + ' ' + paradeStreet(fair) + ' is open.'
+        } else if (me?.kind === 7) {
+          heading = story.title
+          text = 'GPS set for ' + place(me.to).name + '. Look for the handoff outside.'
+          list = button('visit:leave', 'Step outside', paradeGoal(fair, me), 'GPS') + list
+        } else {
+          heading = story.title + ' · ' + heading
+          text = story.story
+          if (me) text += ' Finish your errand to help.'
+          else if (live) {
+            const runner = paradeRunner(live, s)
+            if (live.progress && runner !== undefined) text += ' ' + names[runner] + ' is on the way back.'
+            else if (live.progress) list += button('desk:parade:join', 'Take over the handoff',
+              'The others are away. Step outside to finish their run.', live.code ? 'Up to $' + (36 - live.damage * 4) : '$20')
+            else list += button('desk:parade:join', 'Join ' + names[live.owner],
+              'Share the run. The finisher gets the main payout.', '$8 help')
+          } else {
+            text += ' Bring ' + story.parcel + ' back from ' + place(fair.shop).name + '.'
+            list += button('desk:parade:quiet', story.quiet, 'Return the supplies · −8 Group Sus', '$20')
+            list += button('desk:parade:encore', story.loud, 'Return and hit 3 cues · +2 Group Sus', 'Up to $36')
+          }
+        }
+      }
     }
     const note = (v.until ?? 0) > this.c.clock() ? v.note || '' : ''
     return (
-      '<section id="roomService" aria-label="Venue" role="dialog"><div class="roomPanel"><div class="roomTitle"><span>' +
+      '<section id="roomService" aria-labelledby="venueName" role="dialog"><div class="roomPanel"><div class="roomTitle"><span>' +
       safe(subtitle) +
       '</span><strong>$' +
       cash +
       '</strong><button class="closeRoom" aria-label="Close" data-visit="' +
       close +
-      '">×</button></div><h2>' +
+      '">×</button></div><h2 id="venueName">' +
       safe(heading) +
       '</h2><p>' +
       safe(text) +
@@ -455,7 +498,7 @@ export class VisitHud {
           ? ''
           : ready
             ? '<button class="flush" data-visit="visit:flush" >' +
-              (fp.classList.contains('touch') ? 'Flush' : 'Flush · E') +
+              (fp.classList.contains('touch') ? 'Flush' : 'Flush · '+gameKeys.label('KeyE')) +
               '</button>'
             : '<button data-visit="visit:cancel">Cancel</button>') +
         '</div>'
@@ -507,9 +550,23 @@ export class VisitHud {
     this.token = html
     const menus = this.surface.querySelector('.roomOptions')
     const pos = menus?.scrollTop ?? 0
+    const active = document.activeElement
+    const previous = active instanceof HTMLButtonElement && this.surface.contains(active) ? active : undefined
     this.surface.innerHTML = html
     timer()
     const after = this.surface.querySelector('.roomOptions')
     if (after) after.scrollTop = pos
+    // A sale, a countdown tick and a player joining can all rebuild this list.
+    // Preserve the action the player selected, even when its price changed.
+    if (after && (previous || !menus) && !fp.classList.contains('touch') &&
+        !$('overlay')?.textContent && !document.querySelector('#atlas, #streetDesk, #cell:not([hidden]), #contents:not([hidden])')) {
+      const list = [...after.querySelectorAll<HTMLButtonElement>('button:enabled')]
+      const close = this.surface.querySelector<HTMLButtonElement>('.closeRoom')
+      const chosen = previous?.classList.contains('closeRoom') ? close :
+        list.find(b => b.dataset.visit === previous?.dataset.visit)
+      const target = chosen ?? list[0] ?? close
+      target?.focus({ preventScroll: true })
+      if (target && target !== close) target.scrollIntoView({ block: 'nearest' })
+    }
   }
 }

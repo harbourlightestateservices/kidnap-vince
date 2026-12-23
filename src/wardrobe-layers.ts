@@ -2,6 +2,7 @@ import * as T from 'three'
 import type { PersonalStyle } from '../shared/style'
 import { Pieces, shade, type XYZ } from './stylist-accessories'
 import { swatches } from './stylist-colors'
+import { shapeFit } from './stylist-fit'
 
 const { cos, sin, PI, abs, max } = Math
 const { smoothstep, lerp } = T.MathUtils
@@ -90,6 +91,12 @@ class Fabric extends Pieces {
       new T.Vector3().setFromMatrixPosition(m).multiplyScalar(-1000),
     )
   }
+  // Studs, eyelets and boot treads only need a few facets at game scale.
+  // Keep the full profile for larger pieces such as a tie or scarf knot.
+  override oval(c: number, x: number, y: number, z: number, w: number, h = w, d = w) {
+    const radius = Math.max(w, h, d)
+    super.oval(c, x, y, z, w, h, d, radius <= 14 ? 8 : 12, radius <= 9 ? 4 : radius <= 14 ? 6 : 8)
+  }
   // Finish a section. Consecutive bones (spine segments, upper/lower arms
   // and legs) share the fold near a joint. Trim gets the same weights.
   bind(joint: number, fraction?: (y: number) => number) {
@@ -101,11 +108,12 @@ class Fabric extends Pieces {
       this.weights.push(1 - amount, amount, 0, 0)
     }
   }
-  attachTo(group: T.Group, base: T.SkinnedMesh) {
+  attachTo(group: T.Group, base: T.SkinnedMesh, style: PersonalStyle) {
     const geometry = this.geometry()
     geometry.scale(0.001, 0.001, 0.001)
     geometry.setAttribute('skinIndex', new T.Uint16BufferAttribute(this.indices, 4))
     geometry.setAttribute('skinWeight', new T.Float32BufferAttribute(this.weights, 4))
+    shapeFit(geometry, base.skeleton, style)
     const mesh = new T.SkinnedMesh(geometry, cloth)
     mesh.bind(base.skeleton, base.bindMatrix)
     mesh.boundingSphere = base.boundingSphere
@@ -116,7 +124,7 @@ class Fabric extends Pieces {
 }
 
 const thread = (c: number) => (new T.Color(c).getHSL({ h: 0, s: 0, l: 0 }).l > 0.4 ? ink : ivory)
-const defaultCoats = [0, 0x903548, 0xe47130, 0x1c5d67, 0x273658]
+const defaultCoats = [0, 0x903548, 0xe47130, 0x1c5d67, 0x273658, 0xf5b924, 0x462e6c]
 const baseShirt: Record<string, number> = {
   Brandon: 0x162a38,
   Dominic: 0xf1eae8,
@@ -129,12 +137,14 @@ const baseShirt: Record<string, number> = {
 function jacket(f: Fabric, pattern: Pattern, s: PersonalStyle, c: number, metal: number, formal: boolean) {
   const varsity = s.jacket === 1,
     puff = s.jacket === 2,
-    hood = s.jacket === 3,
-    suit = s.jacket === 4
+    rain = s.jacket === 5,
+    star = s.jacket === 6,
+    hood = s.jacket === 3 || rain,
+    suit = s.jacket === 4 || star
   const seam = shade(c, 0.62),
-    trim = thread(c),
-    lining = formal ? (s.jacketColor === 2 ? ink : 0x37405b) : shade(c, 1.31)
-  const hem = f.joints[0].y - (suit ? 22 : 5),
+    trim = swatches.trim[s.trim] || (star ? metal : thread(c)),
+    lining = formal ? (s.jacketColor === 2 ? ink : 0x37405b) : star ? trim : shade(c, 1.31)
+  const hem = f.joints[0].y - (rain ? 83 : suit ? 22 : 5),
     height = f.joints[4].y - hem + 81
   const { body } = pattern
   const width = f.joints[12].x
@@ -155,7 +165,7 @@ function jacket(f: Fabric, pattern: Pattern, s: PersonalStyle, c: number, metal:
       front = profile(v, 1),
       back = profile(v, 2)
     const quilt = puff ? 14 * sin(PI * 6 * v) ** 2 : 2 * sin(v * 38 + cos(2.1 * a))
-    const ease = (puff ? 24 : 16) + quilt + offset
+    const ease = (puff ? 24 : rain ? 29 : 16) + quilt + offset
     const shape = (p: number) => Math.sign(p) * abs(p) ** 0.88
     return [
       (w + ease) * shape(sin(a)),
@@ -175,6 +185,25 @@ function jacket(f: Fabric, pattern: Pattern, s: PersonalStyle, c: number, metal:
     if (varsity) for (const v of [0.018, 0.047]) band(trim, v, 0.012, 6)
   }
   if (puff) for (let i = 1; i < 6; i++) band(seam, i / 6 - 0.003, 0.006, 1.6)
+  if (rain) {
+    // Storm flap, high-visibility yoke and reflective hem tape.
+    band(seam, 0.64, 0.082, 5)
+    band(trim, 0.667, 0.031, 8)
+    band(trim, 0.099, 0.017, 7)
+  }
+  if (star) {
+    // The back of the show jacket is visible from the sports cameras.
+    const crest = (a: number, radius: number, raise: number) =>
+      surface(PI - 0.655 * radius * sin(a), 0.557 + 0.193 * radius * cos(a), raise)
+    for (let i = 0; i < 10; i++) {
+      const a = i * PI / 5
+      const start = i % 2 ? 0.46 : 1
+      f.grid(i % 2 ? trim : shade(trim, 0.75), 3, 5, (u, v) =>
+        crest(a + u * PI / 5, v * lerp(start, 1.46 - start, u), 9))
+      f.oval(metal, ...crest(a, 1.189, 11), 7)
+    }
+    band(trim, 0.062, 0.016, 5)
+  }
   if (!hood) {
     const height = puff ? 0.055 : 0.035
     f.grid(seam, 32, 5, (u, v) => wrap(u, 0.974 + height * v, 6 + 4 * sin(v * PI)))
@@ -206,7 +235,14 @@ function jacket(f: Fabric, pattern: Pattern, s: PersonalStyle, c: number, metal:
     f.grid(seam, 3, 32, (u, v) => front(d, 0, v, -u * (puff ? 29 : 20)))
     f.grid(hood || puff ? ink : seam, 2, 36, (u, v) => front(d, 0.073 * u, v, 4))
     if (puff || hood) f.grid(metal, 1, 36, (u, v) => front(d, 0.02 * u, v, 5))
-    if (hood) {
+    if (rain) {
+      const flap = (u: number, v: number, extra: number) =>
+        front(d, 0.093 + 0.65 * u, 0.187 + v * 0.208 + u * 0.023, extra)
+      f.grid(seam, 7, 7, (u, v) => flap(u, v, 7))
+      f.grid(c, 6, 4, (u, v) => flap(u, 0.75 + 0.28 * v, 13))
+      for (const u of [0.17, 0.83]) f.oval(metal, ...flap(u, 0.896, 16), 6.2)
+      for (let i = 0; i < 4; i++) f.oval(metal, ...front(d, 0.081, 0.477 + 0.104 * i, 11), 7)
+    } else if (hood) {
       f.grid(lining, 6, 6, (u, v) =>
         front(d, 0.07 + u * (0.76 - 0.28 * v), 0.09 + 0.26 * v, 6 + sin(PI * u) * 7),
       )
@@ -218,6 +254,11 @@ function jacket(f: Fabric, pattern: Pattern, s: PersonalStyle, c: number, metal:
       // Notched lapels folded out from the V, with a welt and pocket square.
       f.grid(lining, 5, 15, (u, v) => front(d, 0.37 * u * v, 0.37 + 0.455 * v + 0.047 * u * v, 8 + 8 * u * v))
       f.grid(lining, 4, 6, (u, v) => front(d, u * (0.43 - 0.34 * v), 0.829 + 0.163 * v + 0.066 * u, 11))
+      if (star) {
+        for (let i = 0; i < 6; i++)
+          f.oval(metal, ...front(d, 0.45 + i * 0.126, 0.844 - 0.011 * i, 14), 6.8)
+        f.grid(trim, 2, 13, (u, v) => front(d, 0.04 * u, 0.06 + v * 0.348, 7))
+      }
       if (d > 0) {
         f.grid(trim, 6, 3, (u, v) =>
           front(d, 0.35 + u * 0.31, 0.694 + v * (0.038 + 0.02 * sin(PI * 3 * u)), 7),
@@ -264,7 +305,7 @@ function jacket(f: Fabric, pattern: Pattern, s: PersonalStyle, c: number, metal:
       smoothstep(y, mid.y - 83, mid.y + 95) +
       smoothstep(y, chest.y - 88, chest.y + 86),
   )
-  if (!puff) for (const d of sides) sleeve(f, pattern, d, c, seam, trim, varsity, suit)
+  if (!puff) for (const d of sides) sleeve(f, pattern, d, c, seam, trim, varsity, suit, !!s.tattoo)
 }
 
 function sleeve(
@@ -276,24 +317,27 @@ function sleeve(
   trim: number,
   varsity: boolean,
   suit: boolean,
+  rolled: boolean,
 ) {
   const arm = d > 0 ? 12 : 20,
     top = f.joints[arm],
     elbow = f.joints[arm + 1],
     hand = f.joints[arm + 2]
-  const bottom = hand.y + 24,
+  const bottom = rolled ? elbow.y - 13 : hand.y + 24,
     length = top.y - bottom
+  const capHeight = 0.21 * (top.y - hand.y - 24) / length
   const radius = pattern.sleeve
   const surface = (u: number, v: number, extra = 0): XYZ => {
     const y = bottom + v * length
     const h = smoothstep(y, elbow.y - 12, top.y + 34)
     const z = lerp(hand.z, elbow.z, smoothstep(y, hand.y, elbow.y)) - 3 * h
     const x = lerp(lerp(hand.x, elbow.x, smoothstep(y, hand.y, elbow.y)), top.x, h)
-    const cap = v <= 1 ? 1 : Math.sqrt(max(0, 1 - ((v - 1) / 0.21) ** 2))
-    const r = (47 + 23 * smoothstep(v, 0, 0.21) + 23 * h) * radius * cap + extra
+    const cap = v <= 1 ? 1 : Math.sqrt(max(0, 1 - ((v - 1) / capHeight) ** 2))
+    const cuff = rolled ? 74 + 5 * (1 - smoothstep(v, 0.096, 0.143)) : 47 + 23 * smoothstep(v, 0, 0.21)
+    const r = (cuff + 23 * h) * radius * cap + extra
     return [x + r * sin(tau * u), y, z + r * (1 + 0.18 * h) * cos(tau * u)]
   }
-  f.grid(varsity ? trim : c, 16, 24, (u, v) => surface(u, 1.21 * v))
+  f.grid(varsity ? trim : c, 16, 24, (u, v) => surface(u, (1 + capHeight) * v))
   const band = (color: number, v0: number, v1: number, extra: number) =>
     f.grid(color, 16, 2, (u, v) => surface(u, lerp(v0, v1, v), extra))
   band(suit ? c : seam, 0, suit ? 0.05 : 0.13, 4)
@@ -312,7 +356,7 @@ function legs(f: Fabric, d: number, pattern: Pattern, s: PersonalStyle, metal: n
     knee = f.joints[thigh + 1],
     ankle = f.joints[thigh + 2]
   const c = swatches.pants[s.pants] || 0x25344a
-  const edge = shade(c, 1.32),
+  const edge = swatches.trim[s.trim] || shade(c, 1.32),
     dark = shade(c, 0.68)
   if (s.legs === 2) {
     const y = lerp(hip.y, knee.y, 0.625),
@@ -349,10 +393,13 @@ function sneakers(f: Fabric, d: number, s: PersonalStyle, metal: number) {
   const foot = d > 0 ? 10 : 18,
     ankle = f.joints[foot]
   const boot = s.footwear === 2,
-    low = s.footwear === 3
-  const c = swatches.shoes[s.shoes] || (boot ? 0x985a2e : low ? 0x1c567b : 0xb43340)
-  const trim = thread(c),
-    sole = boot ? 0x34292b : ivory
+    low = s.footwear === 3,
+    deck = s.footwear === 4,
+    formal = s.footwear === 5,
+    twoTone = s.footwear === 6
+  const c = swatches.shoes[s.shoes] || [0, 0xb43340, 0x985a2e, 0x1c567b, 0x26525b, 0x683b31, 0x942d59][s.footwear]
+  const trim = swatches.trim[s.trim] || thread(c),
+    sole = boot || formal ? 0x34292b : ivory
   const scale = ankle.y / 117
   const toe = (t: number) => Math.sign(t) * abs(t) ** 0.71
   const ring = (u: number, y: number, extra: number): XYZ => {
@@ -367,17 +414,51 @@ function sneakers(f: Fabric, d: number, s: PersonalStyle, metal: number) {
   }
   const strip = (color: number, a: number, b: number, extra: number, rows = 2) =>
     f.grid(color, 22, rows, (u, v) => ring(u, lerp(a, b, v), extra))
-  const height = low ? 104 : boot ? 198 : 162
+  const height = low || deck ? 104 : boot ? 198 : formal ? 119 : twoTone ? 147 : 162
   strip(c, 23, height, 2, 14)
   strip(sole, 4, 32, 6)
   strip(boot ? 0x6f4431 : c, 19, 24, 8)
-  strip(boot ? ink : trim, height - 19, height, 5)
-  f.grid(boot ? ink : trim, 22, 3, (u, v) => ring(u, height, 5 - v * 27))
+  const lining = boot ? ink : formal ? shade(c, 0.52) : trim
+  strip(lining, height - (formal || deck ? 7 : 19), height, 5)
+  f.grid(lining, 22, 3, (u, v) => ring(u, height, 5 - v * 27))
+  if (deck) {
+    // Moccasin seam and a lace running right around the collar.
+    f.grid(trim, 19, 2, (u, v) => ring(0.4 * u - 0.2, 54 + 21 * (2 * u - 1) ** 2 + v * 4, 6))
+    strip(trim, 79, 83, 6)
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) f.oval(metal, ...ring(side * (0.151 + 0.103 * i), 81, 6), 5)
+      f.stroke(trim, [ring(0, 80, 8), ring(side * 0.062, 93, 15), ring(side * 0.078, 84, 18),
+        ring(0, 80, 8), ring(side * 0.036, 59, 9)], 3.3, 12)
+    }
+    f.bind(foot)
+    return
+  }
+  if (formal) {
+    // The toe panel curves up to a point, with tiny punched brogue holes.
+    const toeHeight = (u: number) => 48 + 21 * (1 - Math.sin(abs(u) * 24)) * (1 - abs(u) * 3.1)
+    f.grid(shade(c, 0.63), 30, 5, (u, v) => ring(0.46 * u - 0.23, lerp(31, toeHeight(0.46 * u - 0.23), v), 5))
+    f.grid(trim, 30, 1, (u, v) => ring(0.46 * u - 0.23, toeHeight(0.46 * u - 0.23) + 2 * v, 7))
+    for (let i = -8; i <= 8; i++) {
+      const a = 0.023 * i
+      f.grid(ink, 3, 1, (u, v) => ring(a + (u - 0.5) * 0.006, toeHeight(a) - 6 + 3 * v, 7))
+    }
+  }
+  if (twoTone) {
+    strip(trim, 28, 36, 7)
+    for (const side of [-1, 1]) {
+      const panel = (u: number, v: number) =>
+        ring(side * (0.094 + u * 0.341 + 0.039 * v), 32 + v * (49 + 42 * u), 7)
+      f.grid(trim, 13, 6, panel)
+      f.grid(c, 10, 2, (u, v) => panel(0.05 + 0.824 * u, v * 0.083 + 0.083))
+      f.oval(metal, ...ring(side * 0.278, 95, 11), 6, 14, 14)
+    }
+  }
   for (const j of [-1, 1]) {
-    if (!boot) f.grid(trim, 3, 7, (u, v) => ring(j * (0.153 + u * 0.043 + v * 0.079), 41 + v * 49, 6))
-    const count = boot ? 5 : low ? 2 : 4
+    if (!boot && !formal && !twoTone)
+      f.grid(trim, 3, 7, (u, v) => ring(j * (0.153 + u * 0.043 + v * 0.079), 41 + v * 49, 6))
+    const count = boot ? 5 : low || formal ? 2 : twoTone ? 3 : 4
     for (let i = 0; i < count; i++) {
-      const y = 78 + i * 21
+      const y = 78 + i * (formal ? 16 : 21)
       const point = (v: number) => ring(j * (0.077 - 0.154 * v), y + v * 15, 8)
       f.stroke(boot ? 0xffb62b : trim, [point(0), point(0.5), point(1)], 3.4, 6)
       f.oval(metal, ...point(0), 5.4)
@@ -420,7 +501,7 @@ function neckwear(f: Fabric, pattern: Pattern, s: PersonalStyle, metal: number, 
     w = pattern.sleeve
   const y = shoulder - 12,
     z = depth - 18
-  const c = s.jacket ? thread(jacket) : swatches.hatColor[s.hatColor] || 0xbb3645
+  const c = swatches.trim[s.trim] || (s.jacket ? thread(jacket) : swatches.hatColor[s.hatColor] || 0xbb3645)
   if (s.neck === 1) {
     const bottom = y - 177,
       front = pattern.body[2][1] + 10
@@ -477,6 +558,32 @@ function neckwear(f: Fabric, pattern: Pattern, s: PersonalStyle, metal: number, 
         const [x, y, z] = tail(u, start + 0.057 * v)
         return [x, y, z + 2]
       })
+  }
+  if (s.neck === 4 || s.neck === 5) {
+    const wheel = s.neck === 5
+    const front = pattern.body[2][1] + 21
+    const curb = (t: number): XYZ => [
+      96 * w * t, y - 29 - (wheel ? 117 : 95) * (1 - abs(t) ** 1.41),
+      lerp(front, depth + 16, abs(t)) - 77 * t ** 6,
+    ]
+    f.stroke(shade(metal, 0.73), Array.from({ length: 19 }, (_, i) => curb(i / 9 - 1)), wheel ? 5.1 : 7, 25)
+    if (wheel) {
+      const [, h] = curb(0)
+      const hub = (a: number, r: number): XYZ => [r * sin(a), h - 39 + r * cos(a), front + 8]
+      f.hoop(metal, a => hub(a, 32), 4.5)
+      for (let i = 0; i < 4; i++) f.stroke(metal, [hub(i * PI / 4, -42), hub(i * PI / 4, 42)], 3.2, 3)
+      f.oval(metal, ...hub(0, 0), 10, 10, 6)
+    } else {
+      for (let i = -8; i <= 8; i++) {
+        const [x, h, z] = curb(i / 8)
+        const turn = i % 2 ? 1.04 : -0.23
+        f.grid(metal, 12, 4, (u, v) => {
+          const a = tau * u, b = tau * v
+          const r = 9 + 3.2 * cos(b)
+          return [x + r * cos(a), h + sin(a) * r * cos(turn), z + 3.2 * sin(b) + sin(a) * r * sin(turn)]
+        })
+      }
+    }
   }
   f.bind(3)
 }
@@ -564,13 +671,13 @@ export function tailoredLayer(
     if (!s.jacket && voted) crewCuff(f, d, voted, pattern.sleeve)
     if (s.jacket === 2) {
       const shirt = voted || swatches.shirt[s.shirt] || baseShirt[name]
-      sleeve(f, pattern, d, shirt, shade(shirt, 0.73), shirt, false, false)
+      sleeve(f, pattern, d, shirt, shade(shirt, 0.73), shirt, false, false, !!s.tattoo)
     }
     if (s.legs) legs(f, d, pattern, s, metal)
     if (s.footwear) sneakers(f, d, s, metal)
   }
   const group = new T.Group()
   base.parent!.add(group)
-  f.attachTo(group, base)
+  f.attachTo(group, base, s)
   return group
 }

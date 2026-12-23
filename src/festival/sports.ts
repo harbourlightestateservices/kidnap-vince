@@ -1,12 +1,21 @@
 import type { SportsState } from '../../shared/festival/sports'
 import type { GameView } from './view'
-import { Arena, type Activity, type Frame } from './sports-art'
+import { Arena, type Activity } from './sports-art'
+import { climbSeat } from './climb-guide'
 import { score } from './sports-hud'
 import { climb } from './sports-climb'
 import { cue } from './sports-audio'
 import { goals, raw } from '../../shared/festival/sports-rules'
 
 export default function sports(): GameView<SportsState> {
+  const desktop: [string, string] = [
+    'Climb 15 m. Use A, S, D or click a hold.',
+    'GO! jumps 1 m. CLIP saves a slip. Press E to shake or catch.',
+  ]
+  const touch: [string, string] = [
+    'Climb 15 m. Tap GRIP or wait for GO!',
+    'CLIP saves a slip. SHAKE restores stamina. Tap CATCH to stop a fall.',
+  ]
   let stage: Arena | undefined, view: Activity | undefined
   let last = -1
   function dispose() {
@@ -17,16 +26,11 @@ export default function sports(): GameView<SportsState> {
     last = -1
   }
   return {
-    how: ['Climb 15 m. Tap GRIP or press A, S, D.', 'GO! gains 1 m. Six doubles at the top score 100.'],
+    how: desktop,
     draw(f) {
+      this.how = f.touch ? touch : desktop
       const d = f.event.data
-      const active = (i: number) => i >= 0 && (d.mask & (1 << i)) !== 0
-      const index = active(f.me)
-        ? f.me
-        : Math.max(
-            0,
-            d.players.findIndex((_, i) => active(i)),
-          )
+      const index = climbSeat(d, f.me, f.follow)
       if (!stage || stage.index !== index || !view) {
         dispose()
         stage = new Arena(f, index, true)

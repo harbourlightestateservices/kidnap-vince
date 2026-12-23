@@ -193,6 +193,20 @@
   color: #68fbff;
   box-shadow: 0 0 0 2px #68fbff88;
 }
+/* The desktop mirror is drawn by WebGL at the top centre. Leave the
+   entire glass open, including its upper edge when the lap panel grows. */
+@media (min-width: 680px) and (min-height: 480px) {
+  #fp.kartRun:has([data-role='camera'][aria-pressed='true']) #lap {
+    top: calc(var(--top) + 109px);
+    left: var(--left, var(--gap));
+    transform: none;
+  }
+  #fp.kartRun:has([data-role='camera'][aria-pressed='true']):has(#lap:not([hidden])) #notice {
+    top: var(--top);
+    max-width: 34vw;
+    line-height: 1.08;
+  }
+}
 @media (max-width: 860px), (max-height: 500px) {
   #fp.kartRun #lap {
     width: 180px;

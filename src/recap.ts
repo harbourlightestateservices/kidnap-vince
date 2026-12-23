@@ -1,3 +1,5 @@
+import {recapCareer,crest} from './career-panel'
+import {lastNight,reelMarkup,switchReel} from './last-night'
 import { photoStops } from '../shared/album'
 import { place } from '../shared/city'
 import { negative } from './field-camera'
@@ -38,7 +40,7 @@ export function nightSheet(
       (a) => `<li class="standRow"${a.id === me ? ' aria-current="true"' : ''}>
     <span class="standPlace">${a.rank}</span>
     ${portraits[a.id] ? '<img alt="" src="' + portraits[a.id] + '" style="background:' + colors[names.indexOf(a.id)] + '">' : '<i></i>'}
-    <div><b>${clean(a.id)}</b>${a.id === me ? ' <small>YOU</small>' : ''}<span class="${a.home ? 'arrived' : ''}">${clean(a.result)}</span></div>
+    <div><b>${clean(a.id)}</b>${crest(s.players[names.indexOf(a.id)]?.patch)}${a.id === me ? ' <small>YOU</small>' : ''}<span class="${a.home ? 'arrived' : ''}">${clean(a.result)}</span></div>
     <span class="wins">${a.wins || '–'}</span><strong>${a.points}</strong></li>`,
     )
     .join('')
@@ -76,6 +78,7 @@ export function nightSheet(
     .filter((v) => !v.startsWith('SWAT raids') && !v.startsWith('High Score'))
     .map((v) => '<li>' + clean(v) + '</li>')
     .join('')
+  const highlights=reelMarkup()
   const tab = (id: string, text: string, on: boolean) =>
     '<button type="button" data-report="' +
     id +
@@ -99,7 +102,8 @@ export function nightSheet(
       </div>
     </div>
     <div class="resultsBook">
-      ${events || album.length ? '<div class="reportSwitch">' + tab('crew', 'Standings', true) + (events ? tab('events', album.length ? 'Events' : 'Event results', false) : '') + (album.length ? tab('album', 'Album', false) : '') + '</div>' : ''}
+      ${!s.practicing && !s.lesson ? recapCareer() : ''}
+      <div class="reportSwitch">${tab('crew','Standings',true)}${events?tab('events','Events',false):''}${tab('awards','Awards',false)}${highlights?tab('reel','Reel',false):''}${album.length ? tab('album', 'Album', false) : ''}</div>
       <section id="report-crew" aria-label="Crew standings">
         <div class="standHeader"><span>Place</span><span>Crew</span><span>Wins</span><span>Pts</span></div>
         <ol>${rows}</ol>
@@ -110,6 +114,7 @@ export function nightSheet(
         ${events}
       </section>
       ${album.length ? '<section id="report-album" aria-label="Wedding album" hidden><h3>Wedding album · ' + album.length + '/3</h3><p>Only photos taken on this device are available to save. Save them before leaving.</p>' + album.join('') + '</section>' : ''}
+      ${lastNight(s,me,portraits)}${highlights}
       <div class="endButtons">${actions}</div>
     </div></section>`
 }
@@ -120,6 +125,8 @@ export function showReport(which: string) {
     button.setAttribute('aria-pressed', String(id === which))
     if (section) section.hidden = id !== which
   })
+  switchReel(which==='reel')
+  if (innerWidth<=760 && which!=='crew')document.querySelector('.recap .reportSwitch')?.scrollIntoView({block:'start'})
 }
 
 // Draw only when requested. Photos never leave the device, and the card

@@ -1,8 +1,14 @@
 import { betweenEvents, openCrew } from '../shared/lateJoin.ts'
 import {credit} from './rewards.ts'
+import {prizeChoice} from '../shared/crew-roles.ts'
 import {prizeTip} from '../shared/gear.ts'
 import {resumeNight,type Bookmark} from './bookmark.ts'
+import {validRules,sameRules} from '../shared/rules.ts'
 import {walletStart} from '../shared/commerce.ts'
+import { poses,photoAt } from '../shared/ceremony.ts'
+import { newRun, readBook, type Moment } from '../shared/journal.ts'
+import { cheerDuration, cheerGap, mayCheer } from '../shared/gallery.ts'
+import { patchFor } from '../shared/patches.ts'
 import { normalizeStyle } from '../shared/style.ts'
 import { vehicleStats, outfitStats, kits } from '../shared/loadout.ts'
 import { Street } from './street.ts'
@@ -229,16 +235,25 @@ export class Game {
   seat(key: string) {
     return this.s.players.find((p) => p.id === this.tokens.get(key))
   }
+  canEnter(token?: unknown) {
+    if (typeof token === 'string' && this.tokens.has(token)) return true
+    if (this.s.solo) return !this.tokens.size
+    if (this.s.roomLocked) return false
+    // Reserve six sockets for players even if one is currently offline.
+    return this.waiting.size < 10 || (this.s.phase === 'LOBBY' &&
+      this.s.players.some((p, i) => !p.nick && !this.s.resume?.locked?.[i]))
+  }
   join(key: string, nick: string) {
     const s = this.s
     let p = this.seat(key)
+    if (!this.canEnter(key)) return ''
     if (!p && s.phase === 'LOBBY' && (!s.solo || !this.tokens.size)) {
       const old=this.savedNight?.state
       if(old&&!this.tokens.size){
         const previous=old.players.findIndex(q=>q.id===old.host&&active(q))
         p=s.players[previous>=0?previous:old.players.findIndex(active)]
       }
-      p??=s.players.find((p,i)=>!p.nick&&!s.resume?.locked?.[i])??s.players.find(p=>!p.nick)
+      p ??= s.players.find((p, i) => !p.nick && !s.resume?.locked?.[i])
     }
     if (!p) {
       if (!s.solo) this.waiting.set(key, nick)
@@ -251,6 +266,7 @@ export class Game {
     }
     this.street?.reconnect(names.indexOf(p.id))
     p.online = true
+    delete p.away
     this.disconnected.delete(key)
     if (!s.host) s.host = p.id
     return p.id
@@ -261,6 +277,7 @@ export class Game {
     if (!p) return
     this.street?.drop(names.indexOf(p.id),temporary)
     p.online = false
+    delete p.away
     this.disconnected.set(key, this.now)
     if (this.s.phase === 'LOBBY') p.ready = false
     if (p.id === this.s.host) this.s.host = this.s.players.find((a) => a.online)?.id || ''
@@ -269,23 +286,34 @@ export class Game {
     this.waiting.delete(key)
     const p = this.seat(key)
     if (p) {
-      this.drop(key,false)
+      if (p.online) this.drop(key, false)
+      this.tokens.delete(key)
+      this.disconnected.delete(key)
       if (this.s.phase === 'LOBBY') {
         Object.assign(p, fresh(p.id))
-        this.tokens.delete(key)
-      } else if (this.s.night && this.s.phase === 'WORLD') {
-        // A deliberate Leave is different from a network drop.
+      } else {
+        // A deliberate departure retires the connection in every phase.
+        // Keep the character and their progress in the current activity.
         p.nick = ''
-        this.tokens.delete(key)
-        this.disconnected.delete(key)
+        if (this.s.phase === 'VOTE' && !this.votes.has(p.id))
+          this.eligible = this.eligible.filter(id => id !== p.id)
       }
     }
+  }
+  lastCheer = new Map<number,number>()
+  tallies = readBook()
+  creditMoment(i: number, kind: Moment) {
+    if (!Number.isInteger(i) || !this.tallies[i]) return
+    const row = this.tallies[i]
+    row[kind] = Math.min(9999, (row[kind] || 0) + 1)
   }
   log(reason: string, amount = 0) {
     const s = this.s
     const delta = Math.max(-s.sus, Math.min(amount, cfg.susMax - s.sus))
     s.sus += delta
-    s.logs.unshift(reason + (delta ? (delta > 0 ? '  +' : '  ') + delta + ' Sus' : ''))
+    if (delta < 0) this.street?.side.trimClock(s.sus)
+    const shown=Math.round(delta*100)/100
+    s.logs.unshift(reason + (shown ? (shown > 0 ? '  +' : '  ') + shown + ' Sus' : ''))
     s.logs.length = Math.min(12, s.logs.length)
   }
   phase(phase: Phase, ms: number) {
@@ -305,11 +333,20 @@ export class Game {
       this.s.phase === 'LOBBY' &&
       this.waiting.has(key) &&
       m?.type === 'claim' &&
-      this.s.players.some((p) => p.id === m.value && !p.nick)
+      this.s.players.some((p, i) => p.id === m.value && !p.nick && !this.s.resume?.locked?.[i])
     )
       this.join(key, this.waiting.get(key)!)
     const p = this.seat(key),
       s = this.s
+    if (m?.type === 'cheer' && m.epoch === s.epoch && (p?.online || this.waiting.has(key))) {
+      const from = p ? s.players.indexOf(p) : -1, to = names.indexOf(m.value)
+      if (!mayCheer(s, from, to) || (s.cheer && this.now < s.cheer.at + cheerDuration) ||
+         this.now < (this.lastCheer.get(from) ?? -Infinity) + cheerGap) return
+      this.lastCheer.set(from, this.now)
+      s.cheer = { from, to, at: this.now }
+      this.creditMoment(from, 'cheer')
+      return
+    }
     if (!p && m?.type === 'standin' && m.epoch === s.epoch &&
       this.street && this.waiting.has(key) && betweenEvents(s)) {
       const npc = openCrew(s).find(a => a.id === m.value)
@@ -326,16 +363,37 @@ export class Game {
     if (!p?.online || !m || typeof m.type !== 'string') return
     const v = m.value,
       host = p.id === s.host
+    if (m.type === 'lock' || m.type === 'handoff' || m.type === 'remove') {
+      if (!host || s.solo || m.epoch !== s.epoch) return
+      if (m.type === 'lock') {
+        s.roomLocked = !s.roomLocked
+        return
+      }
+      const target = s.players.find(a => a.id === v && a.online && a !== p)
+      if (!target) return
+      if (m.type === 'handoff') {
+        if (!target.away) s.host = target.id
+        return
+      }
+      const removed = [...this.tokens].find(([, id]) => id === target.id)?.[0]
+      if (!removed) return
+      // Nicknames are disposable. Close admission until the host reopens
+      // it, without stranding friends who already hold a reservation.
+      s.roomLocked = true
+      this.forget(removed)
+      return { removed }
+    }
     if (s.phase === 'LOBBY') {
       if (m.type === 'claim' && names.includes(v)) {
         const a = s.players.find((a) => a.id === v)!
-        if (a.nick) return
+        if (a.nick || s.resume?.locked?.[s.players.indexOf(a)]) return
         a.online = true
         a.nick = p.nick
         this.tokens.set(key, v)
         if (host) s.host = v
         Object.assign(p, fresh(p.id))
       }
+      if (m.type === 'patch' && (v === '' || patchFor(v))) p.patch = v || undefined
       if (m.type === 'style') p.style = normalizeStyle(v)
       if (m.type === 'ready') p.ready = !p.ready
       if (host && m.type === 'option'&&!this.savedNight) {
@@ -343,13 +401,17 @@ export class Game {
           s.night=v.night
           s.skill=v.night===3?0:v.night===11?2:1
         }
+        if (!this.legacyTest && validRules(v?.rules) && !sameRules(s.rules, v.rules)) {
+          s.rules = sameRules(v.rules) ? undefined : { ...v.rules }
+          for(const a of s.players) if(a.id!==s.host) a.ready=false
+        }
         if (v === 'quick') s.quick = !s.quick
         if (typeof v === 'object' && ok(v?.ride, rides.length)) s.ride = v.ride
         if (v === 'full' && fullAvailable && this.legacyTest) s.full = !s.full
         if (ok(v, 3)) s.skill = v
       }
       if (host && m.type === 'start' && s.players.filter((a) => a.online).every((a) => a.ready)) {
-        for (const [k] of this.disconnected) this.forget(k)
+        // A guest refreshing as we start keeps their reserved character.
         if(this.savedNight)return resumeNight(this,this.savedNight)
         if (s.quick) {
           s.ride = this.legacyTest ? this.pick(rides.length) : s.ride
@@ -398,6 +460,10 @@ export class Game {
     if (p.caught) return
     if (s.phase === 'WORLD') {
       this.street?.control(p, m)
+      return
+    }
+    if (s.phase==='WEDDING' && m.type==='photoPose' && p.passed && this.now<photoAt(s) && ok(v,poses.length)) {
+      p.pose=v
       return
     }
     if (m.type === 'skip' && ['REVEAL', 'INTRO', 'WEDDING', 'MORNING'].includes(s.phase) && !s.cue) {
@@ -508,13 +574,15 @@ export class Game {
     this.s.host = old.host
     this.s.solo = old.solo
     this.s.listed = old.listed
+    this.s.roomLocked = old.roomLocked
     this.s.full = old.full
     this.s.night = old.night
     this.s.quick = old.quick
     this.s.ride = old.ride
     this.s.skill = old.skill
+    this.s.rules = old.rules
     for (const p of old.players) {
-      if (p.online) Object.assign(this.s.players[names.indexOf(p.id)], { online: true, nick: p.nick, style: p.style })
+      if (p.online) Object.assign(this.s.players[names.indexOf(p.id)], { online: true, nick: p.nick, style: p.style, patch: p.patch })
     }
     for (const k of this.disconnected.keys()) this.tokens.delete(k)
     this.disconnected.clear()
@@ -541,7 +609,7 @@ export class Game {
     s.locked = []
     s.votesDone = false
     this.votes.clear()
-    this.eligible = s.players.filter((p) => p.nick && p.id !== 'Vince').map((p) => p.id)
+    this.eligible = s.players.filter((p) => p.online && p.id !== 'Vince').map((p) => p.id)
     if (!s.players[5].online && !s.setup) this.setup()
   }
   pollTick() {
@@ -606,8 +674,12 @@ export class Game {
     if (s.votesDone && s.setup) this.open()
   }
   open() {
+    this.s.runId = newRun()
+    this.tallies = readBook()
+    this.lastCheer.clear()
     if (!this.legacyTest) {
       const s = this.s
+      if(s.rules) for(const a of s.players) a.cash=s.rules.wallet
       s.kit ??= this.pick(kits.length)
       this.log('Crew rolls out', 6)
       this.log(rides[s.ride], vehicleStats[s.ride].sus)
@@ -1070,6 +1142,7 @@ export class Game {
   }
   morning() {
     const s = this.s
+    s.tallies = readBook(this.tallies)
     s.group = ending(s.players.filter((p) => p.passed).map((p) => p.id))
     if (s.players.some((p) => p.passed)) this.phase('MORNING', 4600)
     else this.recap()
@@ -1077,6 +1150,7 @@ export class Game {
   recap() {
     const s = this.s
     this.phase('RECAP', 0)
+    s.tallies = readBook(this.tallies)
     s.awards = []
     if (s.first) s.awards.push('First One Caught — ' + s.first)
     if (s.world?.people[5].escapes) s.awards.push('Vince escaped ' + (s.world.people[5].escapes === 1 ? 'once' : s.world.people[5].escapes + ' times'))
@@ -1097,13 +1171,11 @@ export class Game {
       due = now >= s.end
     if (s.phase === 'LOBBY') {
       for (const [k, t] of this.disconnected)
-        if (now - t >= 30000) {
-          this.forget(k)
-          this.disconnected.delete(k)
-        }
+        if (now - t >= 30000) this.forget(k)
       return
     }
     if (s.phase === 'WORLD' && this.street) {
+      if (s.cheer && this.now >= s.cheer.at + cheerDuration) delete s.cheer
       this.street.tick(step)
       return
     }
@@ -1138,8 +1210,11 @@ export class Game {
       if (due) {
         s.draftTimeouts?.push(p.id)
         this.choose(p, s.hand[this.pick(s.hand.length)])
-      } else if (!p.online && !p.nick && dt >= (this.legacyTest ? 790 : 1650))
-        this.choose(p, this.shuffle(s.hand).sort((a, b) => wear[a].rating - wear[b].rating)[0])
+      } else if (!p.online && !p.nick && dt >= (this.legacyTest ? 790 : 1650)) {
+        const hand = this.shuffle(s.hand)
+        this.choose(p, s.world?.city ? prizeChoice(s,names.indexOf(p.id),hand) :
+          hand.sort((a,b)=>wear[a].rating-wear[b].rating)[0])
+      }
       return
     }
     if (s.phase === 'SNACK') {

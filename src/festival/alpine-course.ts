@@ -1,4 +1,5 @@
 import { speedboat, hitch } from './wakeboat'
+import { crossWind, targetHeight, targetRings } from '../../shared/festival/alpine-flight'
 import * as T from 'three'
 import {
   altitude,
@@ -6,12 +7,14 @@ import {
   bend,
   curve,
   flight,
+  fork,
   grade,
   heading,
   jumps,
   marker,
   deckSurface,
   towDistance,
+  towLead,
   lipHeight,
   park,
   snow,
@@ -23,23 +26,24 @@ import {
 import { group, line, tube, box, ball, ring } from '../art'
 import { coral, sunny, ink, cream, ice, mint, place, track } from './alpine-land'
 import { snowStation } from './snow-park'
+import { sledGate } from './alpine-sled'
 import { ModelKit } from './kit'
 
 const { PI, sin, cos } = Math
 const tau = PI * 2
 
-function stripe(kit: ModelKit, r: Run) {
+function stripe(kit: ModelKit, r: Run, pro = false) {
   return kit.paint(256, 256, (c) => {
     const sled = r.stop === 57
-    c.fillStyle = sled ? '#127b83' : r.stop === 54 ? '#135489' : '#4461a8'
+    c.fillStyle = pro ? '#251c42' : sled ? '#127b83' : r.stop === 54 ? '#135489' : '#4461a8'
     c.fillRect(0, 0, 256, 256)
-    c.fillStyle = sled ? '#57ffcb' : '#ff6439'
+    c.fillStyle = pro ? '#ffbe38' : sled ? '#57ffcb' : '#ff6439'
     c.fillRect(0, 0, 17, 256)
     c.fillRect(239, 0, 17, 256)
     c.fillRect(0, 0, 256, 19)
     for (let j = 0; j < 3; j++) {
       const y = 25 + 70 * j
-      c.fillStyle = j === 1 ? '#ffdc46' : '#fffbeb'
+      c.fillStyle = pro || j === 1 ? '#ffdc46' : '#fffbeb'
       c.beginPath()
       c.moveTo(39, y + 44)
       c.lineTo(128, y)
@@ -53,7 +57,7 @@ function stripe(kit: ModelKit, r: Run) {
   })
 }
 function pad(kit: ModelKit, root: T.Object3D, r: Run, m: Marker, tex: T.Texture) {
-  const length = jumps(r) || m.feature ? 6.5 : 4.8
+  const length = jumps(r) || m.feature || m.sled === 'jump' ? 6.5 : 4.8
   const geo = new T.PlaneGeometry(1, 1, 9, 12)
   const deck = kit.mesh(root, geo, new T.MeshStandardMaterial({ map: tex, side: T.DoubleSide }))
   deck.frustumCulled = false
@@ -111,11 +115,23 @@ function aerial(kit: ModelKit, root: T.Object3D, r: Run, m: Marker, index: numbe
   const glide = r.stop === 58
   const radius = m.radius,
     color = glide ? 0xe56f2b : 0x1a708f
-  ring(g, ink, 0, 0, -0.143, radius + 0.167, 0.25)
-  ring(g, color, 0, 0, 0.04, radius + 0.208, 0.169)
-  ring(g, glide ? sunny : mint, 0, 0, 0.11, radius, 0.113)
+  const hoop = (paint: number, z: number, rad: number, width: number) => {
+    if (!glide) return ring(g, paint, 0, 0, z, rad, width)
+    const end = Math.asin(0.38)
+    const arc = new T.Mesh(
+      new T.TorusGeometry(rad, width, 8, 24, PI + 2 * end),
+      new T.MeshStandardMaterial({ color: paint }),
+    )
+    arc.rotation.z = PI - end
+    arc.position.z = z
+    g.add(arc)
+  }
+  hoop(ink, -0.143, radius + 0.167, 0.25)
+  hoop(color, 0.04, radius + 0.208, 0.169)
+  hoop(glide ? sunny : mint, 0.11, radius, 0.113)
   for (let k = 0; k < 12; k++) {
     const turn = (k * tau) / 12
+    if (glide && cos(turn) > 0.38) continue
     const p = group(g, sin(turn) * (radius + 0.192), cos(turn) * (radius + 0.192), 0.17)
     p.rotation.z = -turn
     box(p, k % 3 ? cream : sunny, 0, 0, 0, k % 3 ? 0.34 : 0.751, 0.441, 0.28)
@@ -142,6 +158,16 @@ function aerial(kit: ModelKit, root: T.Object3D, r: Run, m: Marker, index: numbe
       }
     }
   } else {
+    for (const side of [-1, 1]) {
+      const x = side * (radius + 0.17) * Math.sqrt(1 - 0.38 ** 2)
+      ball(g, sunny, x, (radius + 0.17) * 0.38, 0, 0.319)
+      // Dotted top half gives a pilot an aiming circle without drawing
+      // a solid beam across the centre of the canopy.
+      for (let j = 0; j < 8; j++) {
+        const a = (j + 0.5) * 0.146
+        ball(g, sunny, side * radius * sin(a), radius * cos(a), 0, 0.093)
+      }
+    }
     const lift = group(root)
     lift.position.copy(g.position)
     const material = kit.keep(
@@ -175,17 +201,44 @@ function aerial(kit: ModelKit, root: T.Object3D, r: Run, m: Marker, index: numbe
   return { gate: kit.pack(g), lift: undefined }
 }
 
+// One batch for all of the course windsocks. Anchor them to the ring
+// frame and let gravity lower the tips during lulls.
+function windsocks(kit: ModelKit, scene: T.Scene, r: Run, seed: number, route: Marker[]) {
+  const source = new T.Group()
+  for (let i = 0; i < 5; i++)
+    tube(source, i % 2 ? cream : coral, 0, 0.16 + i * 0.348, 0, 0.232 - i * 0.021, 0.351, 0.9)
+  const tubeMesh = kit.pack(source).children[0] as T.Mesh
+  const flags = kit.keep(new T.InstancedMesh(tubeMesh.geometry, tubeMesh.material, route.length))
+  flags.frustumCulled = false
+  flags.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  scene.add(flags)
+  const pin = new T.Object3D()
+  return (s: number, t: number) => {
+    let n = 0
+    for (const m of route) {
+      if (m.s < s - 10 || m.s > s + 240) continue
+      const wind = crossWind(r, seed, m.s, t * 1000)
+      const radius = m.radius + 0.17
+      const glide = r.stop === 58
+      const x = m.x + (glide ? Math.sign(m.x) * radius * Math.sqrt(1 - 0.38 ** 2) : 0)
+      const h = glide ? radius * 0.38 : radius + 1.224
+      pin.position.set(bend(r, m.s) + x, altitude(r, m.s) + m.y + h, -m.s + 0.14)
+      pin.rotation.z = Math.PI + Math.atan(wind * 2.24) + sin(t * 4.37 + m.s) * 0.087
+      pin.updateMatrix()
+      flags.setMatrixAt(n++, pin.matrix)
+    }
+    flags.count = n
+    flags.instanceMatrix.needsUpdate = true
+  }
+}
+
 function finish(kit: ModelKit, scene: T.Scene, r: Run) {
   const g = group(scene)
   place(g, r, r.length, 0, 0.04)
   if (flight(r)) {
-    for (const [radius, color] of [
-      [11, cream],
-      [8, coral],
-      [5, cream],
-      [2.6, sunny],
-    ]) {
-      const puck = tube(g, color, 0, 0.119 - radius * 0.013, 0, radius, 0.152)
+    const colors = [cream, coral, cream, sunny]
+    for (const [i, radius] of targetRings.entries()) {
+      const puck = tube(g, colors[i], 0, targetHeight(radius) - g.position.y - 0.076, 0, radius, 0.152)
       puck.rotation.y = PI / 16
     }
     for (const s of [-1, 1]) {
@@ -290,17 +343,17 @@ function channel(kit: ModelKit, scene: T.Scene, r: Run) {
   floats.instanceMatrix.setUsage(T.DynamicDrawUsage)
   scene.add(floats)
   const pin = new T.Object3D()
-  return (progress: number, t: number) => {
+  return (progress: number, t: number, _x: number, _y: number, lead: number) => {
     let count = 0
     const start = Math.max(0, Math.floor((progress - 13) / 7) * 7)
     const end = Math.min(r.length, progress + 157)
     for (let s = start; s < end; s += 7) {
       for (const sign of [-1, 1]) {
         const x = sign * (r.edge + 0.41)
-        const trail = progress + towDistance - s
+        const trail = progress + lead - s
         const height = surface(r, s, x, t, trail)
         pin.position.set(bend(r, s) + x, height, -s)
-        pin.rotation.set(0.079 * sin(t * 2.44 + s), 0, 0.44 * bank(r, s, x, t) + 0.057 * sin(3.4 * t + x + s))
+        pin.rotation.set(0.079 * sin(t * 2.44 + s), 0, 0.44 * bank(r, s, x, t, trail) + 0.057 * sin(3.4 * t + x + s))
         pin.updateMatrix()
         floats.setMatrixAt(count++, pin.matrix)
       }
@@ -311,11 +364,13 @@ function channel(kit: ModelKit, scene: T.Scene, r: Run) {
 }
 
 export class Course {
-  private updates: ((s: number, t: number, riderX: number, riderY: number) => void)[] = []
+  private updates: ((s: number, t: number, riderX: number, riderY: number, lead: number) => void)[] = []
   private lift?: ReturnType<typeof gondola>
   private boat?: T.Group
   private rope?: T.Mesh
   private tow?: T.BufferAttribute
+  private readonly hitchPoint = new T.Vector3()
+  private readonly linePoint = new T.Vector3()
   markers: Marker[] = []
   constructor(
     kit: ModelKit,
@@ -324,6 +379,7 @@ export class Course {
     seed: number,
   ) {
     const deckTex = jumps(r) || park(r) || r.stop === 57 ? stripe(kit, r) : undefined
+    const proTex = park(r) ? stripe(kit, r, true) : undefined
     if (snow(r)) this.lift = gondola(kit, scene, r)
     if (r.stop === 54) {
       this.boat = speedboat(kit, scene)
@@ -365,13 +421,18 @@ export class Course {
         continue
       }
       const g = group(scene)
+      const extra = proTex && fork(r, seed, j, m)
+      if (extra && proTex) {
+        pad(kit, g, r, extra, proTex)
+        snowStation(kit, g, r, extra, j)
+      }
       const color = r.stop === 57 ? mint : j % 2 ? 0x247fc8 : coral
       const posts = [-1, 1].map((side) => {
         const post = pole(kit, g, r, color, side)
         if (water(r)) post.name = 'buoy' + j + (side < 0 ? 'L' : 'R')
         return { post, side, deflect: 0 }
       })
-      const position = (t: number, ahead = 20, riderX = 0, riderY = 0) => {
+      const position = (t: number, ahead = 20, riderX = 0, riderY = 0, lead = towDistance) => {
         posts.forEach((entry) => {
           const { post, side } = entry
           let x = m.x + side * m.radius,
@@ -388,14 +449,17 @@ export class Course {
               x += push
             }
           }
-          post.position.copy(track(r, m.s, x, m.feature ? lipHeight(m.feature) : 0, t))
+          const trail = lead - ahead
+          const floor = surface(r, m.s, x, t, trail) + (m.feature ? lipHeight(m.feature) : m.sled === 'jump' ? 0.91 : 0)
+          post.position.set(bend(r, m.s) + x, floor, -m.s)
           post.position.y -= Math.abs(push) * 0.096
-          post.rotation.z = water(r) ? bank(r, m.s, x, t) * 0.31 + 0.08 * sin(m.s + t * 2) - 0.68 * push : 0
+          post.rotation.z = water(r) ? bank(r, m.s, x, t, trail) * 0.31 + 0.08 * sin(m.s + t * 2) - 0.68 * push : 0
         })
       }
       position(0)
       const update = deckTex && (r.stop !== 55 || m.feature) ? pad(kit, g, r, m, deckTex) : null
       if (m.feature) snowStation(kit, g, r, m, j)
+      if (m.sled) sledGate(kit, g, r, m)
       if (jumps(r) && !m.feature) {
         const lip = group(g)
         box(lip, coral, 0, 0.077, 0, m.radius * 2.03, 1.38, 0.095)
@@ -406,31 +470,38 @@ export class Course {
           lip.rotation.y = -heading(r, m.s)
         })
       }
-      this.updates.push((s, t, riderX, riderY) => {
+      this.updates.push((s, t, riderX, riderY, lead) => {
         g.visible = m.s > s - (m.feature ? 25 : 12) && m.s < s + 141
         if (g.visible && water(r)) {
-          position(t, m.s - s, riderX, riderY)
+          position(t, m.s - s, riderX, riderY, lead)
           update?.(t)
         }
       })
     }
     if (water(r)) this.updates.push(channel(kit, scene, r))
+    if (flight(r)) this.updates.push(windsocks(kit, scene, r, seed, this.markers))
   }
   liftAt(time: number) {
     return this.lift?.(time)
   }
   draw(s: number, t: number, handle: T.Vector3, riderX: number, riderY: number) {
-    for (const update of this.updates) update(s, t, riderX, riderY)
+    const r = this.r
+    const lead = this.boat ? towLead(r, s, riderX, riderY) : towDistance
+    for (const update of this.updates) update(s, t, riderX, riderY, lead)
     if (this.boat && this.tow) {
-      const r = this.r
-      place(this.boat, r, s + towDistance, 0, 0.028, t)
-      this.boat.rotation.z = sin(t * 2.76) * 0.057
-      this.boat.rotation.x = 0.022 + grade(r, s + towDistance, 0, t) * 0.418
-      const tow = this.boat.localToWorld(new T.Vector3(...hitch))
-      const a = new T.Vector3()
+      const bow = s + lead
+      const load = curve(Math.abs(riderX) / r.edge)
+      this.boat.position.set(bend(r, bow), surface(r, bow, 0, t, 0) + 0.028, -bow)
+      this.boat.rotation.set(
+        0.022 + grade(r, bow, 0, t) * 0.418, -heading(r, bow),
+        sin(t * 2.76) * 0.035 - 0.021 * Math.sign(riderX) * load, 'YXZ',
+      )
+      const tow = this.boat.localToWorld(this.hitchPoint.set(...hitch))
+      const a = this.linePoint
+      const slack = 0.166 - 0.123 * load + 0.112 * curve(riderY / 2)
       for (let j = 0; j < 13; j++) {
         a.lerpVectors(handle, tow, j / 12)
-        a.y -= 0.14 * sin((j * PI) / 12)
+        a.y -= slack * sin((j * PI) / 12)
         const width = 0.008 + j * 0.00138
         for (let k = 0; k < 6; k++)
           this.tow.setXYZ(j * 6 + k, a.x + width * cos((k * tau) / 6), a.y + width * sin((k * tau) / 6), a.z)

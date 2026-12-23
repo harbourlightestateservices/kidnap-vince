@@ -77,6 +77,19 @@ export const replies = (w: World) => [
             : 'We’re at ' + w.sign + '.',
   'I’m safe. I’ll check in again soon ❤️',
 ]
+// Location buys space. A promise builds trust, but she'll expect an earlier update.
+export function replyEffect(index:number, phone:Phone, trust=0) {
+  const early = phone.state === 'quiet'
+  const reward = index === 1 ? 1 : Number(early) + (index === 2 ? 2 : 1)
+  const repeated = phone.reply === index
+  return {
+    trust: Math.max(0, Math.min(5 - trust, reward - Number(repeated))),
+    seconds: index === 1 ? 15 : index === 2 ? -12 : 0,
+    repeated,
+  }
+}
+export const checkInBonus = 20
+
 export function concern(p: Phone, now: number) {
   if (p.state === 'seeking' || p.state === 'visit' || p.state === 'home') return 100
   if (p.state === 'thanks') return 0

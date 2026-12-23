@@ -6,7 +6,9 @@ import { atWheel, vehicleIndex, capacity } from '../shared/fleet.ts'
 import { detectionFactor } from '../shared/loadout.ts'
 import { huntAim } from '../shared/hunt.ts'
 import { angle, clamp, dist, roadAim, roadZ, toward, separateFleet, type Body } from '../shared/sim.ts'
-import type { RaidState } from '../shared/raid.ts'
+import { searchBeam, smokeScreen, type RaidState } from '../shared/raid.ts'
+import { spotlight } from './raidSearch.ts'
+import { roadblock } from './raidRoadblocks.ts'
 import { driveable, rideHandling, stopX } from '../shared/road.ts'
 import {
   alleyPose,
@@ -164,7 +166,7 @@ function drive(t: Street, r: RaidState, k: number, i: number, a: RoadSearch, dt:
 }
 
 function tail(q: Body, v: Body, a: RoadSearch, limit: number, now: number, dt: number, done: boolean) {
-  const target = a.hide?.from ?? v
+  const target = a.hide?.from ?? a.last ?? v
   const gap = dist(q, target)
   const close = gap < 38
   if (close) a.contact ??= now
@@ -266,19 +268,46 @@ export function roadPursuit(t: Street, r: RaidState, dt: number) {
       now - u.time < 410 &&
       Math.abs(u.go) > 0.15 &&
       !u.brake
-    const smoke = w.effects?.some((e) => e.id === 28 && (dist(e, q) < 8 || dist(e, v) < 8))
-    // Once the driver breaks contact, SWAT must get close to identify
-    // the car again. A noisy phone gives away its position immediately.
-    if (!h && a.contact && (gap > 40 || (gap > 32 && sightBroken(q, v,!!w.city)))) a.lost = true
-    if (gap < 28 || noise || h) a.lost = false
+    const smoke = smokeScreen(w, q, v, 8)
+    const occluded = !h && sightBroken(q, v, !!w.city)
+    if (!intro && driver >= 0 && !done[driver]) roadblock(t, r, k, !smoke && !occluded && gap <= 40)
+    const impact = (a.impactUntil ?? 0) > now
+    // Lost units continue to the last actual contact. A second van can
+    // radio a new position only with a close, unobstructed view of this car.
+    if (!h && a.contact && (gap > 40 || (gap > 32 && occluded))) a.lost = true
+    const partner = !h && a.contact && (a.lost || smoke || occluded)
+      ? c.police.findIndex((unit, j) =>
+          j !== k && unit.x > -200 && dist(unit, v) < 21 &&
+          Math.abs(angle(toward(unit, v) - unit.yaw)) < 0.9 &&
+          !smokeScreen(w, unit, v, 8) && !sightBroken(unit, v, !!w.city))
+      : -1
+    const radio = partner >= 0
+    if (radio) a.backup = partner
+    else if (a.backup !== undefined) delete a.backup
+    // A short turn gives the tail time to round the corner. A sustained
+    // break behind buildings can lose it even on a short city block.
+    if (!intro && a.contact && occluded && !noise && !impact && !radio) {
+      const since = a.obscuredAt ??= now
+      if (now - since >= 1750 + (r.tier ?? 0) * 400) a.lost = true
+    } else if (a.obscuredAt !== undefined) delete a.obscuredAt
+    if ((!smoke && gap < 28 && !occluded) || radio || noise || impact || h) a.lost = false
+    if (!intro && !h && !a.lost && a.contact &&
+      (!a.last || dist(a.last, v) > 0.3) && (noise || impact || radio || (!smoke && !occluded)))
+      a.last = { x: Math.round(v.x * 10) / 10, z: Math.round(v.z * 10) / 10, yaw: v.yaw, speed: 0 }
     const clear = stopped ? now >= (a.search || 0) && !revving : a.lost
+    const lamp = !intro && !h && !occluded && !smoke && searchBeam(w, r, now, k)
+    const inBeam = !!lamp && dist(lamp.aim, v) < lamp.radius
     for (const i of crew) {
       const p = w.people[i],
         player = s.players[i]
       c.gap[i] = Math.round(gap)
-      if (done[i] || intro) continue
+      if (done[i] || intro) {
+        spotlight(r, i, now, false)
+        continue
+      }
       const masked = (p.hiddenUntil || 0) > now
-      const concealed = masked || (!noise && !!(clear || smoke))
+      const lit = spotlight(r, i, now, inBeam && !masked && !p.stance)
+      const concealed = masked || (!impact && !noise && !radio && !!(clear || smoke))
       r.hidden[i] = !!concealed
       const searching = now - r.searchAt >= 9600
       c.progress[i] = clamp(c.progress[i] + dt * (concealed && searching ? 1000 / escapeMs : -0.34), 0, 1)
@@ -286,8 +315,8 @@ export function roadPursuit(t: Street, r: RaidState, dt: number) {
         done[i] = true
         continue
       }
-      const close = gap < 11.5 && !h
-      const danger = (close || (stopped && (noise || revving))) && !masked && !smoke
+      const close = gap < 11.5 && !h && !occluded
+      const danger = (close || lit || (stopped && (noise || revving))) && !masked && !smoke
       const rate =
         15.5 *
         detectionFactor(s, i) *
@@ -354,7 +383,7 @@ function intercept(q:Body,target:Body){
 }
 
 export function cityTail(q:Body,v:Body,a:RoadSearch,limit:number,now:number,dt:number,done:boolean) {
- const target=a.hide?.from??v
+ const target=a.hide?.from??a.last??v
  const gap=dist(q,target)
  if(gap<38)a.contact??=now
  const sweep=a.hide&&now-a.hide.start>1800

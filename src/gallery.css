@@ -1,0 +1,108 @@
+#fp #audience,
+#fp #encourage {
+  z-index: 23;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 95vw;
+  background: #11283ff2;
+  border: 1px solid #bfe6ef77;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: #fff9df;
+  border-radius: 15px;
+  font-size: 15px;
+}
+#fp #audience {
+  bottom: var(--strip-height);
+  padding: 4px;
+  pointer-events: auto;
+}
+#fp #audience span {
+  display: grid;
+  text-align: center;
+  gap: 2px;
+  min-width: 86px;
+}
+#fp #audience small {
+  color: var(--sea);
+  font-size: 10px;
+}
+#fp #audience button {
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 25px;
+  padding: 0;
+  background: #295270;
+  box-shadow: none;
+  border-radius: 10px;
+}
+#fp #audience [data-cheer] {
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 14px;
+  width: 71px;
+}
+#fp #audience button:disabled {
+  opacity: 0.8;
+}
+#fp #audience button:hover:enabled {
+  filter: brightness(1.18);
+}
+#fp #encourage {
+  bottom: calc(var(--strip-height) + 7px);
+  padding: 8px 11px;
+  max-width: min(300px, 95vw);
+  text-align: center;
+  pointer-events: none;
+  background: #143e46f2;
+  font-size: 14px;
+  border-color: var(--sea);
+}
+#fp #encourage:before {
+  content: '★';
+  color: var(--gold);
+}
+#fp.watch #encourage {
+  top: 26%;
+  bottom: auto;
+}
+#fp.watch:has(#audience:not([hidden])) #standins {
+  bottom: calc(var(--strip-height) + 62px);
+}
+#fp.watch:has(#audience:not([hidden])) #standins:has(details[open]) {
+  max-height: calc(92dvh - var(--strip-height) - 65px);
+  overflow: auto;
+  align-items: safe flex-end;
+  touch-action: pan-y;
+}
+#fp.jail.watch:has(#audience:not([hidden])) #jailKnock {
+  bottom: calc(var(--strip-height) + 119px);
+}
+.playing-event #fp #audience {
+  bottom: max(env(safe-area-inset-bottom), 4px);
+}
+.playing-event #fp.watch:has(#audience:not([hidden])) #standins {
+  bottom: max(calc(env(safe-area-inset-bottom) + 62px), 66px);
+}
+@media (max-height: 460px) {
+  #fp.watch #encourage {
+    top: 47%;
+    bottom: auto;
+  }
+  #fp.watch:has(#audience:not([hidden])) #standins {
+    max-width: calc(100vw - 16px);
+  }
+  #fp.jail.watch:has(#audience:not([hidden])) #jailKnock {
+    bottom: calc(var(--strip-height) + 65px);
+    left: var(--gap);
+    transform: none;
+  }
+  #fp.jail.watch:has(#jailKnock) #standins {
+    left: auto;
+    right: var(--gap);
+    transform: none;
+  }
+}

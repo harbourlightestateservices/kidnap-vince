@@ -86,6 +86,39 @@ export function sailing(b: Cove, from: number) {
   return list
 }
 
+// Seats which can use an opening before we play again. The final player
+// of a round-limited game can concentrate entirely on their own score.
+export function replies(d: Tabletop) {
+  const start = d.order.indexOf(d.turn) + 1
+  return [...d.order.slice(start), ...d.order.slice(0, start - 1)].filter(
+    (i) => !d.rounds || d.plays[i] < d.rounds,
+  )
+}
+
+export function covePlan(b: Cove, k: number, rivals: number[], last: boolean) {
+  const after = { ...b, pearls: b.pearls.slice() }
+  after.pearls[k] = 0
+  const routes = last ? [] : sailing(after, k)
+  const best = (moves: number[]) => Math.max(0, ...moves.map((j) => b.pearls[j]))
+  let denied = 0,
+    blocked = -1,
+    exposed = -1
+  for (const i of rivals) {
+    const pawn = b.pawns[i]
+    const before = sailing(b, pawn)
+    const next = before.includes(k) ? sailing(after, pawn) : before
+    // A tide lift can put a better raft within reach. Only count a block
+    // when the rival's actual best available haul goes down.
+    const loss = best(before) - best(next)
+    if (loss > denied) {
+      denied = loss
+      blocked = i
+    }
+    if (routes.length === 1 && next.includes(routes[0]) && exposed < 0) exposed = i
+  }
+  return { routes, best: best(routes), denied, blocked, exposed }
+}
+
 export const columns = 6
 export function drop(b: Stack, col: number) {
   if (col < 0 || col >= columns) return -1
@@ -129,13 +162,27 @@ export function gain(b: Stack, col: number, i: number) {
 
 // Preview exactly the public move a player can make. The extra board
 // lives only for this calculation and never changes the shared stack.
-export function stackPlan(b: Stack, col: number, i: number, rival: number) {
+export function stackPlan(b: Stack, col: number, i: number, rivals: number[] | number) {
   const own = gain(b, col, i)
   const after = { ...b, slots: b.slots.slice() }
   if (own.cells.length) after.slots[own.cells[0]] = i
-  const block = gain(b, col, rival).points
-  const feed = gain(after, col, rival).points
-  return { ...own, after, block, feed }
+  let block = 0,
+    feed = 0,
+    blocked = -1,
+    exposed = -1
+  for (const rival of typeof rivals === 'number' ? [rivals] : rivals) {
+    const before = gain(b, col, rival).points
+    const above = gain(after, col, rival).points
+    if (before > block) {
+      block = before
+      blocked = rival
+    }
+    if (above > feed) {
+      feed = above
+      exposed = rival
+    }
+  }
+  return { ...own, after, block, feed, blocked, exposed }
 }
 
 // Row-major horizontal roads followed by row-major vertical roads.
@@ -150,6 +197,24 @@ export function touching(b: Lane, edge: number) {
 export function gaps(b: Lane, k: number) {
   return roads(b, k).filter((j) => b.edges[j] === -1).length
 }
+
+// A third side can be worse than it looks. If the remaining road also
+// closes the block across the street, the next seat can collect both.
+export function lanePlan(b: Lane, k: number) {
+  const closed: number[] = [],
+    exposed: number[] = []
+  let double = false
+  for (const lot of touching(b, k)) {
+    const open = roads(b, lot).filter((j) => b.edges[j] === -1)
+    if (open.length === 1) closed.push(lot)
+    if (open.length !== 2) continue
+    const edge = open[0] === k ? open[1] : open[0]
+    exposed.push(edge)
+    if (touching(b, edge).some((other) => gaps(b, other) === 1)) double = true
+  }
+  return { closed, exposed, double }
+}
+
 export function choices(d: Tabletop) {
   const b = d.board
   if (!b || d.phase !== 'turn') return []

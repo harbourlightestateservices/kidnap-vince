@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { keys as gameKeys } from '../bindings'
 import { active, colors, names } from '../../shared/data'
 import { intox } from '../../shared/buzz'
 import {
@@ -6,13 +7,15 @@ import {
   canPutt,
   clock,
   complete,
+  courseFor,
   courses,
+  drawOrder,
   ferryX,
   height,
   holeLimit,
   moving,
   pegX,
-  preview,
+  previewPutt,
   putt,
   range,
   rotorAngle,
@@ -214,6 +217,45 @@ function turf(c: Course, accent: number, props: T.Group) {
             0xf9ff80,
           )
         }
+    } else if (kind === 'ramp') {
+      // A striped springboard. The bright leading edge is the takeoff line.
+      patch(x, y, rx, ry, 0.011, navy)
+      patch(x, y, rx * 0.94, ry * 0.9, 0.019, 0xe57b20)
+      patch(x, y, rx * 0.82, ry * 0.8, 0.027, yellow)
+      stripe(x, y, rx * 0.973, 0.052, 0.04, ivory)
+      for (const sign of [-1, 1]) {
+        for (const dy of [-0.28, 0.26]) {
+          const v = y + dy * ry
+          p.quad(
+            ground(c, x, v + ry * 0.18, 0.046),
+            ground(c, x + rx * sign * 0.52, v - ry * 0.08, 0.046),
+            ground(c, x + rx * sign * 0.52, v - ry * 0.25, 0.046),
+            ground(c, x, v, 0.046),
+            navy,
+          )
+        }
+        for (const d of [-1, 1])
+          stripe(x + rx * sign * 0.734, y + d * ry * 0.4, 0.044, 0.044, 0.045, ivory)
+      }
+    } else if (kind === 'ice') {
+      patch(x, y, rx, ry, 0.014, 0x066599)
+      patch(x, y, rx * 0.953, ry * 0.972, 0.023, 0xddfaff)
+      patch(x, y, rx * 0.887, ry * 0.935, 0.032, 0x6dd9ff)
+      for (let i = -2; i <= 2; i++) {
+        const v = i * 0.327, u = 0.78 * Math.sqrt(1 - v * v)
+        const corner = (a: number, b: number) =>
+          ground(c, x + a * rx * u, y + (v + a * u * 0.199 + b) * ry, 0.049)
+        p.quad(corner(-1, 0), corner(1, 0), corner(1, 0.061), corner(-1, 0.012), 0xacefff)
+      }
+      for (let j = 0; j < 6; j++) {
+        const a = j * Math.PI / 3
+        const flake = (u: number, v: number) =>
+          ground(c, x + u * Math.sin(a) - v * Math.cos(a), y + u * Math.cos(a) + v * Math.sin(a), 0.061)
+        p.quad(flake(0, -0.04), flake(0.45, -0.04), flake(0.45, 0.04), flake(0, 0.04), 0xffffff)
+        for (const d of [-1, 1]) {
+          p.quad(flake(0.16, 0), flake(0.28, 0.15 * d), flake(0.36, 0.15 * d), flake(0.24, 0), 0xffffff)
+        }
+      }
     } else if (kind === 'sand') {
       patch(x, y, rx, ry, 0.014, 0x227659)
       patch(x, y, 0.95 * rx, 0.95 * ry, 0.036, 0xd8a152)
@@ -613,8 +655,9 @@ class CourseView {
     public hole: number,
     low: boolean,
     me: number,
+    course: Course,
   ) {
-    this.c = courses[hole]
+    this.c = course
     const late = hole === 8
     this.eyes = new PuttingEyes(this.c)
     const sky = golfSky(hole)
@@ -988,6 +1031,10 @@ class CourseView {
     const p = this.models[i].body.position
     return [p.x, -p.z]
   }
+  lift(i: number) {
+    const p = this.models[i].body.position
+    return Math.max(0, p.y - height(this.c, -p.z) - ballRadius - 0.015)
+  }
   headAt(w: number, h: number): Point | undefined {
     const head = this.player?.joints.head
     if (!this.eyes.club.visible || !head) return
@@ -1072,9 +1119,12 @@ class CourseView {
       }
       body.quaternion.copy(spin)
       const fall = done ? 1 - ease(age / 0.24) : ease((spray - 0.64) / 0.36)
-      body.position.set(prev.x, height(c, prev.y) + ballRadius * fall + 0.015, -prev.y)
+      const loft = Math.max(0, (b.loft ?? 0) + advance * (b.lift ?? 0))
+      body.position.set(prev.x, height(c, prev.y) + ballRadius * fall + 0.015 + loft, -prev.y)
       body.scale.setScalar(fall)
-      shadow.position.set(prev.x + 0.034, height(c, prev.y) + 0.05, -prev.y + 0.021)
+      shadow.position.set(prev.x + 0.034 + loft * 0.12, height(c, prev.y) + 0.073, -prev.y + 0.021)
+      const shadowSize = 1.32 * fall / (1 + loft * 0.48)
+      shadow.scale.set(0.24 * shadowSize, 0.197 * shadowSize, 1)
     }
     const b = d.balls[i]
     const done = complete(d, b)
@@ -1121,11 +1171,11 @@ class CourseView {
     }
     // Balls play through one another. If another player rolls between your
     // eyes and your ball, leave their spot on the map and keep your lie clear.
-    const [u, v] = this.project(...this.golfer(i), ballRadius)
+    const [u, v] = this.project(...this.golfer(i), ballRadius + this.lift(i))
     for (const [k, m] of this.models.entries()) {
       if (k === i || !m.body.visible) continue
       const [x, y] = this.golfer(k)
-      const [px, py] = this.project(x, y, ballRadius)
+      const [px, py] = this.project(x, y, ballRadius + this.lift(k))
       if (
         eyes.radius(x, y) > f.h * 0.077 ||
         (!done && Math.hypot(px - u, py - v) < eyes.radius(x, y) + eyes.radius(b.x, b.y) * 0.9)
@@ -1220,7 +1270,8 @@ function score(d: GolfState, i: number) {
 }
 function lead(f: Frame) {
   const { data: d } = f.event
-  return entrants(f).sort((a, b) => {
+  const seats = entrants(f)
+  return drawOrder(d, seats, (a, b) => {
     const x = d.balls[a],
       y = d.balls[b]
     return (
@@ -1228,8 +1279,7 @@ function lead(f: Frame) {
       Number(complete(d, y)) - Number(complete(d, x)) ||
       x.card.filter((n) => n === 7).length - y.card.filter((n) => n === 7).length ||
       y.card.filter((n) => n === 1).length - x.card.filter((n) => n === 1).length ||
-      x.ms - y.ms ||
-      ((a + 6 - d.draw) % 6) - ((b + 6 - d.draw) % 6)
+      x.ms - y.ms
     )
   })
 }
@@ -1249,7 +1299,7 @@ function headline(
       time,
       event: { data: d },
     } = f,
-    c = courses[d.hole],
+    c = courseFor(d),
     b = d.balls[i]
   const { pad, phone, flat } = s
   const size = flat ? 45 : phone ? 53 : 59
@@ -1327,8 +1377,8 @@ function headline(
   )
   if (!d.next && !complete(d, b)) {
     const opening = f.touch
-      ? 'Tap the flag to aim. Slide to set power.'
-      : 'Click the flag or drag to aim. Slide to set power.'
+      ? 'Tap the flag. Slide POWER up for fine control.'
+      : gameKeys.prompt('Q aims at the pin. Hold Shift to fine-tune.')
     const tip =
       map && trace
         ? f.touch
@@ -1342,7 +1392,9 @@ function headline(
     const contact = time - (b.hitAt ?? -9999) < 900 ? status(b.hit) : undefined
     const warning =
       trace?.result === 'splash'
-        ? 'Water ahead. Time the ferry.'
+        ? trace.landing && c.canal && trace.landing[1] < c.canal[1]
+          ? 'Short jump. Add power.'
+          : 'Water ahead. Time the ferry.'
         : trace?.hit === 'lip'
           ? 'Too fast. Ease off the power.'
           : ''
@@ -1355,7 +1407,7 @@ function headline(
         ? 'Release to putt'
         : warning ||
           (lined
-            ? 'On line!  ' + (f.touch ? 'Tap PUTT' : 'Press SPACE')
+            ? 'On line!  ' + (f.touch ? 'Tap PUTT' : gameKeys.prompt('Press SPACE'))
             : locked
               ? 'Waiting to swing'
               : flat && tip.length > 31
@@ -1475,7 +1527,7 @@ function courseMap(f: Frame, s: Sheet, map: boolean, i: number, trace?: Preview)
     event: { data: d },
     time,
   } = f
-  const c = courses[d.hole],
+  const c = courseFor(d),
     t = clock(d, time)
   const { point, scale, r } = golfMap(s, map, c)
   const R = clamp(scale * 0.44, 2.35, 5.8)
@@ -1496,9 +1548,9 @@ function courseMap(f: Frame, s: Sheet, map: boolean, i: number, trace?: Preview)
     const [a, b] = point(x, y)
     q.beginPath()
     q.ellipse(a, b, rx * scale, ry * scale, 0, 0, TAU)
-    q.fillStyle = kind === 'jet' ? '#e4ff88' : kind === 'sand' ? '#ffc569' : '#297fc6'
+    q.fillStyle = { jet: '#e4ff88', ice: '#9deaff', ramp: '#ffb327', sand: '#ffc569', eddy: '#297fc6' }[kind]
     q.fill()
-    if (kind === 'jet')
+    if (kind === 'jet' || kind === 'ramp')
       path(
         q,
         [
@@ -1558,6 +1610,7 @@ function courseMap(f: Frame, s: Sheet, map: boolean, i: number, trace?: Preview)
     }
     draw(line)
     if (trace.firstBank && map) disc(q, ...point(...trace.firstBank), R, cream, ink, 1.35)
+    if (trace.landing) disc(q, ...point(...trace.landing), R * 1.24, '#0000', cream, 1.4)
     disc(q, ...point(...trace.end), R * 0.91, trace.result === 'cup' ? mint : gold, ink, 1)
   }
   for (const k of [...entrants(f).filter((j) => j !== i), i]) {
@@ -1651,6 +1704,9 @@ function status(hit: Contact | undefined) {
         rail: 'Bank shot',
         spring: 'Spring buoy!',
         sand: 'In the sand',
+        ice: 'Sliding on ice',
+        ramp: 'Off the ramp!',
+        land: 'Touchdown',
         jet: 'Speed boost!',
         eddy: 'In the current',
         sweep: 'Deflected!',
@@ -1664,6 +1720,7 @@ function status(hit: Contact | undefined) {
   )
 }
 
+const bankLabel = (count: number) => count + (count === 1 ? ' BANK' : ' BANKS')
 function scorecard(f: Frame, s: Sheet, i: number) {
   const {
       ctx: q,
@@ -1673,7 +1730,7 @@ function scorecard(f: Frame, s: Sheet, i: number) {
     } = f,
     b = d.balls[i]
   const { flat, pad } = s
-  const c = courses[d.hole],
+  const c = courseFor(d),
     n = b.card[d.hole],
     ok = n <= strokeLimit
   const label = !n
@@ -1700,7 +1757,10 @@ function scorecard(f: Frame, s: Sheet, i: number) {
   rounded(q, rim, ink + 'f2', 14, '#ecfff147')
   const x = rim.x + title / 2
   text(q, label, x, rim.y + rim.h * 0.37, flat ? 20 : 26, bg, 'center', title - 10, true)
-  const info = d.next ? (d.hole === 8 ? 'FINAL SCORES' : 'NEXT HOLE') : me < 0 ? 'SPECTATING' : 'CREW PUTTING'
+  let info = 'CREW PUTTING'
+  if (d.next) info = d.hole === 8 ? 'FINAL SCORES' : 'NEXT HOLE'
+  else if (me < 0) info = 'SPECTATING'
+  else if (ok && b.banks) info = bankLabel(b.banks)
   text(q, info, x, rim.y + rim.h * 0.77, flat ? 9 : 11, cream, 'center', title - 10)
   const step = (width - title - 8) / 10
   for (let j = 0; j < 10; j++) {
@@ -1718,6 +1778,22 @@ function scorecard(f: Frame, s: Sheet, i: number) {
 function track(g: Rect) {
   return rect(g.x + 12, g.y + g.h * 0.616, g.w - 24, Math.max(7, g.h * 0.139))
 }
+const routes: Partial<Record<Contact, string>> = {
+  ice: 'Ice',
+  sand: 'Sand',
+  jet: 'Boost',
+  eddy: 'Current',
+  sweep: 'Deflect',
+  spring: 'Spring',
+  tunnel: 'Tunnel',
+}
+export function routeLabel(shot: Preview, rise: number, high = false) {
+  if (shot.landing) return 'Jump'
+  if (shot.hit && routes[shot.hit]) return routes[shot.hit]
+  if (shot.banks) return 'Bank'
+  if (Math.abs(rise) > 0.1) return rise > 0 ? 'Uphill' : 'Downhill'
+  return high ? 'High tide' : 'Green'
+}
 function controls(
   f: Frame,
   s: Sheet,
@@ -1726,6 +1802,7 @@ function controls(
   traj: Preview | undefined,
   dragging: boolean,
   spin: Spin,
+  fine: boolean,
 ) {
   const {
       ctx: q,
@@ -1775,7 +1852,7 @@ function controls(
       )
       disc(q, -2, 4, 3, selected ? ink : cream)
       q.restore()
-      const key = keyboard ? (side < 0 ? 'Z  ' : 'X  ') : ''
+      const key = keyboard ? gameKeys.label(side < 0 ? 'KeyZ' : 'KeyX') + '  ' : ''
       text(
         q,
         key + (selected ? 'RESET' : side < 0 ? 'L SPIN' : 'R SPIN'),
@@ -1792,22 +1869,11 @@ function controls(
     rounded(q, pad, ink + 'e8', 11, '#ffffff75')
     const mid = pad.x + pad.w / 2
     text(q, speed.toFixed(1) + ' m/s', mid, pad.y + 14, 16, cream, 'center', pad.w - 8, true)
-    text(
-      q,
-      b.banks
-        ? b.banks + (b.banks === 1 ? ' BANK' : ' BANKS')
-        : b.spin
-          ? b.spin < 0
-            ? 'LEFT SPIN'
-            : 'RIGHT SPIN'
-          : 'BALL SPEED',
-      mid,
-      pad.y + 32,
-      10,
-      mint,
-      'center',
-      pad.w - 7,
-    )
+    let movement = 'BALL SPEED'
+    if (b.loft !== undefined) movement = 'AIRBORNE'
+    else if (b.banks) movement = bankLabel(b.banks)
+    else if (b.spin) movement = b.spin < 0 ? 'LEFT SPIN' : 'RIGHT SPIN'
+    text(q, movement, mid, pad.y + 32, 10, mint, 'center', pad.w - 7)
   }
   for (const [a, sig] of [
     [left, -1],
@@ -1826,32 +1892,41 @@ function controls(
       enabled ? mint : '#80919f',
       3.6,
     )
-    if (keyboard) text(q, sig === -1 ? 'A' : 'D', cx, a.y + a.h - 12, 11, cream)
+    if (keyboard) text(q, gameKeys.label(sig === -1 ? 'KeyA' : 'KeyD'), cx, a.y + a.h - 12, 11, cream, 'center', a.w - 5)
   }
   rounded(q, gauge, ink + 'f6', 12, '#fffbd771')
   const bounds = track(gauge)
   text(
     q,
-    keyboard ? 'POWER   W / S' : 'POWER',
+    fine ? 'FINE' : keyboard ? gameKeys.prompt('POWER   W / S') : 'POWER',
     bounds.x,
     gauge.y + gauge.h * 0.294,
     flat ? 11 : 12,
     cream,
     'left',
-    gauge.w - 67,
+    gauge.w - (fine ? 72 : 63),
   )
   text(
     q,
-    Math.round(power * 100) + '%',
+    (power * 100).toFixed(fine ? 1 : 0) + '%',
     gauge.x + gauge.w - 11,
     gauge.y + gauge.h * 0.3,
     flat ? 17 : 20,
     gold,
     'right',
-    41,
+    fine ? 56 : 41,
     true,
   )
   rounded(q, bounds, '#375568', 5)
+  if (traj && gauge.w > 235) {
+    const c = courseFor(d)
+    const rise = height(c, c.cup[1]) - height(c, b.y)
+    const left = Math.hypot(traj.end[0] - c.cup[0], traj.end[1] - c.cup[1])
+    const route = routeLabel(traj, rise, d.high)
+    const read = traj.result === 'cup' ? 'On line' : traj.result === 'splash' ? 'Water' : left.toFixed(1) + ' m left'
+    text(q, route + '  ·  ' + read, bounds.x + bounds.w * 0.58, gauge.y + gauge.h * 0.3,
+      12, traj.result === 'splash' ? salmon : mint, 'center', gauge.w - 177)
+  }
   const fill = power * bounds.w
   rounded(q, { ...bounds, w: Math.max(3, fill) }, enabled ? mint : '#85aeb0', 5)
   for (let k = 1; k < 10; k++) {
@@ -1874,7 +1949,7 @@ function controls(
     fire.w - 12,
     true,
   )
-  if (keyboard) text(q, enabled ? 'SPACE' : '', fire.x + fire.w / 2, fire.y + fire.h - 12, 11, ink)
+  if (keyboard) text(q, enabled ? gameKeys.label('Space').toUpperCase() : '', fire.x + fire.w / 2, fire.y + fire.h - 12, 11, ink)
 }
 const tealText = '#117473'
 
@@ -1890,8 +1965,13 @@ function aimLine(f: Frame, v: CourseView, trace: Preview, i: number) {
   let dot = 0
   const screen = (x: number, y: number) =>
     x >= -35 && y >= -35 && x < f.w + 35 && y < oy - r * 0.62 && Math.hypot(x - ox, y - oy) > r + 2
-  for (const [x, y] of trace.path) {
-    const a = v.project(x, y, 0.097)
+  for (const [index, [x, y]] of trace.path.entries()) {
+    const altitude = trace.heights[index]
+    const a = v.project(x, y, 0.097 + altitude)
+    if (altitude > 0.08 && screen(...a)) {
+      const shadow = v.project(x, y, 0.075)
+      if (screen(...shadow)) disc(q, ...shadow, thick * 0.7, ink + '92')
+    }
     if (!screen(...a) || (last && Math.hypot(last[0] - x, last[1] - y) > 1.19)) before = undefined
     else if (before) {
       const gap = Math.hypot(a[0] - before[0], a[1] - before[1])
@@ -1899,7 +1979,7 @@ function aimLine(f: Frame, v: CourseView, trace: Preview, i: number) {
         const width = clamp(gap * 0.115, thick * 0.88, thick * 1.62)
         const mark: Point = [mix(before[0], a[0], 0.632), mix(before[1], a[1], 0.632)]
         path(q, [before, mark], ink + 'd6', width + 2.42)
-        path(q, [before, mark], dot % 3 === 2 ? cream : tint, width)
+        path(q, [before, mark], altitude || dot % 3 === 2 ? cream : tint, width)
       } else if (dot % 3 === 0) disc(q, a[0], a[1], thick * 0.8, tint, ink, 1)
       dot++
     }
@@ -1911,6 +1991,20 @@ function aimLine(f: Frame, v: CourseView, trace: Preview, i: number) {
     if (screen(...bank)) {
       disc(q, ...bank, thick * 2.48, cream, ink, 1.9)
       disc(q, ...bank, thick * 1.12, ink)
+    }
+  }
+  if (trace.landing && trace.result !== 'splash') {
+    const [u, h] = v.project(...trace.landing, 0.081)
+    if (screen(u, h)) {
+      const r = clamp(v.eyes.radius(...trace.landing, 0.32), 6, 23)
+      q.beginPath()
+      q.ellipse(u, h, r, r * 0.37, 0, 0, TAU)
+      q.strokeStyle = ink
+      q.lineWidth = 4
+      q.stroke()
+      q.strokeStyle = cream
+      q.lineWidth = 2
+      q.stroke()
     }
   }
   const [x, y] = v.project(...trace.end, 0.113)
@@ -1934,7 +2028,7 @@ function aimLine(f: Frame, v: CourseView, trace: Preview, i: number) {
   } else disc(q, x, y, size * 0.328, ink)
 }
 
-type Track = { time: number; x: number; y: number }
+type Track = { time: number; x: number; y: number; loft: number }
 function golfBalls(f: Frame, scene: CourseView, trails: Track[][], i: number) {
   const {
     ctx: q,
@@ -1946,11 +2040,12 @@ function golfBalls(f: Frame, scene: CourseView, trails: Track[][], i: number) {
     const b = d.balls[j],
       tail = trails[j]
     const [x, y] = scene.golfer(j)
+    const loft = scene.lift(j)
     const last = tail.at(-1)
     if (last && Math.hypot(last.x - x, last.y - y) > 2.2) tail.length = 0
-    if (moving(b) && !f.reduced) tail.push({ x, y, time })
+    if (moving(b) && !f.reduced && last?.time !== time) tail.push({ x, y, time, loft })
     while (tail.length && time - tail[0].time > 220) tail.shift()
-    const [u, v] = scene.project(x, y, ballRadius)
+    const [u, v] = scene.project(x, y, ballRadius + loft)
     if (!scene.visible(j) || u < -30 || u > f.w + 30 || v < -30 || v > f.h + 30) {
       tail.length = 0
       continue
@@ -1960,8 +2055,8 @@ function golfBalls(f: Frame, scene: CourseView, trails: Track[][], i: number) {
       const a = tail[n - 1],
         p = tail[n]
       const t = 1 - (time - a.time) / 230
-      const first = scene.project(a.x, a.y, 0.171),
-        next = scene.project(p.x, p.y, 0.171)
+      const first = scene.project(a.x, a.y, 0.171 + a.loft),
+        next = scene.project(p.x, p.y, 0.171 + p.loft)
       if (first[0] < -500 || next[0] < -500) continue
       path(q, [first, next], colors[j] + 'ae', radius * t * 0.83)
     }
@@ -1975,16 +2070,33 @@ function golfBalls(f: Frame, scene: CourseView, trails: Track[][], i: number) {
 }
 
 function celebration(f: Frame, scene: CourseView, b: GolfBall) {
-  if (f.reduced || f.me < 0 || b.hitAt === undefined || !b.hit) return
+  if (f.reduced || b.hitAt === undefined || !b.hit) return
   const q = f.ctx
   const age = (f.time - b.hitAt) * 0.001
   if (age < 0 || age > 1.22) return
   const cup = b.hit === 'cup'
-  if (!cup && b.hit !== 'jet' && b.hit !== 'splash' && b.hit !== 'spring' && b.hit !== 'tunnel') return
-  const [x, y] =
-    b.hit === 'splash' && b.spray ? scene.project(...b.spray, -0.1) : scene.project(b.x, b.y, 0.2)
+  const water = b.hit === 'splash'
+  const at: Point = (water ? b.spray : b.impact) ?? [b.x, b.y]
+  const [x, y] = scene.project(...at, water ? -0.1 : 0.13)
+  if (x < -100 || x > f.w + 100 || y < -40 || y > f.h + 100) return
+  const sand = b.hit === 'sand'
+  const palette = cup ? [salmon, gold, cream, mint, '#ef72bb'] :
+    sand ? ['#d9943e', '#ffe599'] :
+    water || b.hit === 'ice' || b.hit === 'eddy' ? ['#92fff8', cream] :
+    b.hit === 'spring' ? ['#ff6bce', gold] : [cream, gold]
+  if (!cup && age < 0.38) {
+    const radius = scene.eyes.radius(...at, 0.28 + age * (water ? 2.6 : 1.71))
+    q.save()
+    q.beginPath()
+    q.ellipse(x, y, radius, radius * 0.371, 0, 0, TAU)
+    q.strokeStyle = palette[0]
+    q.globalAlpha = 1 - age / 0.38
+    q.lineWidth = 2.7
+    q.stroke()
+    q.restore()
+  }
   const burst = clamp(f.h * 0.235, 74, 172)
-  const n = cup ? 48 : 13
+  const n = cup ? 48 : water || sand ? 17 : 8
   for (let j = 0; j < n; j++) {
     const a = 2.39 * j
     const t = age - (j % 5) * 0.036
@@ -1992,16 +2104,17 @@ function celebration(f: Frame, scene: CourseView, b: GolfBall) {
     if (t < 0 || t > life) continue
     const u = t / life,
       fade = 1 - ease((u - 0.66) * 3)
-    const radius = burst * (cup ? 1 : 0.34)
+    const radius = burst * (cup ? 1 : water ? 0.42 : 0.185)
     q.save()
     q.translate(
       x + Math.cos(a) * u * radius * 1.287,
       y - (1.91 * u + Math.sin(a) * 0.76 * u - 2.461 * u * u) * radius,
     )
     q.rotate(7.614 * t + j * 0.535)
-    q.fillStyle = (cup ? [salmon, gold, cream, mint, '#ef72bb'] : ['#92fff8', cream])[j % (cup ? 5 : 2)]
+    q.fillStyle = palette[j % palette.length]
     q.globalAlpha = fade
-    q.fillRect(-2, -4, 4, 8)
+    const size = cup ? 4 : sand ? 1.4 : 2.55
+    q.fillRect(-size / 2, -size, size, size * 2)
     q.restore()
   }
 }
@@ -2014,6 +2127,8 @@ type Gesture = {
   initial: number
   tap: number
   active?: boolean
+  previousX?: number
+  trim?: boolean
 }
 type Key = 'left' | 'right' | 'more' | 'less'
 const keys: Record<string, Key> = {
@@ -2027,6 +2142,12 @@ const keys: Record<string, Key> = {
   ArrowDown: 'less',
 }
 class MiniGolf implements GameView<GolfState> {
+  remaining(f: Frame) {
+    const { duration, data: d } = f.event
+    const perHole = duration / courses.length
+    const end = (d.next || d.start + perHole) + (courses.length - d.hole - 1) * perHole
+    return Math.max(0, Math.min(duration, end) - Math.max(0, f.time))
+  }
   how: [string, string] = [
     'Aim on the green, set power, then PUTT',
     'A / D aim · W / S power · Space putts · Fewest strokes wins',
@@ -2045,9 +2166,11 @@ class MiniGolf implements GameView<GolfState> {
   shot = -1
   heard = -1
   aimReady = false
+  private fine = false
   private release = () => {
     this.held.clear()
     this.gesture = undefined
+    this.fine = false
   }
   cancelInputs() {
     this.release()
@@ -2057,7 +2180,7 @@ class MiniGolf implements GameView<GolfState> {
   }
   private prepare(f: Frame, i: number) {
     const d = f.event.data,
-      c = courses[d.hole],
+      c = courseFor(d),
       b = d.balls[i]
     const dx = c.cup[0] - b.x,
       dy = c.cup[1] - b.y
@@ -2074,13 +2197,13 @@ class MiniGolf implements GameView<GolfState> {
           'Or pull back from your ball and release. Fewest strokes wins.',
         ]
       : [
-          'Click the pin or drag to aim · C enlarges the map',
+          'Q aims at the pin · Shift for precision · C enlarges the map',
           'A / D aim · W / S power · Space putts · Fewest strokes wins',
         ]
     const d = f.event.data
-    if (this.scene?.hole !== d.hole) {
+    if (this.scene?.hole !== d.hole || this.scene.c !== courseFor(d)) {
       this.scene?.dispose()
-      this.scene = new CourseView(d.hole, f.low, f.me)
+      this.scene = new CourseView(d.hole, f.low, f.me, courseFor(d))
     }
     this.trails = d.balls.map(() => [])
     this.who = i
@@ -2115,8 +2238,8 @@ class MiniGolf implements GameView<GolfState> {
   private hold(f: Frame, key: Key) {
     if (this.held.has(key)) return
     this.held.set(key, f.time)
-    if (key === 'left' || key === 'right') this.angle += key === 'left' ? -0.012 : 0.012
-    else this.power = clamp(this.power + (key === 'more' ? 0.01 : -0.01), 0.01, 1)
+    if (key === 'left' || key === 'right') this.angle += (key === 'left' ? -1 : 1) * (this.fine ? 0.003 : 0.012)
+    else this.power = clamp(this.power + (key === 'more' ? 1 : -1) * (this.fine ? 0.002 : 0.01), 0.01, 1)
   }
   private steer(f: Frame, dt: number) {
     for (const [code, at] of this.held) {
@@ -2124,20 +2247,27 @@ class MiniGolf implements GameView<GolfState> {
       if (age < 136) continue
       const ramp = ease((age - 270) / 710)
       if (code === 'left' || code === 'right')
-        this.angle += (code === 'left' ? -1 : 1) * (0.423 + 1.72 * ramp) * dt
-      else this.power = clamp(this.power + (code === 'more' ? 1 : -1) * (0.33 + 0.58 * ramp) * dt, 0.01, 1)
+        this.angle += (code === 'left' ? -1 : 1) * (this.fine ? 0.112 : 0.423 + 1.72 * ramp) * dt
+      else this.power = clamp(this.power + (code === 'more' ? 1 : -1) * (this.fine ? 0.071 : 0.33 + 0.58 * ramp) * dt, 0.01, 1)
     }
   }
   private aim(f: Frame, p: TouchPoint, g: Gesture) {
     if (g.kind === 'aim') {
       const dx = p.x - g.x
       if (Math.abs(dx) >= 6) g.active = true
-      if (g.active) this.angle = g.initial + (dx * 1.715) / Math.min(690, f.w)
+      if (g.active) this.angle = g.initial + (dx * (this.fine ? 0.429 : 1.715)) / Math.min(690, f.w)
       else if (p.type === 'up') this.angle = g.tap
     }
     if (g.kind === 'power') {
       const line = track(golfLayout(f).gauge)
-      this.power = clamp((p.x - line.x) / line.w, 0.01, 1)
+      // Slide up, then sideways to trim the current value. Keep the slower
+      // gain through release so the finger can leave the slider anywhere.
+      if (g.y - p.y > 25 || this.fine) g.trim = true
+      const value = g.trim && g.previousX !== undefined
+        ? this.power + (p.x - g.previousX) * 0.2 / line.w
+        : (p.x - line.x) / line.w
+      g.previousX = p.x
+      this.power = clamp(value, 0.01, 1)
     }
     if (g.kind === 'pull') {
       const dx = g.x - p.x,
@@ -2150,6 +2280,10 @@ class MiniGolf implements GameView<GolfState> {
     }
   }
   key(f: Frame, code: string, down: boolean) {
+    if (code === 'ShiftLeft' || code === 'ShiftRight') {
+      this.fine = down && this.ready(f)
+      return
+    }
     if (!down) {
       this.held.delete(keys[code])
       return
@@ -2161,6 +2295,12 @@ class MiniGolf implements GameView<GolfState> {
       return
     }
     if (!this.ready(f)) return
+    if (code === 'KeyQ') {
+      const d = f.event.data, b = d.balls[f.me], pin = courseFor(d).cup
+      this.angle = Math.atan2(pin[0] - b.x, pin[1] - b.y)
+      f.sound('tap')
+      return
+    }
     if (code === 'KeyZ' || code === 'KeyX') {
       this.setSpin(f, code === 'KeyZ' ? -1 : 1)
       return
@@ -2251,9 +2391,13 @@ class MiniGolf implements GameView<GolfState> {
     const previous = this.scene?.hole === d.hole && order.includes(this.who) ? d.balls[this.who] : undefined
     const follow =
       previous && (!complete(d, previous) || (previous.hit === 'cup' && f.time - previous.hitAt! < 780))
-    const i =
-      f.me >= 0 ? f.me : follow ? this.who : (order.find((j) => !complete(d, d.balls[j])) ?? order[0] ?? 0)
-    if (this.scene?.hole !== d.hole || i !== this.who) this.reset(f, i)
+    let i = f.me
+    if (i < 0) {
+      if (f.follow !== undefined && order.includes(f.follow)) i = f.follow
+      else if (follow) i = this.who
+      else i = order.find((j) => !complete(d, d.balls[j])) ?? order[0] ?? 0
+    }
+    if (this.scene?.hole !== d.hole || this.scene.c !== courseFor(d) || i !== this.who) this.reset(f, i)
     const view = this.scene!,
       b = d.balls[i]
     const dt = clamp((f.time - this.last) / 1000, 0, 0.09)
@@ -2279,7 +2423,7 @@ class MiniGolf implements GameView<GolfState> {
     const player = f.s.world?.people[i]
     const adv = { edge: f.event.edges[i] ?? 0, impairment: player ? intox(player) : 0 }
     const trace = ready
-      ? preview(view.c, [b.x, b.y], this.angle, this.power, clock(d, f.time), adv, true, this.spin)
+      ? previewPutt(d, i, this.angle, this.power, f.time, adv, this.spin)
       : undefined
     if (trace) aimLine(f, view, trace, i)
     golfBalls(f, view, this.trails, i)
@@ -2290,7 +2434,8 @@ class MiniGolf implements GameView<GolfState> {
     if (f.me >= 0 && !complete(d, b)) courseMap(f, s, this.map, i, trace)
     if (complete(d, b) || f.me < 0) scorecard(f, s, i)
     else
-      controls(f, s, i, this.power, trace, this.gesture?.kind === 'pull' && !!this.gesture.active, this.spin)
+      controls(f, s, i, this.power, trace, this.gesture?.kind === 'pull' && !!this.gesture.active, this.spin,
+        this.fine || !!this.gesture?.trim)
   }
   dispose() {
     if (typeof window !== 'undefined') window.removeEventListener('blur', this.release)

@@ -54,6 +54,11 @@ export async function solo(browser, size = '390x844', options = {}) {
     assert.ok(await p.evaluate(() => !!window.practiceRoom))
     await tap('[data-night="' + (options.length ?? 11) + '"]')
     await p.waitForSelector('[data-night="' + (options.length ?? 11) + '"][aria-pressed=true]')
+    if (options.who) {
+      const target = '[data-claim="'+options.who+'"]'
+      if (!await p.locator(target + '.selected').count()) await tap(target)
+      await p.waitForSelector(target + '.selected')
+    }
     if (options.quick !== false) await click('quick')
     await click('ready')
     await click('start')

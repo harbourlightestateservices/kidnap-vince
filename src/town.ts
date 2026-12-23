@@ -1,3 +1,4 @@
+import { StreetSeason } from './street-season'
 import {pierXs} from '../shared/blocks'
 import {asset} from './assets'
 import {crossDistance} from '../shared/blocks'
@@ -6,7 +7,7 @@ import { box, ball, line, group, tube, shade, ring, pools } from './art'
 import { staticMesh } from './festival/static-mesh'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { pi } from '../shared/sim'
-import { roadBlocks, roadZ, spans } from '../shared/road'
+import { deckJoints, roadBlocks, roadZ, spans } from '../shared/road'
 import { asphalt, streetFinish } from './ambience-surfaces'
 export { asphalt }
 export const cream = 0xe4ded0,
@@ -65,8 +66,8 @@ export function plate(
   a.rotation.y = yaw
   return a
 }
-export function finish(g: T.Group, cast = true) {
-  staticMesh(g)
+export function finish(g: T.Group, cast = true, palette?: StreetSeason) {
+  staticMesh(g, palette?.paint)
   g.traverse((o) => {
     if (o instanceof T.Mesh) {
       o.castShadow = cast
@@ -74,10 +75,13 @@ export function finish(g: T.Group, cast = true) {
     }
   })
 }
+// The colour belongs to the paint, and the UV scale belongs to each road
+// section. All of them sample the same deterministic grain.
+let grain: T.CanvasTexture | undefined
 const surfaces = new Map<number, T.MeshStandardMaterial>()
 export const streetPaint = () => surfaces.values()
 export function paving(g: T.Object3D, color: number, x: number, y: number, z: number, w: number, d: number) {
-  if (!surfaces.has(color)) {
+  if (!grain) {
     const c = document.createElement('canvas')
     c.width = c.height = 256
     const ctx = c.getContext('2d')!,
@@ -92,7 +96,10 @@ export function paving(g: T.Object3D, color: number, x: number, y: number, z: nu
     const tex = new T.CanvasTexture(c)
     tex.wrapS = tex.wrapT = T.RepeatWrapping
     tex.anisotropy = 4
-    const paint = new T.MeshStandardMaterial({ map: tex, color, roughness: .97 })
+    grain = tex
+  }
+  if (!surfaces.has(color)) {
+    const paint = new T.MeshStandardMaterial({ map: grain, color, roughness: .97 })
     if(color===asphalt)streetFinish(paint,false)
     surfaces.set(color,paint)
   }
@@ -223,11 +230,10 @@ function beam(
     v.normalize(),
   )
 }
-function coastalRoad(root: T.Group, season: number) {
+function coastalRoad(root: T.Group, season: number, palette: StreetSeason) {
   const paint = new T.MeshStandardMaterial({ color: amber })
   const concrete = new T.MeshStandardMaterial({ color: curb })
-  const grass = season === 2 ? 0xd6e5e3 : season === 1 ? 0xa09756 : 0x658259
-  const short = new T.MeshStandardMaterial({ color: grass })
+  const short = palette.turf
   const water = new T.MeshStandardMaterial({ color: 0x2c8498 })
   const names = [
     'SALTBOX QUAY',
@@ -249,6 +255,12 @@ function coastalRoad(root: T.Group, season: number) {
     // fades into view, especially at the end of a long straight.
     strip(lane, start, end + 42, -6.04, 6.04, 0, surfaces.get(asphalt)!)
     strip(lane, start, end + 42, -92, 92, -0.78, water)
+    for (const x of deckJoints) {
+      if (x < start || x > end) continue
+      const z = roadZ(x)
+      box(g, 0x46525d, x, 0.012, z, 0.59, 0.025, 11.97)
+      for (const edge of [-1, 1]) box(g, 0x87919a, x + edge * 0.093, 0.029, z, 0.132, 0.018, 11.97)
+    }
     if (mode !== 2) strip(lane, start, end, -83, -8.92, -0.04, short)
     for (const d of [-1, 1]) {
       strip(lane, start, end, d * 7.5 - 1.5, d * 7.5 + 1.5, 0.14, concrete)
@@ -309,11 +321,11 @@ function coastalRoad(root: T.Group, season: number) {
         // Leave the back of each service yard clear, including the overhead chase view.
         hill.position.set(x, 0, Math.min(-76, z - 40 + 7 * p))
         hill.scale.set(21, 8 + h, 16)
-        if(crossDistance(x)>32) g.add(hill)
+        if(crossDistance(x)>32) {g.add(hill);palette.mark(hill,0)}
         if (mode === 1 || j % 4 === 0) {
           box(g, 0x745440, x, 1.43, z - 11 - p, 0.31, 2.86, 0.31)
-          for (let k = 0; k < 3; k++)
-            tube(
+          for (let k = 0; k < 3; k++) {
+            const cone = tube(
               g,
               k === 2 && season === 2 ? cream : k % 2 ? 0x345d49 : 0x45755a,
               x,
@@ -323,6 +335,8 @@ function coastalRoad(root: T.Group, season: number) {
               3 + p,
               0.045,
             )
+            if (k === 2) palette.mark(cone,1)
+          }
         } else {
           const c = [0xc55642, 0x347176, 0xdb953c, 0x527993][(j + i) % 4]
           const q = group(g, x, 0, z - 16)
@@ -420,7 +434,7 @@ function coastalRoad(root: T.Group, season: number) {
         tube(g, cream, x, 0.449, z, 0.171, 0.149, 0.731)
       }
     }
-    finish(g)
+    finish(g,true,palette)
   })
 }
 export function streets(root: T.Group, season: number) {
@@ -428,7 +442,8 @@ export function streets(root: T.Group, season: number) {
     stripes = group(root),
     markers = group(root)
   paving(root, asphalt, 9, 0, -11, 158, 134)
-  coastalRoad(root, season)
+  const palette = new StreetSeason(season)
+  coastalRoad(root, season, palette)
   for (const [l, r, front, back] of [
     [-31, -8.44, -28, 29],
     [3.48, 14.6, -28, 29],
@@ -476,6 +491,7 @@ export function streets(root: T.Group, season: number) {
         )
         m.position.set(x + Math.sin(k * 4) * 0.89, 3.38 + 0.26 * k, z + 0.71 * Math.cos(k * 4))
         m.scale.set(1.45, 1.01, 1.42)
+        palette.mark(m,2+k%3)
         g.add(m)
       }
     }
@@ -537,8 +553,9 @@ export function streets(root: T.Group, season: number) {
   for (let j = 0; j < 22; j++)
     for (let k = 0; k < 2; k++)
       box(g, (j + k) % 2 ? 0xf9f0dc : metal, 30.29 + j * 0.546, 4.18 + 0.258 * k, -25.48, 0.548, 0.258, 0.151)
-  finish(g)
+  finish(g,true,palette)
   finish(stripes, false)
+  return palette
 }
 // Separate the baked rim and spokes from the static cab at the axle.
 // Selection works in the exported local space, independently of vertex order.

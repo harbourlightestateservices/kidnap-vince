@@ -70,11 +70,11 @@ export function hideCamera(
   const portrait = cam.aspect < 0.84
   const leave = h.opened ?? h.exit
   const pan = reduced
-    ? 1
+    ? leave === undefined ? 1 : 0
     : ease((now - h.start - enterMs * 0.71) / 1420) *
       (leave === undefined ? 1 : 1 - ease((now - leave) / 590))
   const facing = h.inside ? h.spot.facing || 0 : toward(h.spot, p)
-  const side = closet ? Math.sign(facing) * (h.spot.z > -12 ? -1 : 1) : h.spot.x > 0 && h.spot.x < 9 ? -1 : 1
+  const side = closet ? (Math.sign(facing) || 1) * (h.spot.z > -12 ? -1 : 1) : h.spot.x > 0 && h.spot.x < 9 ? -1 : 1
   const center = h.inside ? h.spot : p
   const aim = angle(yaw - h.yaw)
   const base = facing + side * (0.4 + 0.64 * pan)

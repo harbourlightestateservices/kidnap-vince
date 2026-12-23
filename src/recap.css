@@ -552,6 +552,45 @@
   }
 }
 
+.photoPoses {
+  background: var(--ink);
+  color: var(--cream);
+  display: flex;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 16px;
+  align-items: center;
+  font: 800 14px/1 system-ui, sans-serif;
+}
+.photoPoses span {
+  padding: 0 5px;
+  color: var(--sea);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.photoPoses button {
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: 15px;
+  box-shadow: none;
+}
+.photoPoses [aria-pressed=true] {
+  background: var(--gold);
+  box-shadow: inset 0 -4px #b66b1d;
+}
+#ui .bottom.finalCaption {
+  width:min(94%,610px);
+  gap:6px;
+}
+@media(max-width:420px), (max-height:470px) {
+  .photoPoses { font-size:12px; padding:4px; gap:4px }
+  .photoPoses button { font-size:13px; padding:7px 9px }
+  .photoPoses span { padding:0 3px }
+}
+@media(max-height:470px) {
+  .finalCaption:has(.photoPoses) .caption { display:none }
+  #ui .bottom.finalCaption { bottom:max(6px,env(safe-area-inset-bottom)) }
+}
 .finaleTitle {
   position: absolute;
   inset: max(12px, env(safe-area-inset-top)) max(13px, env(safe-area-inset-right)) auto

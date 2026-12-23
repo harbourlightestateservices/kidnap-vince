@@ -355,6 +355,7 @@ export class Studio {
   private previous = -1
   private coat = 0
   private phase = -1
+  private gilded = false
   shape: Profile = [50, 50, 50]
   constructor(low: boolean) {
     this.clay = new Clay(low)
@@ -422,7 +423,10 @@ export class Studio {
         Math.abs(force - this.force) < 0.017 || reduced || finishing ? force : damp(this.force, force, 25, dt)
       dirty = true
     }
-    if (dirty) this.clay.update(item, this.shape, this.coat, p.band, this.force)
+    const gilded = show && p.star
+    if (dirty || this.gilded !== gilded)
+      this.clay.update(item, this.shape, this.coat, p.band, this.force, gilded)
+    this.gilded = gilded
     const { body, stamp } = this.order!.decorations
     body.visible = finishing
     stamp.visible = show
@@ -434,12 +438,15 @@ export class Studio {
     }
     if (show) {
       const scale = reduced ? 1 : beat(age)
+      const lean = p.rushed ? (item.id % 2 ? 0.141 : -0.141) : 0
+      const drop = reduced ? 0 : (1 - smoothstep(age, 0, 163)) * 0.42
       stamp.scale.setScalar(scale)
-      stamp.position.y = item.height * 0.67 * (1 - scale)
+      stamp.rotation.z = lean - drop * 0.51
+      stamp.position.set(item.height * 0.64 * sin(lean) * scale, item.height * 0.67 * (1 - scale) + drop, 0)
     }
     const angle = show ? sin(age * 0.006) * 0.225 - 0.123 : stampAt(p, time) * 1.182
     if (reduced) this.angle = 0
-    else if (!finishing) this.angle += dt * (2.42 + 0.47 * centres(p) + 0.71 * abs(this.force))
+    else if (!finishing) this.angle += dt * (2.42 + 0.47 * centres(p) + 0.71 * abs(this.force) + (p.star ? 1.45 : 0))
     else {
       const turn = angle - this.angle
       this.angle += Math.atan2(sin(turn), cos(turn)) * smoothstep(age, 0, 182)

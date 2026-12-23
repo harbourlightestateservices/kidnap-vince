@@ -254,7 +254,7 @@ export function buildPark(stage: Arena, low: boolean) {
     tube(t, navy, 0, (level + 1.59) / 2, 0, 0.065, level + 1.59)
     box(t, ink, 0, level + 1.67, 0, 1.33, 1.33, 0.16)
     box(t, gold, 0, level + 0.94, 0, 1.35, 0.124, 0.17)
-    sign(a, String(i + 1).padStart(2, '0'), x, level + 1.704, 1.861, 1.116, 1.007, '#ffce45')
+    sign(a, String(q.marker).padStart(2, '0'), x, level + 1.704, 1.861, 1.116, 1.007, '#ffce45')
     pack(g)
   }
   const paint = group(stage.scene)

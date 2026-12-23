@@ -1,3 +1,4 @@
+import {keys as gameKeys} from '../bindings'
 // Camera selection is strictly local. Changing it must never be sent to the
 // room as a move, cancel a held turn or reset a jump on a connected client.
 export function sportCamera(stop: number) {
@@ -29,26 +30,67 @@ export class SportCamera {
     const b = this.button
     b.type = 'button'
     b.className = 'sportCamera'
-    b.setAttribute('aria-keyshortcuts', 'C')
     b.innerHTML =
-      '<svg viewBox="0 0 24 19" width="21" height="17" aria-hidden="true"><path fill="currentColor" d="M2 3h4l2-3h8l2 3h4q2 0 2 2v12q0 2-2 2H2q-2 0-2-2V5q0-2 2-2Z"/><circle fill="#122b40" cx="12" cy="11" r="6"/><circle fill="#5cf0c9" cx="12" cy="11" r="3"/></svg><span></span><kbd>C</kbd>'
+      '<svg viewBox="0 0 24 19" width="21" height="17" aria-hidden="true"><path fill="currentColor" d="M2 3h4l2-3h8l2 3h4q2 0 2 2v12q0 2-2 2H2q-2 0-2-2V5q0-2 2-2Z"/><circle fill="#122b40" cx="12" cy="11" r="6"/><circle fill="#5cf0c9" cx="12" cy="11" r="3"/></svg><span></span><kbd></kbd>'
     this.notice.className = 'cameraNote'
     this.notice.setAttribute('aria-live', 'polite')
-    b.onpointerdown = (e) => e.stopPropagation()
-    b.onclick = (e) => {
-      e.stopPropagation()
+    // Browsers can suppress a click during a two-finger gesture or
+    // immediately after a flick. Finish the camera tap on release.
+    let finger: number | undefined
+    let lastTouch = -Infinity
+    const activate = () => {
       this.toggle()
       b.blur()
     }
+    b.onpointerdown = (e) => {
+      e.stopPropagation()
+      if (e.pointerType !== 'touch') {
+        lastTouch = -Infinity
+        return
+      }
+      if (finger === undefined && !this.blocked()) {
+        finger = e.pointerId
+        b.setPointerCapture(e.pointerId)
+      }
+    }
+    b.onpointerup = (e) => {
+      if (e.pointerType !== 'touch') return
+      e.stopPropagation()
+      lastTouch = e.timeStamp
+      if (e.pointerId !== finger) return
+      finger = undefined
+      const { left, right, top, bottom } = b.getBoundingClientRect()
+      if (e.clientX >= left && e.clientX <= right && e.clientY >= top && e.clientY <= bottom) activate()
+    }
+    b.onpointercancel = b.onlostpointercapture = (e) => {
+      if (e.pointerId === finger) {
+        finger = undefined
+        lastTouch = e.timeStamp
+      }
+    }
+    b.onclick = (e) => {
+      e.stopPropagation()
+      // Ignore the follow-up click only. Mouse down resets the guard
+      // and keyboard / assistive activations have zero click count.
+      if (e.detail && e.timeStamp - lastTouch < 850) return
+      activate()
+    }
     root.append(b, this.notice)
+    document.addEventListener('gamekeys', this.label)
     this.label()
   }
-  private label() {
+  dispose() {
+    document.removeEventListener('gamekeys', this.label)
+  }
+  private label = () => {
+    const key = gameKeys.label('KeyC')
+    this.button.querySelector('kbd')!.textContent = key
+    this.button.setAttribute('aria-keyshortcuts',key)
     const view = this.first ? 'First person' : 'Third person'
     const target = this.first ? 'third' : 'first'
     this.button.querySelector('span')!.textContent = this.first ? '1st' : '3rd'
     this.button.dataset.view = this.first ? 'first' : 'third'
-    this.button.title = view + ' · Switch to ' + target + ' person (C)'
+    this.button.title = view + ' · Switch to ' + target + ' person (' + key + ')'
     this.button.setAttribute('aria-label', view + '. Switch to ' + target + ' person')
   }
   toggle() {

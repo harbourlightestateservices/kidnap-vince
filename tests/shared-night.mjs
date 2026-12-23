@@ -31,7 +31,10 @@ async function service(code = '', lease = '') {
   return (stream = body.endpoint)
 }
 const length = Number(process.env.NIGHT || 11)
-const route = [0, 12, 10, 2, 4, 11, 8, 15, 6, 13, 14].slice(0, length)
+const route = (process.env.ITINERARY||'0,12,10,2,4,11,8,15,6,13,14').split(',').map(Number).slice(0,length)
+assert.equal(new Set(route).size,length)
+const rendered = process.env.VIEW_SEATS?.split(',').map(Number) ?? []
+const views = rendered.length && !hosted ? await (await import('./night-views.mjs')).launchViews(base,rendered,route) : undefined
 const players = [],
   lags = [22, 44, 85, 106, 55, 129]
 const start = Date.now()
@@ -121,11 +124,15 @@ let last = '',
   changed = 0,
   lastBeat = 0
 try {
-  for (let i = 0; i < 6; i++) await connect(i)
+  for (let i = 0; i < 6; i++) {
+    if(views && rendered.includes(i)) await views.enter(i,roomCode)
+    else await connect(i)
+  }
   const a = players[0]
   a.send('option', { night: length })
   a.send('option', 'quick')
   await until(() => players.every((a) => a.s.quick && a.s.night === length))
+  await views?.ready()
   for (const c of players) c.send('ready')
   await until(() => a.s.players.every((p) => p.ready))
   a.send('start')
@@ -137,6 +144,7 @@ try {
       nextRenewal = Date.now() + 85000
       console.log('Hosted game session remaining', Math.floor((expiry - Date.now()) / 60000), 'minutes')
     }
+    views?.check()
     const w = a.s.world
     const step = a.s.phase === 'WORLD' ? w.step : a.s.phase
     const key = [
@@ -176,6 +184,10 @@ try {
       const { s, i, now } = c
       assert(Date.now() - c.lastPacket < 12500, 'No snapshots for ' + c.me)
       const scene = s.world
+      if(s.phase==='WEDDING' && process.env.HOUSE_ONLY==='1' && !hosted && !c.posed) {
+        c.send('photoPose', i%3)
+        c.posed=true
+      }
       if (s.phase === 'DRAFT' && s.turn === c.me && s.hand.length) c.send('draft', s.hand[0])
       if (!scene || s.phase !== 'WORLD' || !active(s.players[i])) continue
       const p = scene.people[i]
@@ -266,6 +278,7 @@ try {
     if (a.now - changed > 220000 || Date.now() - start > 60 * 75 * 1000) throw Error('No progress at ' + key)
     await delay(75)
   }
+  await views?.finish(a.s)
   const done = a.s.world?.city?.done
   console.log(
     'Recap',
@@ -274,7 +287,12 @@ try {
     JSON.stringify(snapshot),
     players.map((p) => p.maxGap),
   )
-  assert(lastSave && (lastSave.events > 0 || done.length <= 1))
+  const houseOnly = !hosted && process.env.HOUSE_ONLY === '1'
+  if (houseOnly) {
+    assert.equal(length, 11)
+    assert.equal(a.s.players.length,6)
+    assert(a.s.players.every(p=>!p.history.length),'House fixture must start after the competitions')
+  } else assert(lastSave && (lastSave.events > 0 || done.length <= 1))
   if (process.env.CAPTURE_SAVE === '1' && typeof lastSave?.data === 'string') {
     await mkdir('.tmp/qa', { recursive: true })
     await writeFile(
@@ -283,7 +301,7 @@ try {
     )
     console.log('Retained the private test checkpoint', lastSave.events, lastSave.total)
   }
-  if (length > 3) assert(snapshot.raids > 0)
+  if (!houseOnly && length > 3) assert(snapshot.raids > 0)
   if (process.env.STRICT_GPS === '1') assert.equal(snapshot.resets, 0)
   assert(snapshot.missed > 0)
   assert.deepEqual(done, route.slice(0, done.length))
@@ -291,6 +309,7 @@ try {
   await until(() => players.every((p) => p.s.phase === 'RECAP'))
   for (const p of players) {
     assert.deepEqual(p.s.world.city.done, done)
+    if(houseOnly) assert.deepEqual(p.s.players.map(q=>q.pose),[0,1,2,0,1,2],'Photo choice lost on '+p.me)
     assert.deepEqual(
       p.s.players.map((q) => q.history),
       a.s.players.map((q) => q.history),
@@ -313,6 +332,9 @@ try {
     'Wallet at recap',
     a.s.players.map((p) => p.cash),
   )
+  const beds=a.s.world.bedrooms
+  if(beds) console.log('Home progress',a.s.players.map((p,i)=>[p.id,p.passed?'Asleep':p.last,beds[i].done,beds[i].tasks[beds[i].done]?.kind,Math.round(p.noise),beds[i].warning]))
+  if(houseOnly)assert(a.s.players.every(p=>p.passed),'A careful client did not reach bed')
   if (process.env.REQUIRE_HOME !== '0') {
     assert.deepEqual(done, route)
     assert(
@@ -325,5 +347,6 @@ try {
   if (a?.s?.world) console.log(a.s.world?.message, inspect(a.s.world, a.s))
   throw e
 } finally {
+  await views?.close()
   await Promise.allSettled(players.map((p) => p.r.leave()))
 }

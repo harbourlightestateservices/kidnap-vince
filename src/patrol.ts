@@ -6,13 +6,14 @@ import { imaginedRaid } from '../shared/buzz'
 import { active } from '../shared/data'
 import { arrestAge, clamp, pi, stopX, type World } from '../shared/sim'
 import { type RoomState } from '../shared/data'
-import { box, ball, ring, group, tube, line } from './art'
+import { box, ball, ring, group, tube } from './art'
 import { StreetPerson } from './street-people'
 import { deckHeight } from './charter'
 import { custodyView } from '../shared/raid'
 import { RaidView } from './raid'
 import { sound, streetSpeech } from './audio'
 import { witnessId } from '../shared/commerce'
+import { shelter } from '../shared/weather'
 import type { Actor } from './actors'
 const ease = (t: number) => T.MathUtils.smoothstep(t, 0, 1)
 const vec = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z)
@@ -56,39 +57,6 @@ function dropped(parent: T.Group) {
   box(phone, 0x8ad6fb, 0, 0.012, 0, 0.081, 0.005, 0.143)
   return phone
 }
-function reach() {
-  const g = new T.Group()
-  line(g, 0xbd8667, [0.23, -0.28, 0.37], [0, 0, 0], 0.04)
-  ball(g, 0xc59170, 0, 0, 0, 0.052, 0.064, 0.026)
-  for (let i = 0; i < 4; i++) {
-    ball(
-      g,
-      0xcd997b,
-      -0.032 + i * 0.022,
-      0.078 - 0.009 * Math.abs(i - 1),
-      -0.012,
-      0.011,
-      0.055,
-      0.013,
-    ).rotation.x = -0.21
-  }
-  ball(g, 0xc28f6e, -0.057, 0.023, -0.013, 0.016, 0.038, 0.018).rotation.z = 0.66
-  return g
-}
-// First-person hands on the driver's wheel. No gameplay input is read here.
-export function wheelGrip(parent: T.Group) {
-  const hands = group(parent)
-  for (const d of [-1, 1]) {
-    const g = group(hands, d * 0.184, 0.042, 0.004)
-    g.rotation.z = d * 0.16
-    ball(g, 0xbf8766, 0, 0, 0.022, 0.041, 0.057, 0.036)
-    for (let i = 0; i < 4; i++) ball(g, 0xcf9876, -d * 0.01, 0.033 - i * 0.021, -0.003, 0.032, 0.013, 0.032)
-    ball(g, 0xd09a75, -d * 0.024, 0.012, 0.033, 0.017, 0.036, 0.018).rotation.z = d * 0.8
-    line(g, 0xbd8464, [0, -0.018, 0.023], [0.036 * d, -0.165, 0.235], 0.042)
-  }
-  return hands
-}
-
 export class Patrol {
   private lastPursuit = -1
   root = new T.Group()
@@ -100,7 +68,6 @@ export class Patrol {
   walkers: StreetPerson[] = []
   phones: T.Group[] = []
   private reportSigns: T.Mesh[] = []
-  swatHand = reach()
   camera = observer(this.root)
   cuffs = cuffs(this.root)
   lastArrest = -1
@@ -114,8 +81,6 @@ export class Patrol {
   }
   civilians(w: World, now: number, cam: T.PerspectiveCamera, reduced: boolean, film: boolean) {
     const state = w.watch
-    if (!this.swatHand.parent) cam.add(this.swatHand)
-    this.swatHand.visible = false
     const seen = !!state && !film
     this.camera.mount.visible = seen
     for (const a of this.walkers) if (a) a.root.visible = false
@@ -152,10 +117,8 @@ export class Patrol {
         sign.position.set(q.x, 2.32, q.z)
         sign.quaternion.copy(cam.quaternion)
       }
-      const actor = (this.walkers[q.id === 6 ? 6 : q.style] ??= new StreetPerson(
-        'walker',
-        q.id === 6 ? 6 : q.style,
-      ))
+      const style = !w.city && q.id === 6 ? 6 : q.style
+      const actor = (this.walkers[style] ??= new StreetPerson('walker', style))
       if (!actor.root.parent) this.root.add(actor.root)
       actor.root.visible = true
       actor.root.position.set(q.x, 0.148, q.z)
@@ -164,22 +127,14 @@ export class Patrol {
       const walking = q.call || q.dropped || (q.pause ?? 0) > now ? 0 : 0.72
       const time = q.walk * (5.4 + 0.33 * (q.id % 4)) + q.id
       const talking = !q.call && !q.dropped && (q.pause ?? 0) > now
-      actor.pose(time, walking, progress, q.look + (q.react > now ? 0.46 : 0), 0, 0, 0, false, 0, -1, undefined, talking ? 1 : 0)
+      actor.pose(time, walking, progress, q.look + (q.react > now ? 0.46 : 0), 0, 0, 0, false, 0, -1, undefined, talking ? 1 : 0,
+        !q.call && !q.dropped ? shelter(w.city?.clock, witnessId(w, q.id)) : undefined)
       if (!reduced && d < 7) {
         const id = witnessId(w, q.id)
         actor.express(id, now, talking ? streetSpeech(id) : 0)
       }
       if (q.dropped) {
         const t = clamp((now - q.dropped) / 645, 0, 1)
-        if (t < 1 && q.by === this.local) {
-          this.swatHand.visible = true
-          this.swatHand.position.set(
-            0.31 - 0.46 * t,
-            -0.36 + (reduced ? 0.17 : 0.33) * Math.sin(t * pi),
-            -0.53,
-          )
-          this.swatHand.rotation.z = 0.5 + t * 0.96
-        }
         actor.torso.rotation.x = -0.19 * Math.sin(t * pi)
         actor.head.rotation.x =
           0.41 * ease((now - q.dropped) / 800) * (1 - ease((now - q.dropped - 2000) / 900))
@@ -200,7 +155,6 @@ export class Patrol {
       }
     }
   }
-  local = -1
   update(
     s: RoomState,
     now: number,
@@ -210,7 +164,6 @@ export class Patrol {
     actors: Actor[],
     reduced: boolean,
   ) {
-    this.local = me
     const w = s.world!,
       a = arrestAge(w.people[me], now)
     const inShot = w.step === 'squad',
@@ -232,7 +185,7 @@ export class Patrol {
       sound('pursuit')
     }
     const projected = !this.arresting && s.players[me] && active(s.players[me]) ? imaginedRaid(w, me, now) : w
-    this.raid.update(projected, now, cam, reduced, this.arresting)
+    this.raid.update(projected, now, cam, reduced, this.arresting, me)
     if (inShot && w.raid && !this.arresting) {
       const q = w.raid.officers.find((o) => o.alert) || w.raid.officers[0]
       this.light.position.set(q.x, 1.8 + q.y, q.z)
@@ -254,7 +207,7 @@ export class Patrol {
     const sea = w.raid?.pursuit?.kind === 'sea' ? w.raid.pursuit : undefined
     const floor = sea ? deckHeight(w, now, reduced) : 0.148
     const view = sea
-      ? { x: origin, z: sea.anchor + distance, yaw: pi }
+      ? { x: origin, z: sea.anchor + distance, yaw: pi, mark: w.people[focus] }
       : w.raid
         ? custodyView(w, w.people[focus], distance)
         : undefined
@@ -267,16 +220,16 @@ export class Patrol {
       ? origin - 0.24 + departing * 1.12
       : (address
           ? address.x + address.front + 0.25
-          : w.raid
-            ? w.people[focus].x
+          : view
+            ? view.mark.x
             : opening
               ? 4.65
               : origin + (home ? 1 : 1.8)) -
         departing * 1.8 * c
     const z = sea
       ? sea.anchor
-      : w.raid
-        ? w.people[focus].z - departing * 1.8 * d
+      : view
+        ? view.mark.z - departing * 1.8 * d
         : opening
           ? -8.67
           : home

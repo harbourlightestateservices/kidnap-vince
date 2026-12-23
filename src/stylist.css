@@ -52,6 +52,7 @@ body[data-styling] #world {
   gap: 6px;
 }
 .stylist-head h2 {
+  margin-right: auto;
   color: var(--gold);
   text-shadow: 0 3px #132a40;
   font-size: clamp(36px, 6dvh, 70px);
@@ -74,9 +75,10 @@ body[data-styling] #world {
   box-shadow: none;
 }
 .stylist-preview button {
+  flex: none;
   width: 46px;
   height: 46px;
-  min-height: 0;
+  min-height: 44px;
 }
 .stylist-preview button:hover:enabled {
   background: var(--ink);
@@ -95,10 +97,6 @@ body[data-styling] #world {
 .stylist-view {
   justify-content: center;
   gap: clamp(6px, 1.2vw, 18px);
-}
-.stylist-view small {
-  font-size: 11px;
-  text-shadow: 0 1px 2px #123;
 }
 .stylist-view label {
   flex-direction: row;
@@ -144,12 +142,12 @@ body[data-styling] #world {
 .stylist-top small {
   color: #325f6e;
 }
-.stylist-tools nav {
+.stylist-tabs {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   background: var(--ink);
 }
-.stylist-tools nav button {
+.stylist-tabs button {
   min-height: 65px;
   flex-direction: column;
   gap: 3px;
@@ -161,18 +159,18 @@ body[data-styling] #world {
   font-size: 13px;
   box-shadow: none;
 }
-.stylist-tools nav button svg {
+.stylist-tabs button svg {
   width: 22px;
   height: 22px;
 }
-.stylist-tools nav button:hover:enabled {
+.stylist-tabs button[aria-selected='false']:hover:enabled {
   background: #295374;
 }
-.stylist-tools nav button[aria-pressed='true'] {
+.stylist-tabs button[aria-selected='true']:enabled {
   background: var(--sea);
   color: var(--ink);
 }
-.stylist-tools nav button:focus-visible {
+.stylist-tabs button:focus-visible {
   outline-offset: -4px;
 }
 .stylist-body {
@@ -180,6 +178,13 @@ body[data-styling] #world {
   overflow: auto;
   min-height: 0;
   overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+  background:
+    linear-gradient(var(--cream) 30%, transparent) top / 100% 24px local,
+    linear-gradient(transparent, var(--cream) 70%) bottom / 100% 24px local,
+    linear-gradient(#132a401f, transparent) top / 100% 11px,
+    linear-gradient(transparent, #132a401f) bottom / 100% 11px;
+  background-repeat: no-repeat;
   scrollbar-color: #497385 transparent;
   scrollbar-width: thin;
 }
@@ -229,20 +234,37 @@ body[data-styling] #world {
   box-shadow: 0 2px var(--ink);
 }
 .stylist-body button {
-  min-height: 40px;
+  min-height: 44px;
+  min-width: 44px;
   border: 1.5px solid var(--ink);
   padding: 6px 12px;
   border-radius: 12px;
   background: #fffcf2;
 }
-.stylist-choices button[aria-pressed='true'],
-.stylist-saved button[aria-pressed='true'] {
+.stylist-choices button[aria-pressed='true']:enabled,
+.stylist-saved button[aria-pressed='true']:enabled {
   background: var(--sea);
 }
+.stylist-choices button:disabled {
+  flex-direction: column;
+  gap: 1px;
+  border-style: dashed;
+  border-color: #6a766f;
+  color: #40525d;
+  background: #eee9d6;
+  opacity: 1;
+}
+.stylist-choices button small {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+}
 .stylist-swatches button {
-  height: 39px;
-  width: 39px;
-  min-height: 0;
+  height: 44px;
+  width: 44px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -268,9 +290,6 @@ body[data-styling] #world {
   width: 19px;
   height: 19px;
   stroke-width: 3;
-}
-.stylist-swatches.auto button {
-  width: clamp(29px, calc((100% - 32px) / 9), 43px);
 }
 .stylist-swatches button[style*='transparent'] {
   color: var(--ink);
@@ -397,7 +416,7 @@ body[data-styling] #world {
     padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
     grid-template-columns: minmax(0, 1fr) max(53%, 384px);
   }
-  .stylist-view small {
+  .stylist-view label svg {
     display: none;
   }
   .stylist-body {
@@ -450,18 +469,18 @@ body[data-styling] #world {
   .stylist-view {
     justify-content: space-between;
   }
-  .stylist-tools nav button {
+  .stylist-tabs button {
     min-height: 52px;
     font-size: 12px;
     padding: 5px 0;
   }
-  .stylist-tools nav button svg {
+  .stylist-tabs button svg {
     width: 19px;
     height: 19px;
   }
   .stylist-tools footer button {
     font-size: 13px;
-    min-height: 43px;
+    min-height: 44px;
     padding: 5px 7px;
   }
   .stylist-tools footer button:last-child {
@@ -477,24 +496,6 @@ body[data-styling] #world {
   .stylist-swatches {
     gap: 3px;
   }
-  .stylist-swatches.auto button {
-    width: clamp(27px, calc((100% - 24px) / 9), 44px);
-  }
-  .stylist-swatches.auto button:before {
-    inset: auto 3px;
-    aspect-ratio: 1;
-  }
-  .stylist-swatches.auto button[aria-pressed='true'] {
-    outline: 0;
-  }
-  .stylist-swatches.auto button[aria-pressed='true']:before {
-    outline: 2px solid var(--ink);
-    outline-offset: 1px;
-  }
-  .stylist-swatches button {
-    height: 40px;
-    width: 40px;
-  }
   .lobby > .space:nth-child(2) h3 {
     font-size: clamp(15px, 4.6vw, 20px);
   }
@@ -504,6 +505,14 @@ body[data-styling] #world {
     min-height: 36px;
   }
 }
+@media (max-width: 360px) and (orientation: portrait) {
+  .stylist {
+    padding-inline: 3px;
+  }
+  .stylist-tabs button {
+    font-size: 11px;
+  }
+}
 @media (max-width: 360px), (max-height: 560px) and (orientation: landscape) {
   .stylist-tools footer {
     padding: 9px 8px 12px;
@@ -511,7 +520,7 @@ body[data-styling] #world {
   }
   .stylist-tools footer button {
     padding: 4px 7px;
-    min-height: 40px;
+    min-height: 44px;
     font-size: 13px;
   }
   .stylist-tools footer button:last-child {
@@ -541,37 +550,33 @@ body[data-styling] #world {
     border-radius: 15px;
   }
   .stylist-top,
-  .stylist-view small,
-  .stylist-view svg {
+  .stylist-view label svg {
     display: none;
   }
   .stylist-head h2 {
-    font-size: 28px;
+    font-size: clamp(18px, 4.2vw, 28px);
   }
   .stylist-preview button {
-    width: 38px;
-    height: 38px;
-    min-width: 0;
+    width: 44px;
+    height: 44px;
   }
   .stylist-view {
     gap: 3px;
     justify-content: space-evenly;
   }
   .stylist-view label {
-    min-height: 36px;
     padding: 0 2px;
   }
   .stylist-view select {
     padding: 0;
-    min-height: 36px;
   }
-  .stylist-tools nav button {
-    min-height: 43px;
+  .stylist-tabs button {
+    min-height: 44px;
     font-size: 12px;
     gap: 1px;
     padding: 3px 0;
   }
-  .stylist-tools nav button svg {
+  .stylist-tabs button svg {
     width: 16px;
     height: 16px;
   }
@@ -582,10 +587,6 @@ body[data-styling] #world {
     font-size: 15px;
     padding: 12px 0 6px;
   }
-  .stylist-swatches button {
-    width: 36px;
-    height: 36px;
-  }
   .stylist-swatches {
     gap: 2px;
   }
@@ -595,5 +596,15 @@ body[data-styling] #world {
   .lobby > .space:nth-child(2) button.tailor {
     min-height: 31px;
     font-size: 12px;
+  }
+}
+@media (max-width: 650px) and (orientation: landscape) {
+  .stylist-view [data-do='turn'] {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stylist button {
+    transition: none;
   }
 }

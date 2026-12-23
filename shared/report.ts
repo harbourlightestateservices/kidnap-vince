@@ -52,7 +52,7 @@ export function makeReport(s: RoomState, me: string) {
         : p.sentHome
           ? p.caught || 'Sent home'
           : p.caught
-            ? 'Caught · ' + p.caught
+            ? p.caught==='Bedroom' && p.last && p.last!=='Caught' ? p.last : 'Caught · ' + p.caught
             : 'Out',
       home: p.passed,
       wins: events.filter((e) => e.winner === p.id).length,

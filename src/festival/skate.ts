@@ -1,9 +1,14 @@
+import { keys as gameKeys } from '../bindings'
 import type { ParkState } from '../../shared/festival/skate'
 import { moveName, flickKeys, type Stroke } from '../../shared/festival/flick'
 import { cap, entries, groundAt, nearby, across, forward, direction } from '../../shared/festival/park-layout'
 import {
   holdPower,
-  closestSpin,
+  canFlick,
+  gridScore,
+  popOutWindow,
+  trickName,
+  type landingGuide,
   gravity,
   pumpWindow,
   spinError,
@@ -14,12 +19,24 @@ import {
 import type { GameView, ViewFrame, TouchPoint } from './view'
 import { parkScene } from './skate-rider'
 import { FlickPad, gesturePad, steerPad, within } from './flick-pad'
-import { book, buttons, drawButton, inside, type Page } from './skate-book'
+import { book, buttons, drawButton, inside, pages, type Page } from './skate-book'
 import { cream, aqua, gold, warn, deep, dark, panel, loading, text } from './sports-hud'
 
 type Frame = ViewFrame<ParkState>
+type Landing = ReturnType<typeof landingGuide>
 const { abs, cos, sin, max, min, PI } = Math
-export function approach(p: Rider, touch = false) {
+export function approach(p: Rider, touch = false, landing?: Landing) {
+  if (p.manual || p.grind >= 0) {
+    if (abs(p.balance) > 0.33) {
+      const left = p.balance > 0
+      const key = touch ? '' : ' ' + gameKeys.label(left ? 'KeyA' : 'KeyD')
+      return p.style + (left ? ' · lean left' : ' · lean right') + key
+    }
+    if (popOutWindow(p)) return p.style + ' · pop out now'
+    return p.style + ' · ' + p.dist.toFixed(1) + ' m'
+  }
+  if (landing?.blocked) return 'Blocked · turn or load more pop'
+  if (landing?.clear || landing?.rail) return 'Release · ' + (landing.clear || landing.rail)
   const at = groundAt(p.x, p.z)
   if (at.part?.kind === 'pipe' || at.part?.kind === 'quarter') {
     const q = at.part
@@ -28,22 +45,24 @@ export function approach(p: Rider, touch = false) {
         return p.driving
           ? touch
             ? 'Release and push up'
-            : 'Release and tap W'
+            : gameKeys.prompt('Release and tap W')
           : touch
             ? 'Push up to pump!'
-            : 'Tap W to pump!'
+            : gameKeys.prompt('Tap W to pump!')
       const ahead = at.d + cos(p.yaw - direction(q)) * p.speed * 0.29
       if (pumpWindow(q, ahead, p.yaw))
         return p.driving
           ? touch
             ? 'Ease off the pad to pump'
-            : 'Release W to set up a pump'
+            : gameKeys.prompt('Release W to set up a pump')
           : 'Pump at the bottom'
     }
     return at.part.name + ' · pop up the wall'
   }
   if (at.part?.kind === 'stairs' && at.d < 0) return at.part.name + ' · pop off the top'
   if (at.part?.kind === 'gap') return 'Dock gap · pop before the stripe'
+  if (at.part?.kind === 'launch') return 'Kicker · pop at the lip'
+  if (at.part?.kind === 'hip' && at.d < 0) return 'Pyramid · pop onto the flat'
   for (let d = 1; d < 10; d += 1) {
     const x = p.x + d * sin(p.yaw),
       z = p.z - d * cos(p.yaw)
@@ -57,8 +76,8 @@ export function approach(p: Rider, touch = false) {
   }
   return at.part?.name ?? ''
 }
-function summary(f: Frame, p: Rider) {
-  const { ctx: c, time: t, touch, w, h } = f
+function summary(f: Frame, p: Rider, landing?: Landing) {
+  const { ctx: c, time: t, touch, w } = f
   const { margin, flat, scoreWidth: width } = buttons(f)
   const goal = f.event.data.goal
   const start = margin + width * 0.5
@@ -71,9 +90,10 @@ function summary(f: Frame, p: Rider) {
   const score = goldRun
     ? '★ ' + p.points
     : (passed ? '✓ ' : '') + p.points + ' / ' + (passed && narrow ? '★' : '') + target
+  const rating = width > 235 ? '  ·  RATING ' + gridScore(p, goal) + '/100' : ''
   text(
     c,
-    (narrow ? '' : goldRun ? 'GOLD  ' : passed ? 'NEXT ★  ' : 'SCORE  ') + score,
+    (narrow ? '' : goldRun ? 'GOLD  ' : passed ? 'NEXT ★  ' : 'SCORE  ') + score + rating,
     start,
     margin + (flat ? 14 : 16),
     width - 17,
@@ -83,25 +103,35 @@ function summary(f: Frame, p: Rider) {
   loading(c, start, margin + (flat ? 32 : 35), width - 21, 5, p.points / target, passed ? gold : aqua)
   const track = p.air || p.grind >= 0 || p.manual || (p.reason && t - p.noteAt < 1410)
   const name = entries[p.reset].name
+  const balance = p.manual || p.grind >= 0
+  const degrees = Math.round((abs(p.spin) * 36) / PI) * 5
   const focus = p.air
-    ? [closestSpin(p) ? closestSpin(p) + '°' : '', p.began >= 0 ? moveName(p.move, p.nose) : 'Air', p.grab]
+    ? [
+        degrees > 5 ? degrees + '°' : '',
+        p.began >= 0 ? trickName(p) : 'Air',
+        p.grab && !p.released ? p.grab : '',
+      ]
         .filter(Boolean)
         .join(' ')
-    : p.style
-  const textAt = p.streak > 1 ? '  ×' + p.streak : ''
+    : balance
+      ? approach(p, touch)
+      : ''
+  const textAt = p.streak > 1 && w < 560 ? ' · ' + p.streak + ' linked' : ''
   const quick = p.placed >= 0 && t - p.placed < 1390
   const prompt =
     t < 0
       ? ''
-      : p.speed < 0.98
-        ? touch
-          ? 'Push up on the left pad'
-          : 'Hold W to push'
-        : t < 1950
+      : p.load
+        ? approach(p, touch, landing) || (holdPower(p, t) > 0.98 ? 'Full pop · release or flick' : '')
+        : p.speed < 0.98
           ? touch
-            ? 'Hold POP • flick ↖ to kickflip'
-            : 'Hold Space, tap J to kickflip'
-          : approach(p, touch)
+            ? 'Push up on the left pad'
+            : gameKeys.prompt('Hold W to push')
+          : t < 1950 && !quick
+            ? touch
+              ? 'Hold POP • flick ↖ to kickflip'
+              : gameKeys.prompt('Hold Space, tap J to kickflip')
+            : approach(p, touch) || (quick ? name : '')
   // Aim for the deck's next contact, including uneven terrain. Start the
   // prompt just before the release window to allow for human reaction time.
   let release = false
@@ -111,33 +141,47 @@ function summary(f: Frame, p: Rider) {
     const eta = (p.vy + Math.sqrt(p.vy ** 2 + 2 * gravity * max(0, p.y - floor))) / gravity
     release = eta < 0.451 && eta > 0.076
   }
+  const midair = canFlick(p, t) && !p.load && !p.spin ? ' · flick now' : ''
   const msg =
-    (release ? (touch ? 'Release Grab' : 'Release E') + ' · ' + p.grab : focus) ||
+    (release ? (touch ? 'Release Grab' : gameKeys.prompt('Release E')) + ' · ' + p.grab : focus + midair) ||
     (!p.load && track && p.reason + (p.bank ? '  +' + p.bank + textAt : '')) ||
-    (!p.load && (quick ? name : prompt))
+    prompt
   const y = flat ? margin + 64 : margin + 76
-  const panelW = min(w - margin * 2, max(141, String(msg).length * (flat ? 7.2 : 9.4) + 41))
+  const showGauge = balance || (p.air && abs(p.spin) > 0.14)
+  // A second row would cover the rider's head on short landscape phones.
+  const inlineGauge = showGauge && flat && w >= 480
+  const remaining = w - (inlineGauge ? 222 : 0)
+  const panelW = min(remaining - margin * 2, max(141, String(msg).length * (flat ? 7.2 : 9.4) + 41))
+  const labelX = remaining * 0.5
   if (msg && t >= 170) {
-    panel(c, w / 2, y, panelW, flat ? 29 : 37, deep, 11)
+    panel(c, labelX, y, panelW, flat ? 29 : 37, deep, 11)
     text(
       c,
       String(msg),
-      w / 2,
+      labelX,
       y,
       panelW - 15,
       flat ? 16 : 21,
-      p.stun > t ? warn : track && !focus && p.bank ? aqua : gold,
+      p.stun > t || abs(p.balance) > 0.68 || landing?.blocked
+        ? warn
+        : (track && !focus && p.bank) || landing?.rail || landing?.clear || popOutWindow(p)
+          ? aqua
+          : gold,
     )
   }
-  const balance = p.manual || p.grind >= 0
-  if (balance || (p.air && abs(p.spin) > 0.14)) {
-    const x = w / 2,
-      b = y + (flat ? 27 : 33)
+  if (showGauge) {
+    const x = inlineGauge ? labelX + panelW * 0.5 + 114 : w / 2,
+      b = inlineGauge ? y : y + (flat ? 27 : 33)
     const err = balance ? p.balance : spinError(p) / (PI * 0.5)
-    panel(c, x, b, 164, 18, deep, 9)
-    panel(c, x, b, balance ? 79 : (146 * cleanAngle) / (PI * 0.5), 7, '#278b72', 3)
+    panel(c, x, b, 216, 20, deep, 9)
+    panel(c, x, b, 146, 5, '#ffffff38', 2)
+    panel(c, x, b, balance ? 49 : (146 * cleanAngle) / (PI * 0.5), 8, '#278b72', 3)
     panel(c, x + err * 73, b, 8, 14, abs(err) > 0.6 ? warn : cream, 3)
-  } else if (p.streak > 1 && t < p.until) {
+    for (const side of [-1, 1]) {
+      const hint = touch ? (side < 0 ? '←' : '→') : gameKeys.label(side < 0 ? 'KeyA' : 'KeyD')
+      text(c, hint, x + side * 92, b, 24, 14, err * side < -0.33 ? gold : cream, true)
+    }
+  } else if (p.streak && t < p.until) {
     const size = min(127, width)
     const at = margin + (flat ? 62 : 68)
     const overlaps = !!msg && (w - panelW) * 0.5 < margin + size + 5
@@ -155,7 +199,15 @@ function summary(f: Frame, p: Rider) {
       return
     }
     panel(c, margin + size * 0.5, at, size, 31, deep, 8)
-    text(c, p.streak + ' IN A ROW', margin + size * 0.5, at - 4, size - 15, 15, aqua)
+    text(
+      c,
+      p.streak === 1 ? 'LINK A TRICK' : p.streak + ' LINKED',
+      margin + size * 0.5,
+      at - 4,
+      size - 15,
+      15,
+      aqua,
+    )
     loading(c, margin + size * 0.5, at + 8, size - 16, 3, (p.until - t) / comboMs, gold)
   }
 }
@@ -163,6 +215,7 @@ export default function skate(): GameView<ParkState> {
   let scene: ReturnType<typeof parkScene> | undefined,
     reset = true
   let page: Page = '',
+    cursor = 0,
     stick = -1,
     grab = -1,
     manual = -1,
@@ -185,8 +238,9 @@ export default function skate(): GameView<ParkState> {
     axis(f)
   }
   function sheet(f: Frame, k: string) {
-    if (k === 'book' || k === 'riding' || k === 'map' || k === 'close') {
+    if (k === 'book' || k === 'riding' || k === 'lines' || k === 'map' || k === 'close') {
       page = (k === 'close' || k === page ? '' : k) as Page
+      if (page === 'map') cursor = f.event.data.riders[f.me]?.reset ?? 0
     } else {
       page = ''
       f.send(k)
@@ -213,8 +267,8 @@ export default function skate(): GameView<ParkState> {
       return page !== ''
     },
     how: [
-      'Build a line. Pop onto a rail or off a ramp.',
-      'Push forward to ride. Hold POP or Space, then flick or release.',
+      'Mix tricks and hit new spots to beat the target.',
+      'Push forward. Hold POP or Space, then flick or release.',
     ],
     key(f, k, down) {
       if (down) {
@@ -229,6 +283,14 @@ export default function skate(): GameView<ParkState> {
         }
         if (page) {
           if (k === 'Escape' || k === 'Space') sheet(f, 'close')
+          else if (k === 'ArrowLeft' || k === 'ArrowRight') {
+            const step = k === 'ArrowLeft' ? -1 : 1
+            sheet(f, pages[(pages.indexOf(page) + step + pages.length) % pages.length])
+          } else if (page === 'map') {
+            if (k === 'Enter' || k === 'NumpadEnter') sheet(f, 'spot:' + cursor)
+            else if (k === 'ArrowUp' || k === 'ArrowDown')
+              cursor = (cursor + (k === 'ArrowUp' ? -1 : 1) + entries.length) % entries.length
+          }
           return
         }
         keys.add(k)
@@ -317,7 +379,7 @@ export default function skate(): GameView<ParkState> {
     },
     draw(f) {
       scene ??= parkScene(f)
-      scene.draw(f)
+      const landing = scene.draw(f)
       const p = f.event.data.riders[f.me]
       if (!p) return
       if (reset && !f.interrupted && f.time >= 0) {
@@ -327,10 +389,10 @@ export default function skate(): GameView<ParkState> {
       }
       const { ctx: c, h, w, time: t } = f
       const b = buttons(f)
-      if (!page) summary(f, p)
+      if (!page) summary(f, p, landing)
       if (!page) for (const button of b.top) drawButton(c, button)
       if (page) {
-        book(f, page)
+        book(f, page, true, cursor)
         return
       }
       for (const [i, button] of b.hold.entries()) {
@@ -357,8 +419,21 @@ export default function skate(): GameView<ParkState> {
             19,
             gold,
           )
-          text(c, 'WASD   Ride     Space   Pop     R   Retry', bx, by + 1, panelW - 20, 14, cream, true)
-          text(c, 'J   Kickflip    K   Heelflip    L   Pop shuvit', bx, by + 25, panelW - 20, 14, aqua, true)
+          text(
+            c,
+            gameKeys.prompt('WASD   Ride     Space   Pop     R   Retry'),
+            bx,
+            by + 1,
+            panelW - 20,
+            14,
+            cream,
+            true,
+          )
+          const trickTip =
+            p.streak > 1 && p.combo.length > 1
+              ? p.combo.join('  →  ')
+              : gameKeys.prompt('J   Kickflip    K   Heelflip    L   Pop shuvit')
+          text(c, trickTip, bx, by + 25, panelW - 20, 14, aqua, true)
         }
       }
       const label =
@@ -369,9 +444,18 @@ export default function skate(): GameView<ParkState> {
             : p.buffer
               ? 'NEXT'
               : p.air
-                ? 'FLICK'
+                ? canFlick(p, t)
+                  ? 'FLICK'
+                  : 'AIR'
                 : 'POP'
-      gesturePad(c, b.pad, pad, label, f.touch ? (p.air ? 'Trick' : 'Flick') : 'Space', holdPower(p, t))
+      gesturePad(
+        c,
+        b.pad,
+        pad,
+        label,
+        f.touch ? (p.air ? 'Trick' : 'Flick') : gameKeys.label('Space'),
+        holdPower(p, t),
+      )
     },
     dispose() {
       scene?.dispose()

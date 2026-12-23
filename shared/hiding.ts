@@ -18,6 +18,8 @@ export type Hide = {
   entry: Point
   inside: boolean
   officer?: number
+  checkAt?: number
+  signal?: 'phone' | 'noise' | 'sight'
   opened?: number
   exit?: number
 }

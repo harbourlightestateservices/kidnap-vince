@@ -1,0 +1,63 @@
+.lobby .crewIntro > small {
+  opacity: 1;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #dce9ef;
+  color: #102940;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.settings .preferences label.row { text-transform:none; font-weight:800; gap:8px }
+.settings .preferences h3 {
+  border-top:1px solid #203b5540; margin:6px 0 0;
+  font-size:21px; line-height:1.1; padding-top:10px;
+}
+.settings .preferences .slider {
+  display:flex; align-items:center; gap:8px; justify-content:flex-end;
+  max-width:65%; min-width:0;
+}
+.settings .preferences output {font-size:14px; min-width:37px; text-align:right; font-variant-numeric:tabular-nums; color:#235269}
+.settings .preferences .slider input {min-width:0; max-width:calc(100% - 45px)}
+.settings :is(input,button) { touch-action:manipulation }
+.settings .preferences input[type=range] {touch-action:pan-y; padding-inline:0}
+.settings .preferences label:has(input[type=checkbox]) {cursor:pointer}
+.settings .preferences input[type=checkbox] {flex:0 0 auto; cursor:pointer}
+.settings .preferences > button {min-height:46px}
+.settings .preferences {scroll-padding:6px}
+.settings .preferences .sourceLink, .sheet.entry button.flat {min-height:44px}
+.settings .preferences .sourceLink {display:flex; align-items:center}
+/* The rim fades as the reader reaches either end. */
+.settings .preferences, .handbook .fieldScroll {
+  background:
+    linear-gradient(var(--cream) 35%, transparent) top center / 100% 22px no-repeat local,
+    linear-gradient(transparent, var(--cream) 65%) bottom center / 100% 22px no-repeat local,
+    linear-gradient(#20496729, transparent) top center / 100% 9px no-repeat scroll,
+    linear-gradient(transparent, #20496729) bottom center / 100% 9px no-repeat scroll;
+}
+:root.highContrast {--ink:#081829;--gold:#ffcf39;--cream:#fffbec;--blue:#123a58}
+.highContrast #fp {--glass:#071a2d;--mark:#ffe064; color:#fff}
+.highContrast :is(#fp,#atlas,#overlay) :focus-visible,
+.highContrast button:focus-visible {
+  outline:3px solid white;
+  outline-offset:-5px;
+  box-shadow:0 0 0 3px #09243e,0 0 0 6px #ffb945;
+}
+.highContrast #fp :is(#notice,#guide,#stats,#action,#task,#goal,#where,#gauge,#journey) {text-shadow:none}
+.highContrast #fp :is(#goal,#guide) {color:#fff}
+.highContrast #fp :is(#journey, #stats, #map, #guide:not(:empty), #notice:not(:empty), #contents) {box-shadow:0 0 0 1px #c2e1ff,0 0 0 3px #001426}
+.highContrast #fp #stats [role=meter] span {color:white}
+.highContrast #fp #stats em {color:#d5edff}
+.highContrast #stats [role=meter] i {background:#587189}
+.highContrast #stats [role=meter] i::after {background:#ffe250}
+.highContrast #fp :is(#use,#pedals > button,#rideToggle,#checkin,#pack,#searchSpot,#partyActions button,#joystick) { border:2px solid #fff }
+.highContrast :is(.sheet, #fp,#atlas) button:disabled {opacity:.73}
+.highContrast #atlas :is(#atlas-votes,#atlas-menu) {color:#fff}
+.highContrast #atlas #atlas-list button[aria-pressed=true] {box-shadow:inset 0 0 0 3px #ffdc61}
+.highContrast #fp #cell .contact small {color:#defbf1}
+.highContrast #fp #contents button {border-color:#8ab6ca}
+.highContrast #fp #packRates {color:white}
+:root.stillHud *, :root.stillHud *::after, :root.stillHud *::before {
+  scroll-behavior:auto!important;
+  animation:none!important;
+  transition:none!important;
+}

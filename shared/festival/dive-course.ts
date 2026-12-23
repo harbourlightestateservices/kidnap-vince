@@ -28,6 +28,14 @@ export interface Wave {
   zones: Zone[]
   at: number
   open: number
+  pattern?: 'split' | 'wedge' | 'convoy' | 'diamond'
+  /** Peak crosswind in metres per second, in the same axes as steering. */
+  wind?: Position
+}
+export function gust(w: Wave, t: number) {
+  if (!w.wind || t <= w.open || t >= w.at) return 0
+  const u = (t - w.open) / (w.at - w.open)
+  return sin(Math.PI * u) ** 2
 }
 export const safeInside = (kind: Hazard) => kind === 'storm' || kind === 'eye'
 export function sample(seed: number, wave: number, k: number) {
@@ -55,6 +63,8 @@ export function waveAt(seed: number, index: number): Wave {
             ((index % 5) + ((seed + Math.floor(index / 5)) % 4)) % 4
           ]
   const zones: Zone[] = []
+  let pattern: Wave['pattern']
+  const second = index >= 5 && (Math.floor(index / 5) + seed) % 2 === 1
   function add(x: number, z: number, radius: number, half = 0, theta = 0) {
     zones.push({
       x: x * cos(spin) - z * sin(spin),
@@ -69,6 +79,29 @@ export function waveAt(seed: number, index: number): Wave {
     add(1.82 + 0.62 * rng(1), 0, 2.27 - 0.133 * (index - finals))
   } else if (kind === 'storm') {
     add(1.63 + power * 0.94, 0, 3.524 - power * 1.13)
+  } else if (second && kind === 'plane') {
+    // Two wing tips flank a central slot. A trailing plane closes one end.
+    pattern = 'split'
+    for (const s of [-1, 1]) add(0, s * 2.53, 1.18 + 0.44 * power, 4.68)
+    if (index >= 12) add(rng(1) > 0.5 ? 4.76 : -4.76, 0, 0.92, 2.314, Math.PI / 2)
+  } else if (second && kind === 'gulls') {
+    pattern = 'wedge'
+    for (const s of [-1, 1]) add(2.42 * s, -0.68, 1.19 + 0.34 * power, 2.93, s * 0.59)
+    if (index >= 11) add(0, 3.91, 1.27, 2.65)
+  } else if (second) {
+    // Alternating offset columns or a tight central diamond. Keep an
+    // outside route even once the centre fills up in the final third.
+    pattern = kind === 'parcel' ? 'diamond' : 'convoy'
+    const shift = rng(2) * 0.56 - 0.28
+    for (const s of [-1, 1]) {
+      if (pattern === 'diamond') {
+        add(s * 2.98, shift, 1.52 + power * 0.61)
+        add(-shift, s * 2.95, 1.63 + power * 0.55)
+      } else {
+        for (const dir of [-1, 1]) add(s * 2.67, dir * 2.27 + s * 0.33, 1.81 + power * 0.46)
+      }
+    }
+    if (index >= 12) add(0, 0, 1.323 + 0.26 * power)
   } else if (kind === 'plane') {
     add(0, (rng(1) - 0.5) * 2.11, 1.31 + power * 0.426, 5.673)
     if (index >= 6) add(0.381, (rng(2) > 0.5 ? 1 : -1) * 2.676, 0.89, 3.266, 1.41 + rng(3) * 0.3)
@@ -92,7 +125,14 @@ export function waveAt(seed: number, index: number): Wave {
     }
     if (index >= 8) add(0, 0, 1.56)
   }
-  return { index, kind, zones, at, open }
+  const w: Wave = { index, kind, zones, at, open, pattern }
+  if (index < finals && (kind === 'storm' || (index > 8 && index % 3 === 1))) {
+    const force = 1.95 + 1.48 * power
+    // A crosswind never pushes directly away from a storm entrance.
+    const direction = spin + (rng(61) > 0.5 ? 1 : -1) * Math.PI * 0.5
+    w.wind = { x: force * cos(direction), z: force * sin(direction) }
+  }
+  return w
 }
 export function zoneDistance(zone: Zone, x: number, z: number) {
   const dx = x - zone.x,
@@ -116,3 +156,6 @@ export function distanceFallen(ms: number) {
     g = 9.81
   return ((terminal * terminal) / g) * Math.log(Math.cosh((g * seconds) / terminal))
 }
+// Everyone meets the gates on the same flight clock. Local exit timing
+// animates the jump from the cabin without advancing the shared course.
+export const courseDistance = (t: number) => distanceFallen(t - 817)

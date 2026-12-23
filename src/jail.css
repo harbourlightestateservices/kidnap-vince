@@ -1,8 +1,30 @@
-#fp.jail :is(#checkin, #incoming, #pack, #contents, #cell, #aux, #pocket) {
+#fp.jail :is(#checkin, #incoming, #pack, #contents, #cell, #aux, #pocket, #sideMission) {
   display: none !important;
 }
 #fp.jail #journey {
   border-left-color: #65ffdb;
+}
+#fp.jail.courier:not(.exposed) #journey {
+  border-left-color: #ff9eb6;
+}
+#fp.jail.courier #where::before {
+  content: '';
+  display: inline-block;
+  margin-right: 6px;
+  width: 6px;
+  height: 6px;
+  border: 4px solid #ff9eb6;
+  border-bottom-color: #edaf5b;
+  border-radius: 50%;
+  vertical-align: -2px;
+}
+#fp.jail #where {
+  font-variant-numeric: tabular-nums;
+}
+#fp.jail #goal,
+#fp.jail #jailHint {
+  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
 }
 #fp.jail.exposed #journey {
   border-left-color: #ff6446;
@@ -29,12 +51,6 @@
     height: 80px;
   }
 }
-@media (max-width: 600px) and (orientation: portrait) {
-  #fp.jail.touch:not(.bedroom) #notice {
-    top: calc(var(--top) + 177px);
-  }
-}
-
 #fp:not(.jail) #jailHint,
 #jailHint:empty,
 #fp.jailAction #action {
@@ -128,15 +144,17 @@
 #fp.jail #jailKnock:focus-visible {
   background: #ffe89b;
 }
+#fp.jail #jailKnock:focus-visible,
+#fp.jailAction #use:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
 #fp.jail #jailKnock:active {
   background: #7ffadd;
 }
 #fp.jail #map {
   width: clamp(180px, 19vw, 254px);
   height: auto;
-}
-#fp.jail #where {
-  font-variant-numeric: tabular-nums;
 }
 #fp.jail #navpoint {
   top: 37%;
@@ -153,6 +171,9 @@
   }
 }
 @media (max-width: 600px) and (orientation: portrait) {
+  #fp.jail #where {
+    letter-spacing: 0.045em;
+  }
   #fp.jail.touch:not(.bedroom) #notice {
     top: calc(var(--top) + 188px);
     left: 50%;
@@ -163,13 +184,18 @@
   #fp.jail #journey {
     max-width: calc(100% - 193px);
   }
+  #fp.jail #goal {
+    font-size: 12px;
+    line-height: 1.24;
+  }
   #fp.jail #navpoint {
-    top: 38%;
+    top: max(38%, calc(var(--top) + 240px));
   }
 }
 @media (max-width: 370px) and (orientation: portrait) {
   #fp.jail #journey {
-    max-width: calc(100% - 176px);
+    max-width: calc(100% - 186px);
+    padding-inline: 8px;
   }
   #fp.jail #jailHint {
     font-size: 11px;
@@ -177,8 +203,26 @@
   #fp.jail #task {
     font-size: 18px;
   }
+  #fp.jail #where {
+    font-size: 10px;
+  }
+  #fp.jail #jailExposure {
+    gap: 3px;
+    letter-spacing: 0;
+  }
+  #fp.jail #jailExposure i {
+    min-width: 18px;
+  }
 }
 @media (max-height: 500px) and (orientation: landscape) {
+  #fp.jail #journey {
+    padding-block: 6px;
+    line-height: 1.15;
+  }
+  #fp.jail #jailHint {
+    margin-top: 4px;
+    padding-top: 4px;
+  }
   #fp.jail.touch #map {
     width: 118px;
     height: auto;
@@ -194,5 +238,21 @@
   }
   #fp.jail #jailKnock {
     bottom: 114px;
+  }
+}
+@media (max-height: 355px) and (orientation: landscape) {
+  #fp.jail.touch #journey {
+    padding: 5px 8px;
+  }
+  #fp.jail.touch #task {
+    font-size: 18px;
+  }
+  #fp.jail.touch #jailHint,
+  #fp.jail.touch #goal {
+    font-size: 11px;
+    line-height: 1.16;
+  }
+  #fp.jail.touch #jailExposure {
+    margin-top: 3px;
   }
 }

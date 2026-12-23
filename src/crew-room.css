@@ -1,0 +1,57 @@
+.roomTools svg { flex-shrink: 0 }
+.lobby > .space .roomTools {
+  min-width: 43px;
+  padding: 8px;
+  gap: 5px;
+}
+#crewTools .radio { gap: 13px; width: min(440px, 94vw); padding: clamp(14px, 3vw, 22px); }
+.radio h2 { font-size: 32px }
+.radio button { min-height: 42px; padding: 8px 12px; font-size: 14px; }
+.radio small { display: block; font-size: 13px; font-weight: 800; line-height: 1.3; }
+.radio ul { list-style: none; padding: 0; margin: 0; }
+.radio li { padding: 10px 0; border-top: 2px solid #1738532b; }
+.radio .receiver, .doorState, .radioActions, .micPanel > div, .micPanel strong {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.doorState > div, .receiver > div, .micPanel strong { flex: 1; min-width: 0 }
+.receiver b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.receiver img { width: 43px; height: 43px; object-fit: cover; border-radius: 50%; background: #efca80; border: 2px solid var(--ink); }
+.receiver span { font-size: 13px; color: #176453; font-weight: 900; }
+.radioActions { justify-content: flex-end; margin-top: 7px; flex-wrap: wrap }
+.radio [data-remove] { color: #9c2727 }
+.radio .micPanel {
+  background: linear-gradient(125deg, #153449 26%, #1e4d65);
+  color: var(--cream);
+  padding: 13px;
+  border-radius: 13px;
+}
+.micPanel > div { flex-wrap: wrap; }
+.micPanel strong { min-width: 83px; font: 900 20px/1 'Barlow Condensed', sans-serif; letter-spacing: .02em; text-transform: uppercase; }
+.micPanel strong svg { color: var(--sea); flex: none; }
+.micPanel p { margin-top: 9px; font-size: 13px; line-height: 1.4; }
+.micPanel button { color: var(--ink) }
+.micPanel [data-mic=range] { width: 100%; margin-top: 12px; }
+.micPanel [aria-pressed=true] { background: var(--sea) }
+.confirmCrew { position: sticky; bottom: 0; padding: 12px; background: #ffe6b6; border: 2px solid var(--ink); border-radius: 14px; box-shadow: 0 4px var(--ink) }
+.confirmCrew small { margin-top: 6px; }
+#micState {
+  position: fixed;
+  left: max(6px,env(safe-area-inset-left));
+  bottom: max(7px,env(safe-area-inset-bottom));
+  background: var(--sea);
+  border: 2px solid var(--ink);
+  width: 42px; min-height: 42px; padding: 0;
+  border-radius: 50%;
+  z-index: 10;
+}
+body:has(#overlay [role=dialog]) #micState,body:has(#overlay .sheet) #micState {display:none}
+#micState[data-muted=true] { background: var(--cream); color: #96332a; }
+@media (max-width: 510px) {
+  .lobby > .space:first-child { gap: 6px }
+  .lobby .roomTools span { display: none }
+  .lobby .roomTools svg { display: block }
+  .radio .radioActions button { font-size: 13px; min-height: 42px; padding: 7px 9px }
+  .micPanel button { padding: 8px 10px }
+}

@@ -19,6 +19,19 @@ export function roadZ(x: number) {
   return -34
 }
 
+// The bridge deck meets the approach road at each expansion joint. Both
+// the road renderer and wheel contact samples use these positions.
+export const deckJoints = spans.flatMap(({ start, end }, i) => i % 3 === 2 ? [start + 8, end - 8] : [])
+export function jointHeight(x: number, z: number) {
+  if (z < -62 || z > -27) return 0
+  for (const joint of deckJoints) {
+    const distance = Math.abs(x - joint)
+    if (distance < 0.49 && Math.abs(z - roadZ(joint)) < 6)
+      return 0.038 * (1 - (distance / 0.49) ** 2) ** 2
+  }
+  return 0
+}
+
 // Single lane road works. The road surface, markers, AI and collisions all
 // use the same positions so a marked gap always represents a real opening.
 export const roadBlocks = spans.flatMap(({ start, end }, i) =>
@@ -41,19 +54,21 @@ export function laneZ(x: number) {
 // chassis centre, service braking in m/s², tyre recovery and steering
 // response in reciprocal seconds. Faster responses settle more quickly.
 export const rideHandling = [
-  // top   accel  turn   halfW halfL brake grip steer   kg
-  [11.8,   5.8,   1.48,  1.09, 2.74, 14.8,  9.6,  9.4, 2100], // van
-  [12.4,   6.4,   1.54,  1,    2.36, 13.7,  7.2, 10.1, 1820], // pickup, light tail
-  [12.8,   7.3,   1.93,   .35,  .92, 11.5,  7.8, 14.5,  215], // mopeds
-  [13.4,   6.8,   1.68,   .92, 2.04, 15.7, 10.4, 11.9, 1470], // sedan
-  [10.7,   4.8,   1.31,  1.14, 2.87, 12.4, 10.1,  8.4, 3890], // bus
-  [11.6,   5.2,   1.33,  1,    2.84, 16.1, 11.2,  8.1, 2630], // limo
-  [11.0,   6.2,   1.84,   .72, 1.4,  15.2,  8.1, 12.6,  540], // golf cart
-  [10.1,   5.3,   1.76,   .34, 1.33, 12.7,  8.5, 12.1,  195], // tandem
-  [ 9.8,   4.7,   1.43,  1.06, 2.34, 12.1,  9.5, 10.2, 1160], // pedal pub
-  [11.3,   5.5,   1.46,  1.05, 2.48, 13.8,  8.4,  9.7, 2750], // ice cream
-].map(([speed,acc,turn,halfWidth,halfLength,brake,grip,response,mass]) => ({
-  speed,acc,turn,halfWidth,halfLength,brake,grip,response,mass
+  // The last three values describe rear breakaway, roll in radians at
+  // full cornering load (bikes bank inwards), and spring response in s⁻¹.
+  // top   accel  turn   halfW halfL brake grip steer   kg   tail  roll  spring
+  [11.8,   5.8,   1.48,  1.09, 2.74, 14.8,  9.6,  9.4, 2100, .64,  .059, 13.1], // van
+  [12.4,   6.4,   1.54,  1,    2.36, 13.7,  7.2, 10.1, 1820, 1.0,  .054, 14.1], // pickup
+  [12.8,   7.3,   1.93,   .35,  .92, 11.5,  7.8, 14.5,  215, .38, -.282, 19.6], // mopeds
+  [13.4,   6.8,   1.68,   .92, 2.04, 15.7, 10.4, 11.9, 1470, .74,  .034, 17.8], // sedan
+  [10.7,   4.8,   1.31,  1.14, 2.87, 12.4, 10.1,  8.4, 3890, .42,  .077, 10.4], // bus
+  [11.6,   5.2,   1.33,  1,    2.84, 16.1, 11.2,  8.1, 2630, .51,  .043, 12.3], // limo
+  [11.0,   6.2,   1.84,   .72, 1.4,  15.2,  8.1, 12.6,  540, .89,  .071, 16.6], // golf cart
+  [10.1,   5.3,   1.76,   .34, 1.33, 12.7,  8.5, 12.1,  195, .34, -.196, 18.0], // tandem
+  [ 9.8,   4.7,   1.43,  1.06, 2.34, 12.1,  9.5, 10.2, 1160, .44,  .064, 13.4], // pedal pub
+  [11.3,   5.5,   1.46,  1.05, 2.48, 13.8,  8.4,  9.7, 2750, .69,  .081, 11.9], // ice cream
+].map(([speed,acc,turn,halfWidth,halfLength,brake,grip,response,mass,tail,roll,spring]) => ({
+  speed,acc,turn,halfWidth,halfLength,brake,grip,response,mass,tail,roll,spring
 }))
 
 // The civilian's dimensions stay independent of the crew's selected ride.
@@ -79,7 +94,7 @@ export function trafficContact(v: Body, ride: number, cars: World['traffic'], no
       const change = Math.max(-car.speed, -kick * ratio * forward)
       car.speed += change
       // A motorist can stop but never slide backwards into its queue.
-      impulse(v, hit, Math.max(kick, closing + change * forward), now)
+      impulse(v, hit, Math.max(kick, closing + change * forward), now, ride, approach > 0.4)
       if (forward > 0) car.yieldUntil = now + 580
     }
     // Distinguish the crew hitting another car from a stationary vehicle
@@ -192,15 +207,33 @@ function along(v: Body, n: Point) {
     c = Math.cos(v.yaw)
   return (n.x * s - n.z * c) * v.speed + (n.x * c + n.z * s) * (v.slide || 0)
 }
-function impulse(v: Body, n: Point, amount: number, now: number) {
+function impulse(v: Body, n: Point, amount: number, now: number, ride?: number, canDamage = true) {
   const s = Math.sin(v.yaw),
-    c = Math.cos(v.yaw)
-  v.speed += (n.x * s - n.z * c) * amount
-  v.slide = (v.slide || 0) + (n.x * c + n.z * s) * amount
-  if (Math.abs(amount) > 1.1 && now - (v.bumpAt ?? -1000) > 180) {
-    v.bumpAt = now
-    v.bump = Math.min(1, Math.abs(amount) / 10)
-  }
+    c = Math.cos(v.yaw),
+    x = (n.x * c + n.z * s) * amount,
+    z = (n.z * c - n.x * s) * amount,
+    delta = Math.abs(amount)
+  v.speed -= z
+  v.slide = (v.slide || 0) + x
+  if (delta <= 1.1 || now - (v.bumpAt ?? -1000) <= 180) return
+  v.bumpAt = now
+  v.bump = Math.min(1, delta / 10)
+  // Circuit karts share the solver but have their own rules.
+  if (ride === undefined) return
+  v.impactX = Math.round(x * 100) / 1000
+  v.impactZ = Math.round(z * 100) / 1000
+  if (!canDamage || delta <= 3.1) return
+  // A scrape loses little energy. A hard stop crumples the panel facing
+  // the contact, regardless of the direction the vehicle was travelling.
+  const panel = Math.abs(x) > Math.abs(z) ? (x < 0 ? 1 : 3) : (z > 0 ? 0 : 2)
+  const loss = Math.round(Math.min(58, (delta - 3.1) ** 1.63 * (1.09 - 0.00008 * rideHandling[ride].mass)))
+  if (!loss) return
+  // Body snapshots and checkpoints can share an array until the next hit.
+  const dents: NonNullable<Body['dents']> = v.dents ? [...v.dents] : [0, 0, 0, 0]
+  dents[panel] = Math.min(100, dents[panel] + loss)
+  v.dents = dents
+  v.damage = Math.min(100, (v.damage || 0) + loss)
+  delete v.repair
 }
 
 function clearOverlap(v: Body, hit: Contact) {
@@ -208,22 +241,22 @@ function clearOverlap(v: Body, hit: Contact) {
   v.z += hit.z * (hit.depth + 0.006)
 }
 
-export function rebound(v: Body, hit: Contact, now: number) {
+export function rebound(v: Body, hit: Contact, now: number, ride?: number, canDamage = true) {
   clearOverlap(v, hit)
   const approach = -along(v, hit)
   if (approach <= 0) return 0
-  impulse(v, hit, approach * (approach > 1 ? 1.34 : 1), now)
+  impulse(v, hit, approach * (approach > 1 ? 1.34 : 1), now, ride, canDamage)
   return approach
 }
 
 // Re-check the corners after every correction. The first tyre might
 // touch a kerb while the opposite bumper is already at the end wall.
-export function resolveRoad(v: Body, from: Body, end: number, ride: number, city: boolean, now: number) {
+export function resolveRoad(v: Body, from: Body, end: number, ride: number, city: boolean, now: number, canDamage = true) {
   let hit = roadContact(v, end, ride, city)
   if (!hit) return false
   for (let pass = 0; pass < 5 && hit; pass++) {
     const speed = v.speed
-    const approach = rebound(v, hit, now)
+    const approach = rebound(v, hit, now, ride, canDamage)
     if (approach > 0) {
       // A grazing bumper turns the nose toward the free line. Keep the
       // rebound velocity in world space when rotating the chassis frame.
@@ -245,7 +278,7 @@ export function resolveRoad(v: Body, from: Body, end: number, ride: number, city
   return true
 }
 
-export function separate(a: Body, b: Body, size: Bounds, now: number, allowed?: (v: Body) => boolean) {
+export function separate(a: Body, b: Body, size: Bounds, now: number, allowed?: (v: Body) => boolean, ride?: number) {
   const n = overlap(a, b, size, size, b.yaw)
   if (!n) return
   const closing = along(b, n) - along(a, n)
@@ -261,8 +294,8 @@ export function separate(a: Body, b: Body, size: Bounds, now: number, allowed?: 
   const moved = push(a, offset / 2)
   if (!push(b, moved ? -offset / 2 : -offset) && moved) push(a, offset / 2)
   if (closing > 0) {
-    impulse(a, n, closing * 0.66, now)
-    impulse(b, n, -closing * 0.66, now)
+    impulse(a, n, closing * 0.66, now, ride)
+    impulse(b, n, -closing * 0.66, now, ride)
   }
 }
 export function separateFleet(w: World, ride: number, now: number) {
@@ -276,14 +309,14 @@ export function separateFleet(w: World, ride: number, now: number) {
       const a = w.parkedFleet?.[i],
         b = w.parkedFleet?.[j]
       if (!a && !b) {
-        separate(fleet[i], fleet[j], size, now, allowed)
+        separate(fleet[i], fleet[j], size, now, allowed, ride)
       } else if (!(a && b)) {
         const car = fleet[a ? j : i],
           parked = fleet[a ? i : j]
         const hit = overlap(car, parked, size, size, parked.yaw)
         if (!hit) continue
         const { x, z } = car
-        rebound(car, hit, now)
+        rebound(car, hit, now, ride)
         if (!allowed(car)) Object.assign(car, { x, z })
       }
     }

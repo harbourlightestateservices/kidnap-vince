@@ -1,4 +1,5 @@
 import { Navigation } from './navigation.ts'
+import { recoverRide } from './handling.ts'
 import { active, names } from '../shared/data.ts'
 import { capacity, arrival, dockable, rideOf, vehicleOf } from '../shared/fleet.ts'
 import { angle, boarder, clamp, dist, roadAim, separateFleet, toward, type Input } from '../shared/sim.ts'
@@ -38,14 +39,14 @@ export class Convoy {
   }
   park(k: number) {
     const w = this.w
-    Object.assign(w.fleet![k], arrival(w, k), { speed: 0, yaw: Math.PI / 2, slide: 0 })
+    recoverRide(w.fleet![k], { ...arrival(w, k), yaw: Math.PI / 2 })
     w.parkedFleet![k] = true
     if (!this.parkedSince) this.parkedSince = this.t.now
   }
   reset(k: number) {
     this.gps.reset(k)
     if (this.w.parkedFleet?.[k]) return
-    Object.assign(this.w.fleet![k], this.w.starts![k], { slide: 0, speed: 0 })
+    recoverRide(this.w.fleet![k], this.w.starts![k])
     this.waiting[k] = 0
   }
   tick(dt: number) {

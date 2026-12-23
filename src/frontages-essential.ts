@@ -18,13 +18,14 @@ export function essentialStore(
   h: number,
   tint: number,
   accent: number,
-  pharmacy: boolean,
+  kind: number,
 ) {
   const depth = (n: number) => z + n * d
-  const casing = pharmacy ? 0x215450 : teak
-  const trim = pharmacy ? linen : amber
-  const plaque = pharmacy ? '#125646' : '#842e22'
-  const bg = pharmacy ? 0x66978d : 0x73392b
+  const pharmacy = kind === 0
+  const casing = [0x215450, teak, 0x1c4860, 0x673447, 0x472523, 0x204538][kind]
+  const trim = kind === 1 || kind === 4 ? amber : linen
+  const plaque = ['#125646', '#842e22', '#194160', '#833250', '#622e22', '#244d42'][kind]
+  const bg = [0x66978d, 0x73392b, 0x426078, 0x91536a, 0x814a39, 0x628158][kind]
   b.box(tint, x, (h + 3.49) * 0.5, depth(6), 13, h - 3.49, 12)
   b.box(tint, x, 1.752, depth(8.058), 3.124, 3.512, 7.884)
   b.box(bg, x, 1.667, depth(4.018), 3.01, 3.426, 0.188)
@@ -41,9 +42,15 @@ export function essentialStore(
       const y = 1.217 + row * 0.411
       b.box(casing, xx, y, depth(3.691), 0.74, 0.062, 0.337)
       for (const s of sides) {
-        const c = pharmacy ? (row % 2 ? linen : leaf) : s === 1 ? 0x254939 : 0x84432c
-        b.box(c, xx + 0.176 * s, y + 0.175, depth(3.666), 0.177, 0.278, 0.183)
-        b.box(trim, xx + 0.176 * s, y + 0.192, depth(3.561), 0.18, 0.068, 0.033)
+        const cx = xx + 0.176 * s
+        const c = pharmacy ? (row % 2 ? linen : leaf) : kind === 1 ? (s === 1 ? 0x254939 : 0x84432c) : s === 1 ? tint : accent
+        if (kind === 3 || kind === 5) {
+          b.shape(1, kind === 3 ? leaf : teak, cx, y + 0.106, depth(3.666), 0.107, 0.155, 0.107)
+          b.shape(2, row % 2 ? amber : c, cx, y + 0.227, depth(3.666), 0.126, 0.123, 0.126)
+        } else {
+          b.box(c, cx, y + 0.175, depth(3.666), kind === 4 ? 0.292 : 0.177, 0.278, 0.183)
+          b.box(kind === 2 ? 0x7af1e9 : trim, cx, y + 0.192, depth(3.561), 0.18, kind === 2 ? 0.164 : 0.068, 0.033)
+        }
       }
     }
   }
@@ -68,7 +75,7 @@ export function essentialStore(
     b.box(trim, x + s * 1.341, 3.339, depth(-0.821), 0.092, 0.656, 0.181)
   }
   b.box(iron, x, 3.317, depth(-0.724), 2.802, 0.744, 0.284)
-  const text = pharmacy ? 'OPEN' : 'OPEN   •   LIQUOR'
+  const text = ['OPEN', 'OPEN   •   LIQUOR', 'TECH   •   OPEN', 'FRESH CUT', 'TRUFFLES', 'LOCAL FOOD'][kind]
   b.sign(text, x, 3.326, depth(-0.891), 2.599, 0.611, d === 1 ? Math.PI : 0, plaque, '#fff3c1')
   for (const s of sides) b.box(festoon, x, 3.323 + s * 0.327, depth(-0.874), 2.684, 0.042, 0.041)
   b.box(iron, x, 0.153, depth(-0.989), 2.579, 0.028, 1.847)

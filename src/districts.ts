@@ -4,6 +4,8 @@ import { masonry, curb, shopfront, harbourStart } from './frontages'
 import { fishHouse, mountainCabin, regatta, warehouse } from './frontages-harbour'
 import { breakEmblem, shopPavement, stormDrain } from './frontages-sidewalk'
 import { essentialStore } from './frontages-essential'
+import { dressParade } from './parade'
+import { streetTarget } from '../shared/streetActs'
 import { districtLights } from './lighting'
 import { festoon, finishes } from './ambience-surfaces'
 import * as T from 'three'
@@ -29,6 +31,7 @@ import {
   streets,
 } from '../shared/blocks'
 import { roadZ } from '../shared/road'
+import { fixtureSeed } from '../shared/footing'
 import { available, place, places, precinct, type Place } from '../shared/city'
 import { dist, type Point, type World } from '../shared/sim'
 
@@ -64,12 +67,16 @@ export class Block {
     const rest = this.parts[0].slice(first).map((m) => m.pose.elements[12])
     this.panels.push({ first, x, z, side, rest, offset: 0 })
   }
-  approach(p: Point, reduced: boolean) {
+  approach(p: Point, reduced: boolean, customers?: readonly Point[]) {
     if (!this.boxes) return
     const buffer = this.boxes.instanceMatrix
     for (const panel of this.panels) {
       const { first, x, z, side, rest } = panel
-      const amount = reduced ? 1 : 1 - T.MathUtils.smoothstep(Math.hypot(x - p.x, z - p.z), 4.42, 9.26)
+      let amount = reduced ? 1 : 1 - T.MathUtils.smoothstep(Math.hypot(x - p.x, z - p.z), 4.42, 9.26)
+      if (customers && !reduced) for (const visitor of customers) {
+        if (Math.abs(visitor.x - x) > 5) continue
+        amount = Math.max(amount, 1 - T.MathUtils.smoothstep(Math.hypot(x - visitor.x, z - visitor.z), 1.91, 3.42))
+      }
       const offset = side * 0.979 * amount
       if (Math.abs(panel.offset - offset) < 0.001) continue
       panel.offset = offset
@@ -258,12 +265,11 @@ function venue(b: Block, q: Place) {
       ? '#12304a'
       : '#185951'
   const text = shop ? '#fff1d2' : q.kind === 'event' ? '#ffcf41' : '#7bf5cb'
-  const essential = shop && (shopType === 0 || shopType === 1)
-  if (essential) essentialStore(b, x, z, d, h, tint, accent, shopType === 0)
+  if (shop) essentialStore(b, x, z, d, h, tint, accent, shopType)
   else b.box(tint, x, h / 2, z + d * 6, w, h, 12)
   b.box(metal, x, h + 0.07, z + d * 6, w + 0.55, 0.3, 12.65)
   b.box(accent, x, h - 0.17, z, w + 0.23, 0.14, 0.38)
-  if (!essential) {
+  if (!shop) {
     b.box(0x26323a, x, 1.93, z, w - 0.22, 3.46, 0.16)
     b.box(0x326070, x, 1.59, z - 0.26 * d, 2.71, 2.85, 0.17)
     b.box(cream, x, 1.51, z - 0.37 * d, 0.098, 2.69, 0.13)
@@ -286,7 +292,7 @@ function venue(b: Block, q: Place) {
         )
       }
     b.box(accent, x + s * 1.47, 1.86, z - 0.32 * d, 0.19, 3.56, 0.32)
-    if (!essential) b.box(cream, x + s * 0.19, 1.47, z - 0.42 * d, 0.08, 0.58, 0.11)
+    if (!shop) b.box(cream, x + s * 0.19, 1.47, z - 0.42 * d, 0.08, 0.58, 0.11)
     b.box(0x424942, x + s * (w / 2 - 0.36), 2.3, z - 0.2 * d, 0.51, 4.48, 0.5)
     {
       b.box(0x2d3738, x + s * w * 0.28, 3.6, z - 0.95 * d, w * 0.37, 0.2, 1.88, 0, -d * 0.25)
@@ -433,11 +439,32 @@ function fir(b: Block, x: number, z: number, k: number) {
     if (z < passZ + 7) b.shape(3, 0xedf5f9, x, h * (0.475 + j * 0.213), z, w * 0.76, h * 0.344, w * 0.76)
   }
 }
+function avenueEnd(b: Block, x: number, z: number, side: number) {
+  // The chassis stops at this line. Keep the sidewalks open at either end.
+  b.box(metal, x, 0.39, z, 0.16, 0.22, 13.76)
+  b.box(navy, x, 0.966, z, 0.16, 0.53, 13.76)
+  for (let i = -3; i <= 3; i++) {
+    b.box(metal, x - side * 0.145, 0.619, z + i * 2.15, 0.157, 1.238, 0.16)
+    b.box(cream, x, 1.26, z + i * 2.15, 0.19, 0.087, 0.186)
+    const xx = x - side * (8.1 + (i % 3) * 1.32)
+    if (z <= passZ) fir(b, xx, z + i * 3.9, Math.abs(i))
+    else tree(b, xx, z + i * 3.9, Math.abs(i))
+  }
+  for (let i = -10; i <= 10; i++)
+    b.box(amber, x + 0.086 * side, 0.966, z + i * 0.651, 0.02, 0.448, 0.27, 0, side * 0.535)
+  b.box(metal, x - side * 0.125, 1.528, z, 0.101, 0.78, 0.118)
+  b.shape(1, cream, x - side * 0.03, 1.872, z, 0.473, 0.067, 0.473, 0, 0, PI / 2)
+  b.shape(1, red, x, 1.872, z, 0.413, 0.075, 0.413, 0, 0, PI / 2)
+  b.box(cream, x + side * 0.044, 1.872, z, 0.018, 0.146, 0.559)
+}
+
 function avenue(root: T.Group, start: number, end: number, road: number) {
   const b = new Block(root),
     x = (start + end) / 2,
     w = end - start
   b.box(asphalt, x, -0.067, road, w, 0.134, 13.96)
+  if (start === west) avenueEnd(b, west, road, 1)
+  if (end === east) avenueEnd(b, east, road, -1)
   if (road === marketZ && crossDistance(x) > 17 && !atYard(x, road, 2)) regatta(b, x, road, 7.75)
   for (const yard of serviceYards)
     if (yard.road === road && yard.x >= start && yard.x < end) serviceYard(b, yard.x, road)
@@ -478,15 +505,11 @@ function avenue(root: T.Group, start: number, end: number, road: number) {
       }
     }
     for (let xx = start + 10; xx < end; xx += 24) {
-      if (
-        (d < 0 && atYard(xx, road, 0.5)) ||
-        crossDistance(xx) < 10 ||
-        buildings.some((q) => Math.abs(q.x - xx) < 3.5)
-      )
-        continue
+      const seed = fixtureSeed(xx, road, d)
+      if (seed === undefined) continue
       lamp(b, xx, road + 7.49 * d, d)
       stormDrain(b, xx, road, d)
-      curb(b, xx, road + 10.85 * d, d, Math.abs((xx + road * d) * 19) % 37)
+      curb(b, xx, road + 10.85 * d, d, seed)
     }
     for (let xx = start + 17; xx < end; xx += 32) {
       if (crossDistance(xx) < 23 || (d < 0 && road === marketZ) || road <= ridgeZ) continue
@@ -598,6 +621,7 @@ function connector(root: T.Group, x: number, centre: number, reach: number) {
 export class Districts {
   root: T.Group
   private blocks = new Map<string, Block>()
+  private paradeKey = ''
   private clerks: JobClerks
   private marker: T.Group
   private lastX = -1000
@@ -643,7 +667,10 @@ export class Districts {
   update(w: World, p: Point, low: boolean, time: number, framing = false) {
     this.root.visible = !!w.city && !w.jail && w.step !== 'house' && p.z < 30
     if (!this.root.visible) return
-    if (Math.hypot(p.x - this.lastX, p.z - this.lastZ) > 5) {
+    const fair = w.city!.fair
+    const paradeKey = fair ? 'parade/' + fair.site + '/' + fair.season + '/' + (fair.result || 'open') : ''
+    if (this.paradeKey !== paradeKey || Math.hypot(p.x - this.lastX, p.z - this.lastZ) > 5) {
+      this.paradeKey = paradeKey
       this.lastX = p.x
       this.lastZ = p.z
       for (const b of this.blocks.values()) b.root.visible = false
@@ -654,6 +681,14 @@ export class Districts {
         else this.blocks.delete(id)
         this.blocks.set(id, b)
         b.root.visible = true
+      }
+      if (fair && Math.abs(p.x - fair.cross) < radius + 45 && p.z > -radius - 126) {
+        maybe(paradeKey, () => {
+          const b = new Block(this.root)
+          dressParade(b, fair)
+          b.finish()
+          return b
+        })
       }
       for (const k of [53, 54]) {
         const q = place(k)
@@ -695,19 +730,23 @@ export class Districts {
           if (this.blocks.size <= (low ? 15 : 22)) break
         }
     }
-    for (const b of this.blocks.values()) if (b.root.visible) b.approach(p, time === 0)
+    const customers = w.crossings?.filter(a => a.order !== undefined)
+    for (const b of this.blocks.values()) if (b.root.visible) b.approach(p, time === 0, customers)
     const q = place(w.city!.pin)
     this.clerks.update(p, time)
-    const distance = dist(p, q)
+    const pins = w.city!.streetPins
+    const person = pins && streetTarget(w, Number(Object.keys(pins)[0]))
+    const target = person?.venue === q.id ? person : q
+    const distance = dist(p, target)
     this.marker.visible =
-      w.step === 'road' && !w.raid && !w.incident && distance > (framing ? 23 : 5.6) && distance < 118 && available(w, q.id)
+      w.step === 'road' && !w.raid && !w.incident && distance > (framing ? 23 : 5.6) && distance < 118 && (!!person || available(w, q.id))
     if (this.marker.visible) {
       this.marker.position.set(
-        q.x,
-        (q.kind === 'job' ? 5.52 : q.id >= 47 ? 2.65 : 3.3) + Math.sin(time / 310) * 0.19 + rise(q.z),
-        q.z,
+        target.x,
+        (q.kind === 'job' ? 5.52 : q.id >= 47 ? 2.65 : 3.3) + Math.sin(time / 310) * 0.19 + rise(target.z),
+        target.z,
       )
-      this.marker.rotation.y = Math.atan2(p.x - q.x, p.z - q.z)
+      this.marker.rotation.y = Math.atan2(p.x - target.x, p.z - target.z)
     }
   }
 }

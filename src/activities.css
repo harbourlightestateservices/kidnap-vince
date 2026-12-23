@@ -6,7 +6,7 @@
 #fp[data-activity] :is(#action, #gauge, #map),
 #fp[data-activity]:not([data-activity='2'], [data-activity='4'], [data-activity='6']) .cross,
 #fp.touch:is([data-activity='1'], [data-activity='3']) #joystick,
-#fp.touch[data-activity='6']:not(:has(#activity[data-mode='reel'])) #joystick {
+#fp.touch[data-activity='6']:not(:has(#activity:is([data-mode='reel'], [data-mode='cast']))) #joystick {
   display: none !important;
 }
 #tagStart {
@@ -28,6 +28,19 @@
 }
 #fp[data-activity='2'].counting #use {
   display: none !important;
+}
+/* Keep the sight, tag confirmation and weapon in view on short phones. */
+@media (min-width: 554px) and (max-height: 399px) and (orientation: landscape) {
+  #fp.touch[data-activity='2'] #activity[data-mode='tag'] {
+    top: var(--top);
+    bottom: auto;
+    width: clamp(176px, 100vw - 400px, 285px);
+    padding: 6px 8px;
+  }
+  #fp.touch[data-activity='2'] #activity > div:first-child {
+    font-size: 16px;
+    gap: 4px;
+  }
 }
 /* Offer the same centre control as Q, with the other on-foot actions hidden. */
 #fp.touch[data-activity='4']:not(.watch) #partyActions,
@@ -155,29 +168,9 @@
     max-width: 24vw;
   }
 }
-/* Keep the throw preview clear of the scoring board and the pocket clear of
-   touch controls, including the water button after a sundae spill. */
 @media (max-width: 829px) and (min-height: 476px) {
-  #fp.touch[data-activity] #pocket,
-  #fp.touch[data-activity] #pocket:has(+ #aux:not(:empty)) {
-    top: calc(var(--top) + 68px);
-    bottom: auto;
-    left: auto;
-    right: var(--gap);
-    max-width: min(138px, 36%);
-  }
   #fp.touch[data-activity='6'] #aux.power {
     bottom: calc(var(--bot) + 8px);
-  }
-}
-@media (max-height: 475px) {
-  #fp.touch[data-activity] #pocket,
-  #fp.touch[data-activity] #pocket:has(+ #aux:not(:empty)) {
-    bottom: auto;
-    top: calc(var(--top) + 64px);
-    left: auto;
-    right: var(--gap);
-    max-width: 29vw;
   }
 }
 #fp[data-activity='4'] .cross,
@@ -213,6 +206,15 @@
 #roundMarks i.miss {
   color: #ffd0bc;
   background: #974048;
+}
+#roundMarks i.pin {
+  color: #f7bcff;
+  box-shadow: inset 0 -2px #ef91ff;
+}
+#roundMarks i.pin.active,
+#roundMarks i.pin.hit {
+  background: #f3a8ff;
+  color: #351840;
 }
 #fp[data-activity='4'] #activity {
   border-top: 3px solid var(--mark);
@@ -476,5 +478,30 @@
   #fp.touch[data-activity='4'] #activity[data-mode='axes'],
   #fp.touch[data-activity='8'] #activity[data-mode] {
     top: calc(var(--top) + 136px);
+  }
+}
+
+/* Reserve the outer rail for Pack and Phone while activity prompts are live. */
+@media (max-width: 829px), (max-height: 475px) {
+  #fp.touch[data-activity]:has(#pack) #pocket:has(~ #aux) {
+    top: calc(var(--top) + 67px);
+    bottom: auto;
+    left: auto;
+    right: calc(max(var(--gap),env(safe-area-inset-right)) + 55px);
+    max-width: min(172px, calc(46vw - 53px));
+    justify-content: flex-end;
+  }
+  #fp.touch[data-activity] #pocket > small {
+    overflow-wrap:anywhere;
+    text-transform:none;
+    letter-spacing:normal;
+    font-size:12px;
+    line-height:1.25;
+  }
+}
+@media (max-height: 475px) {
+  #fp.touch[data-activity]:has(#pack) #pocket:has(~ #aux) {
+    top: calc(var(--top) + 74px);
+    max-width: min(165px,29vw);
   }
 }

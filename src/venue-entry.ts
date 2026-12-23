@@ -3,6 +3,7 @@ import { type ModelKit } from './festival/kit'
 import { box, group } from './art'
 import { bud } from './venue-furnishings'
 import { Daylight } from './sky'
+import type { StreetClock } from '../shared/weather'
 
 export type Pane = [number, number, number, number, number, number]
 const { smoothstep } = T.MathUtils
@@ -128,10 +129,10 @@ export class GuestEnvironment {
     this.right = root.getObjectByName('door-right')!
     this.light = root.getObjectByName('window-bank')!.userData.light.value
   }
-  update(x: number, z: number, progress: number, season: number, ms: number, reduced: boolean) {
+  update(x: number, z: number, progress: number, season: number, ms: number, reduced: boolean, street?: StreetClock) {
     const daylight = this.day
     const clock = reduced ? 0 : ms
-    daylight.update(progress, season, clock)
+    daylight.update(progress, season, clock, street)
     this.light.set(daylight.night, daylight.gold, daylight.rain, clock * 0.001)
     this.ambient.color.setHex(0xfff8f2).lerp(this.bounce.setHex(0xc9d6ff), daylight.night * 0.71)
     this.ambient.intensity = 1.87 - daylight.night * 0.49 - daylight.rain * 0.183

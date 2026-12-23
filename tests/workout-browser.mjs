@@ -1,7 +1,8 @@
 // Run against a local Vite game, e.g. BASE=http://127.0.0.1:4728/ node tests/workout-browser.mjs
 // Stage just the arrival. The festival view, timers, actions and awards are the live solo room.
-// GYM_CHOICES=1 exercises the four specialist routes and pausing during a stroke.
+// GYM_CHOICES=1 exercises the four specialist routes, phone and pause interruptions.
 // GYM_GROUP=1 stages five friends on different machines alongside the local player.
+// GYM_PRO=1 earns the Pro circuit, then re-enters on the same profile.
 import { launch, solo } from './solo-lab.mjs'
 import assert from 'node:assert/strict'
 
@@ -59,10 +60,11 @@ async function enter(p, group = false) {
         t,
         s,
         score: athlete.points,
+        form: athlete.form,
         plan: athlete.plan,
         result: guest.result,
         aim: s?.type === 'wall' && crosshair,
-        ready: s?.at + (s?.type === 'row' ? rules.rowRest : rules.throwCycle),
+        ready: s && rules.readyAt(s),
         active: rules.activeTime,
       }
     }
@@ -98,9 +100,18 @@ async function groupSession({ p, snap, touch }) {
   const next = await p.evaluate(() => window.readGym())
   assert.equal(next.s.move, 'D', 'Tapping the displayed Cross prompt punches with the right glove')
   assert.equal(next.score[0], 2)
+  await p.waitForFunction(() => {
+    const { s, t } = window.readGym()
+    return t >= s.ready + 215
+  })
+  await snap('group-swing')
+  await tap(width / 2, height - 37)
+  await p.waitForFunction(() => window.readGym().s.move === 'S')
+  assert.equal((await p.evaluate(() => window.readGym())).score[0], 5)
+  await snap('group-duck')
 }
 
-async function checkChoices({ p, touch }) {
+async function checkChoices({ p, touch, snap }) {
   const plans = ['box', 'bench', 'row', 'wall']
   const names = ['BOXING', 'BENCH PRESS', 'ROWING', 'WALL BALLS']
   for (const [i, plan] of plans.entries()) {
@@ -115,6 +126,23 @@ async function checkChoices({ p, touch }) {
     assert.equal(d.plan, plan)
     assert.equal(d.s.type, plan)
     console.log('Started', plan)
+    if (plan === 'bench') {
+      await p.waitForFunction(() => window.readGym().t > 120)
+      await snap('bench-fit')
+    }
+    if (!touch && plan === 'box') {
+      await p.waitForFunction(() => window.readGym().t > 120)
+      await p.keyboard.press('KeyP')
+      await p.waitForSelector('#cell:not([hidden])')
+      await p.keyboard.press('KeyA')
+      await snap('phone')
+      assert.equal((await p.evaluate(() => window.readGym())).s.step, 0, 'No punch through the phone')
+      await p.keyboard.press('Escape')
+      await p.waitForSelector('#cell', { state: 'hidden' })
+      await p.waitForTimeout(160)
+      await p.keyboard.press('KeyA')
+      await p.waitForFunction(() => window.readGym().s.step === 1)
+    }
     if (!touch && plan === 'row') {
       await p.waitForFunction(() => window.readGym().t > 120)
       await p.keyboard.down('Space')
@@ -145,7 +173,32 @@ async function checkChoices({ p, touch }) {
   }
 }
 
-async function run({ p, touch, snap }) {
+async function run({ p, touch, snap: capture }, previousBest = 0) {
+  const pro = previousBest > 0
+  const snap = (name) => capture((pro ? 'pro-' : '') + name)
+  const remapped = pro && !touch
+  const key = (move) =>
+    remapped
+      ? { A: 'KeyL', D: 'KeyB', S: 'KeyV', Space: 'KeyU' }[move]
+      : move === 'Space'
+        ? move
+        : 'Key' + move
+  if (pro) {
+    await p.evaluate(() => window.practiceRoom.game.street.side.leave(0, true))
+    await p.waitForSelector('#festival', { state: 'detached' })
+    if (remapped)
+      await p.evaluate(async () => {
+        const src = performance.getEntriesByType('resource').find((a) => a.name.includes('/src/bindings.ts'))
+        const { keys } = await import(src.name)
+        for (const [action, bound] of [
+          ['KeyA', 'KeyL'],
+          ['KeyD', 'KeyB'],
+          ['KeyS', 'KeyV'],
+          ['Space', 'KeyU'],
+        ])
+          keys.rebind(action, bound)
+      })
+  }
   await enter(p)
   const read = () => p.evaluate(() => window.readGym())
   await p.waitForSelector('#festival canvas')
@@ -163,12 +216,12 @@ async function run({ p, touch, snap }) {
       type,
       touchPoints: type === 'touchEnd' ? [] : [{ x: x + a * w, y: y + b }],
     })
-  const label = await p.evaluate(() => window.gymLabels['FULL CIRCUIT'])
+  const label = await p.evaluate((pro) => window.gymLabels[pro ? 'PRO CIRCUIT' : 'FULL CIRCUIT'], pro)
   assert(label, 'Circuit button is visible')
   if (touch) await tap(label.x, label.y)
-  else await p.keyboard.press('Digit5')
+  else await p.keyboard.press(pro ? 'Digit6' : 'Digit5')
   await p.waitForFunction(() => window.readGym().set === 0)
-  assert.equal((await read()).plan, 'all')
+  assert.equal((await read()).plan, pro ? 'pro' : 'all')
   if (process.env.GYM_MENU) return
   for (const [index, exercise] of ['box', 'bench', 'row', 'wall'].entries()) {
     await p.waitForFunction((n) => window.readGym().set === n && window.readGym().t > 95, index)
@@ -181,13 +234,13 @@ async function run({ p, touch, snap }) {
     for (;;) {
       const { t, s, ready, aim, active, set, result } = await read()
       if (result || set !== index || t >= active) break
-      if (exercise === 'box' && t > s.ready + 143) {
-        const key = s.cue[s.step]
+      if (exercise === 'box' && t > s.ready + 182) {
+        const move = s.cue[s.step]
         if (!actionShot) {
-          assert.equal(key, 'A')
+          assert.equal(move, 'A')
           await tap(w / 2 - Math.min(h * 0.122, w * 0.139), h * 0.514)
-        } else if (touch) await tap(w * { A: 1 / 6, S: 0.5, D: 5 / 6 }[key], h - 36)
-        else await p.keyboard.press('Key' + key)
+        } else if (touch) await tap(w * { A: 1 / 6, S: 0.5, D: 5 / 6 }[move], h - 36)
+        else await p.keyboard.press(key(move))
         if (!actionShot) {
           actionShot = true
           await p.waitForTimeout(76)
@@ -196,9 +249,9 @@ async function run({ p, touch, snap }) {
         }
       }
       if (exercise === 'bench') {
-        const next = s.lean > 0.24 ? 'KeyA' : s.lean < -0.24 ? 'KeyD' : held || 'KeyA'
+        const next = s.lean > 0.19 ? key('A') : s.lean < -0.19 ? key('D') : held || key('A')
         if (held !== next) {
-          if (touch) await finger(held ? 'touchMove' : 'touchStart', next === 'KeyA' ? 0.16 : 0.84)
+          if (touch) await finger(held ? 'touchMove' : 'touchStart', next === key('A') ? 0.16 : 0.84)
           else {
             if (held) await p.keyboard.up(held)
             await p.keyboard.down(next)
@@ -213,12 +266,12 @@ async function run({ p, touch, snap }) {
       if (exercise === 'row') {
         if (!held && s.held < 0 && t >= ready + 129) {
           if (touch) await finger('touchStart')
-          else await p.keyboard.down('Space')
-          held = 'Space'
+          else await p.keyboard.down(key('Space'))
+          held = key('Space')
         }
-        if (held && s.held >= 0 && t - s.held > s.target - 20) {
+        if (held && s.held >= 0 && t - s.held > s.target - 35) {
           if (touch) await finger('touchEnd')
-          else await p.keyboard.up('Space')
+          else await p.keyboard.up(key('Space'))
           held = undefined
           if (!actionShot) {
             actionShot = true
@@ -245,27 +298,39 @@ async function run({ p, touch, snap }) {
     const now = await read()
     console.log(exercise, now.score, JSON.stringify(now.s))
     assert(now.score[index] >= 15, 'A clear on ' + exercise)
+    if (process.env.GYM_PRO) assert(now.form[index] > 0, 'A form star on ' + exercise)
   }
   await p.waitForFunction(() => window.readGym().result)
   const { result } = await read()
   await p.waitForTimeout(300)
   await snap('result')
   assert(result.rows[0].score >= 90)
-  assert.equal(result.best, result.rows[0].score)
+  assert.equal(result.best, Math.max(previousBest, result.rows[0].score))
   assert.equal(await p.evaluate(() => Number(localStorage.getItem('kvs.workout.best'))), result.best)
-  assert(result.benefit.includes('$'))
+  assert(result.rows[0].detail.includes('★'))
+  if (pro) {
+    assert.match(result.rows[0].detail, /Pro/)
+    assert.match(result.benefit, /claimed/i)
+  } else assert(result.benefit.includes('$'))
   console.log('Reward', result)
   if (cdp) await cdp.detach()
+  return result.best
 }
 
 const browser = await launch()
 try {
   for (const size of (process.argv[2] || '1366x768,390x844').split(',')) {
-    const room = await solo(browser, size, { name: 'workout', seed: 114 })
+    const room = await solo(browser, size, {
+      name: process.env.GYM_PRO ? 'workout-pro' : 'workout',
+      seed: 114,
+    })
     try {
       if (process.env.GYM_GROUP) await groupSession(room)
       else if (process.env.GYM_CHOICES) await checkChoices(room)
-      else await run(room)
+      else {
+        const best = await run(room)
+        if (process.env.GYM_PRO && !process.env.GYM_MENU) await run(room, best)
+      }
       console.log(size, 'passed')
     } catch (err) {
       console.error(await room.p.evaluate(() => window.readGym?.()), room.errors)

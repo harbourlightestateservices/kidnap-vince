@@ -1,17 +1,29 @@
 import { active, names } from '../shared/data.ts'
 import { intox } from '../shared/buzz.ts'
+import { jobFor } from '../shared/commerce.ts'
 import { conceal } from '../shared/loadout.ts'
 import { dist } from '../shared/sim.ts'
-import { answer, artist, demoLength, metLocal, newStreetAct } from '../shared/streetActs.ts'
+import { answer, artist, demoLength, metLocal, newStreetAct, streetTarget } from '../shared/streetActs.ts'
 import { credit } from './rewards.ts'
 import type { Street } from './street.ts'
 
-export function markLocal(t: Street, i: number, id: number) {
+export function markLocal(t: Street, i: number, id: number, wallet = false) {
   const c = t.w.city!
-  if (artist(id)) {
-    const ledger = (c.localVisits ??= {})
-    ;(ledger[i] ??= []).push(id)
-  } else (c.met ??= []).push(id)
+  const ledger = (c.localVisits ??= {})
+  ;(ledger[i] ??= []).push(id)
+  if (wallet) (c.spentPockets ??= []).push(id)
+}
+function finishAct(t: Street, i: number, id: number, last: 'support' | 'performed' | 'missed') {
+  const c = t.w.city!, who = artist(id)!
+  markLocal(t, i, id)
+  const records = ((c.memories ??= {})[i] ??= {})
+  records[who.id] = { last }
+  if (streetTarget(t.w, i)?.id === id) {
+    const job = jobFor(c, i)
+    if (job) c.personalPins![i] = job.to
+    else delete c.personalPins![i]
+    delete c.streetPins![i]
+  }
 }
 
 // Allow friends at the same corner to play simultaneously. Individual runs
@@ -33,7 +45,7 @@ export function streetPlay(t: Street, i: number, id: number, key: string) {
     if ((me.cash ?? 0) < 4) return party.feed(i, 'You need $4')
     credit(me, -4)
     delete plays[i]
-    markLocal(t, i, id)
+    finishAct(t, i, id, 'support')
     game.log(names[i] + ' helped ' + who.name, -3)
     return party.feed(i, who.name + ' · ' + who.thanks + ' −3 Sus')
   }
@@ -62,7 +74,7 @@ export function streetPlay(t: Street, i: number, id: number, key: string) {
   }
   const won = a.step === a.pattern.length
   delete plays[i]
-  markLocal(t, i, id)
+  finishAct(t, i, id, won ? 'performed' : 'missed')
   if (!won) return party.feed(i, who.name + ' · ' + who.lost)
   const first = !c.met?.includes(id)
   const cash = (id === 7101 ? 14 : id === 7102 ? 10 : 6) - (a.misses ? 2 : 0)
@@ -104,7 +116,7 @@ export function checkStreetPlays(t: Street) {
       delete plays[i]
     } else if (a.until <= now) {
       delete plays[i]
-      markLocal(t, i, a.id)
+      finishAct(t, i, a.id, 'missed')
       t.party.feed(i, 'Time’s up · ' + artist(a.id)!.lost)
     }
   }

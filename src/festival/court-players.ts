@@ -11,7 +11,7 @@ import {
   type Athlete,
   type CourtState,
 } from '../../shared/festival/court-rules'
-import { gather, pocket } from '../../shared/festival/court-ball'
+import { finishLean, finishLift, finishRise, gather, pocket } from '../../shared/festival/court-ball'
 import { ball, box, group, line, ring, shade, tube } from '../art'
 import type { Actor } from '../actors'
 import { CrewMotion } from '../stylist-motion'
@@ -26,6 +26,7 @@ const hair = [0x1a151b, 0x4c241b, 0x211a20, 0xbd6732, 0x342322, 0x1c151c]
 const axis = new T.Vector3(0, 1, 0)
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z)
 export const lift = (p: Athlete, t: number) => {
+  if (p.takeoff) return finishLift(p, t)
   const jump = current(p, 'block', t, 590),
     shot = current(p, 'shoot', t, 450)
   if (!jump && !shot) return 0
@@ -248,29 +249,36 @@ function pose(p: Athlete, d: CourtState, t: number) {
   const calling = p.call > 0 && p.call > t
   const speed = Math.hypot(p.vx, p.vz)
   const pace = clamp(speed / 3.6)
-  const crouch = gather(p, t) * 0.09 + (defend ? 0.058 : 0) + (stagger ? 0.145 : 0)
+  const rise = finishRise(p, t)
+  const lean = finishLean(p, t)
+  const crouch = gather(p, t) * 0.09 * (1 - rise) + (defend ? 0.058 : 0) + (stagger ? 0.145 : 0)
   const bounce = Math.sin(p.distance * 6.03) * 0.027 * pace + Math.sin(t / 467 + p.i) * 0.009
   const air = lift(p, t)
   const scale = height(p.i) / 1.84
   const pelvis = 0.924 + bounce - crouch - 0.06 * pace
   const pt = handling ? pocket(p, b, t) : null
   const up = gather(p, t)
-  const grip = (s: number) => (pt ? clamp(0.5 - s * pt.x * 3 + up * 2.9) : 0)
+  const catchGrip = handling && b.gatherFrom ? 1 - clamp((t - b.at) / 165) : 0
+  const grip = (s: number) => (pt ? Math.max(catchGrip, clamp(0.5 - s * pt.x * 3 + up * 2.9)) : 0)
   const hand = (s: number) => {
     const swing = Math.sin(p.distance * 3.035) * pace
     const wave = Math.sin(t / 227 + p.i + s)
     const x = s * (0.28 + 0.015 * wave)
-    if (jump) return v(s * 0.326, 1.99, 0.265)
-    if (shot) return v(s * 0.133, 1.971, 0.391)
+    if (jump && !pt) return v(s * 0.326, 1.99, 0.265)
+    if (shot) {
+      if (p.takeoff?.kind === 'layup' && s === p.hand) return v(s * 0.467, 1.36 - age * 0.00049, 0.16)
+      return v(s * 0.133, 1.971 - clamp((age - 325) / 370) * 0.81, 0.391)
+    }
     if (pass) return v(s * 0.124, 1.27, 0.528)
-    if (steal) return v(s * 0.21, 1.08, 0.56)
+    if (steal && !pt) return v(s * 0.21, 1.08, 0.56)
     if (pt) {
       const wrist = v(
-        -pt.x / scale + s * 0.103 * up,
-        Math.max(0.927, pt.y / scale + 0.076 - up * 0.109),
-        pt.z / scale - 0.021,
+        -pt.x / scale + s * 0.103 * Math.max(catchGrip, up),
+        Math.max(0.927, (pt.y - air) / scale + 0.112 - up * 0.18),
+        (pt.z - lean) / scale - 0.068,
       )
-      return v(s * 0.45, 1.04 + wave * 0.024, 0.256).lerp(wrist, grip(s))
+      const release = p.takeoff?.kind === 'layup' && s === p.hand ? rise : 0
+      return v(s * 0.45, 1.04 + wave * 0.024 + release * 0.31, 0.256).lerp(wrist, grip(s) * (1 - release))
     }
     if (calling && s < 0) return v(-0.446, 1.974, 0.016)
     if (defend) {
@@ -281,7 +289,7 @@ function pose(p: Athlete, d: CourtState, t: number) {
     }
     return v(x, 0.872 + pace * 0.141, 0.073 + s * swing * 0.385)
   }
-  return { speed, pace, air, scale, pelvis, defend, crouch, hand, jump, stagger, age, grip, shot }
+  return { speed, pace, air, scale, pelvis, defend, crouch, hand, jump, stagger, age, grip, shot, rise, lean }
 }
 
 class Breaker {
@@ -324,8 +332,8 @@ class Breaker {
       const step = Math.max(0, Math.cos(p.distance * 3.04) * s) * 0.173 * pace
       const ankle = v(
         s * (defend ? 0.249 : 0.155) + swing * lateral * 0.197,
-        0.081 + step + (jump ? 0.073 : 0),
-        -swing * forward * 0.312 + s * 0.047 - (jump ? 0.144 : 0),
+        0.081 + step + (jump ? 0.073 : 0) + pose.rise * (s === p.hand ? 0.163 : 0.06),
+        -swing * forward * 0.312 + s * 0.047 - (jump ? 0.144 : 0) - pose.rise * 0.126,
       )
       const from = v(s * 0.101, pelvis, 0)
       solve(parts.thigh, parts.shin, from, ankle, v(s * 0.12, 0, 1), 0.445, 0.444)
@@ -338,7 +346,7 @@ class Breaker {
       solve(parts.upper, parts.lower, shoulder, wrist, v(s * 0.55, -0.46, -1), 0.32, 0.296)
       const hand = parts.hand
       hand.position.copy(wrist)
-      if (jump || pose.shot || (pose.defend && wrist.y > 1.3)) {
+      if ((jump && pose.grip(s) < 0.5) || pose.shot || (pose.defend && wrist.y > 1.3)) {
         hand.rotation.set(pose.shot ? 0.88 : 0.12, pi, -s * 0.18)
       } else if (pose.grip(s) > 0.5) {
         hand.rotation.set(p.held >= 0 ? 0.43 : 1.31, p.held >= 0 ? -s * 1.19 : 0, 0)
@@ -371,7 +379,7 @@ export class CourtPlayer {
   draw(p: Athlete, d: CourtState, t: number) {
     this.visible(true)
     const q = pose(p, d, t)
-    this.root.position.set(p.x, q.air, p.z)
+    this.root.position.set(p.x + Math.sin(p.yaw) * q.lean, q.air, p.z - Math.cos(p.yaw) * q.lean)
     this.root.rotation.y = pi - p.yaw
     this.marker.position.set(p.x, 0.025, p.z)
     const handler = d.ball.kind === 'held' && d.ball.from === p.i

@@ -1,0 +1,168 @@
+.resultsBook #report-awards h3 {
+  font-size: 23px;
+  margin: 12px 0 8px;
+}
+#report-awards .honours {
+  display: grid;
+  gap: 4px;
+}
+.honours li,
+.nightRow summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.honours li {
+  padding: 10px;
+  border-radius: 10px;
+  background: #f0e6c9;
+  font-size: 15px;
+}
+.honours li:nth-child(1) {
+  background: #ffe18a;
+}
+.honours img {
+  width: 35px;
+  height: 35px;
+  object-fit: cover;
+  background: #91d5c9;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+}
+.honours img + img {
+  margin-left: -24px;
+}
+.honours p,
+#report-reel p {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  margin-top: 4px;
+}
+.honours li > div:first-child {
+  white-space: nowrap;
+}
+.nightRow {
+  font-size: 14px;
+  border-top: 1px solid #b8ae93;
+}
+.nightRow summary {
+  cursor: pointer;
+  min-height: 44px;
+}
+.nightRow summary span {
+  margin-left: auto;
+}
+.nightRow summary::after {
+  content: '+';
+  font-size: 20px;
+  font-weight: 900;
+}
+.nightRow[open] summary::after {
+  content: '−';
+}
+.nightRow dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 18px;
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+.nightRow dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 5px;
+}
+.nightRow dd {
+  margin: 0;
+  font-weight: 900;
+}
+.recap .reportSwitch button {
+  padding-inline: 3px;
+  min-width: 0;
+  font-size: clamp(12px, 1.45vw, 15px);
+  line-height: 1.1;
+}
+#report-reel figure {
+  margin: 0;
+  background: var(--ink);
+  border-radius: 12px;
+  color: var(--cream);
+  overflow: hidden;
+}
+#report-reel figure img {
+  display: block;
+  width: 100%;
+  height: clamp(125px, 32dvh, 310px);
+  object-fit: contain;
+  background: #07131e;
+}
+#report-reel figcaption {
+  padding: 12px 14px 14px;
+  line-height: 1.15;
+}
+#report-reel figcaption small {
+  font-size: 11px;
+  color: var(--sea);
+}
+#report-reel figcaption h3 {
+  color: var(--gold);
+  margin-top: 4px;
+}
+#report-reel .transport {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+}
+#report-reel button,
+#report-reel a {
+  font-size: 14px;
+  touch-action: manipulation;
+  min-height: 44px;
+  padding: 5px;
+  box-shadow: none;
+}
+#report-reel a {
+  margin-left: auto;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  font-weight: 900;
+}
+#report-reel button {
+  min-width: 44px;
+  background: var(--gold);
+  font-size: 24px;
+}
+#report-reel button[data-reel='play'] {
+  font-size: 15px;
+  min-width: 64px;
+}
+#report-reel .fine {
+  margin-top: 10px;
+  color: #375064;
+  font-size: 13px;
+}
+@media (max-width: 385px) {
+  .recap .reportSwitch button {
+    font-size: 11px;
+    padding-inline: 1px;
+  }
+  .recap .reportSwitch button[data-report='crew'] {
+    flex: 1.25;
+  }
+}
+@media (max-width: 345px) {
+  #report-reel a {
+    font-size: 12px;
+  }
+  .nightRow dl {
+    grid-template-columns: 1fr;
+  }
+  .reportSwitch:has(button:nth-child(5)) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+  }
+}

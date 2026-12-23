@@ -68,7 +68,7 @@ export class TableCursor {
     this.width = f.w
     this.height = f.h
   }
-  private active(f: Frame) {
+  active(f: Frame) {
     const d = f.event.data
     return (
       !f.interrupted &&
@@ -89,6 +89,7 @@ export class TableCursor {
     }
     this.error = -1000
     if (!d.board) {
+      this.selected = -1
       f.send('vote:' + k)
       f.sound('tap')
     } else if (this.sent !== d.serial || f.time - this.sentAt > 550) {
@@ -118,7 +119,7 @@ export class TableCursor {
       b = d.board
     const digit = /^(?:Digit|Numpad)([1-6])$/.exec(key)
     if (digit && (!b || b.kind === 'Star Stack')) return this.move(f, spots, Number(digit[1]) - 1)
-    if (key === 'Enter' || key === 'Space') {
+    if (key === 'Enter' || key === 'NumpadEnter' || key === 'Space') {
       if (this.selected < 0 && spots.length > 1) {
         this.selected = spots[0].k
         return
@@ -128,9 +129,12 @@ export class TableCursor {
     if (key === 'KeyQ' || key === 'KeyE') {
       const n = spots.length
       if (!n) return
-      const start = spots.findIndex((s) => s.k === this.selected)
+      // The network groups roads by direction. A player browsing the
+      // physical table expects to visit horizontal and vertical rows in order.
+      const ordered = b?.kind === 'Lantern Lane' ? [...spots].sort((a, b) => a.y - b.y || a.x - b.x) : spots
+      const start = ordered.findIndex((s) => s.k === this.selected)
       const step = key === 'KeyQ' ? -1 : 1
-      this.selected = spots[start < 0 ? (step < 0 ? n - 1 : 0) : (start + step + n) % n].k
+      this.selected = ordered[start < 0 ? (step < 0 ? n - 1 : 0) : (start + step + n) % n].k
       return
     }
     const direction = directions[key]

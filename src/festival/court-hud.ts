@@ -1,20 +1,27 @@
+import { keys as gameKeys } from '../bindings'
 import { names } from '../../shared/data'
 import { intox } from '../../shared/buzz'
 import { ballPoint, reboundRead } from '../../shared/festival/court-ball'
 import {
+  airborne,
   angle,
+  anticipated,
+  blocking,
   breakers,
   canBlock,
   canSteal,
   captain,
-  chargeLimit,
+  catchAndShoot,
+  holdLimit,
   clamp,
+  current,
   depth,
   dist,
   face,
   fakeThreat,
   height,
-  jumping,
+  jumpDelay,
+  paintFinish,
   passLane,
   pressure,
   range,
@@ -49,21 +56,26 @@ export function layout(f: Pick<CourtFrame, 'w' | 'h' | 'touch'>) {
   const narrow = w < 615,
     short = h < 450
   const small = narrow || short
+  const compact = short && w < 550
   const pad = clamp(min(w, h) * 0.023, 7, 20)
-  const big = small ? clamp(w * 0.273, 88, 115) : 149
-  const tall = small ? 63 : 76
-  const little = small ? clamp(w * 0.217, 74, 92) : 108
-  const auxH = small ? 51 : 60
+  const big = compact ? 89 : small ? clamp(w * 0.273, 88, 115) : 149
+  const tall = compact ? 56 : small ? 63 : 76
+  const little = compact ? 74 : small ? clamp(w * 0.217, 74, 92) : 108
+  const auxH = compact ? 46 : small ? 51 : 60
   const main = { x: w - pad - big / 2, y: h - pad - tall / 2, w: big, h: tall }
   const side = { x: w - pad - big - 8 - little / 2, y: h - pad - auxH / 2, w: little, h: auxH }
   const alt = { x: main.x, y: h - pad - tall - 8 - auxH / 2, w: big, h: auxH }
-  const r = small ? clamp(min(w, h) * 0.134, 41, 57) : 69
+  const r = compact ? 37 : small ? clamp(min(w, h) * 0.134, 41, 57) : 69
   const stick = { x: pad + r + 3, y: h - pad - r - 2, r }
-  const scoreW = min(small ? 248 : 319, w * 0.654)
+  // On short landscapes save one row for all five potential pass
+  // destinations. A second row here would cover both the target and timer.
+  const mapSize = clamp(min(w, h) * 0.272, compact ? 60 : 81, 177)
+  const space = w - 4 * pad - mapSize - 232
+  const scoreW = min(small ? 248 : 319, w * 0.654, short && space >= 154 ? space : w)
   const scoreH = small ? 58 : 73
-  const mapW = min(w - 3 * pad - scoreW, clamp(min(w, h) * 0.272, 81, 177))
+  const mapW = min(w - 3 * pad - scoreW, mapSize)
   const mapH = mapW * 0.75
-  const inline = side.x - little / 2 - stick.x - stick.r >= 236
+  const inline = side.x - little / 2 - stick.x - stick.r >= (short ? 176 : 236)
   const labelW = inline ? min(384, side.x - little / 2 - stick.x - stick.r - 21) : min(343, w - 2 * pad)
   const labelX = inline ? min(w * 0.5, side.x - little / 2 - labelW / 2 - 12) : w / 2
   const top = h > 480 && h > w * 1.14
@@ -80,7 +92,16 @@ export function inside(p: { x: number; y: number }, box: Box, grow = 2) {
   return Math.abs(p.x - box.x) <= box.w / 2 + grow && Math.abs(p.y - box.y) <= box.h / 2 + grow
 }
 
-export function controls(d: CourtState, p: Athlete) {
+export function pickReceiver(tags: Target[], point: { x: number; y: number }) {
+  // The padding around a name tag can overlap the next actual button.
+  // Prioritize a direct hit before considering a near miss.
+  for (const grow of [0, 6]) {
+    const match = tags.find((tag) => tag.i < captain && inside(point, tag, grow))
+    if (match) return match
+  }
+}
+
+export function controls(d: CourtState, p: Athlete, t = 0) {
   const b = d.ball
   if (b.kind === 'dead' || p.locked || d.winner >= 0) return { main: '', side: '', alt: '' }
   if (b.kind === 'loose') return { main: 'board', side: '', alt: '' }
@@ -88,8 +109,9 @@ export function controls(d: CourtState, p: Athlete) {
   if (b.from >= captain) return { main: 'block', side: 'steal', alt: '' }
   if (b.kind === 'pass') return { main: '', side: '', alt: '' }
   if (p.i !== b.from) return { main: 'call', side: 'cut', alt: '' }
-  if (d.crew.length === 1) return { main: 'load', side: 'cross', alt: '' }
-  return { main: 'load', side: 'pass', alt: 'cross' }
+  const cross = airborne(p, t) ? '' : 'cross'
+  if (d.crew.length === 1) return { main: 'load', side: cross, alt: '' }
+  return { main: 'load', side: 'pass', alt: cross }
 }
 
 export function shotPrompt(
@@ -102,8 +124,8 @@ export function shotPrompt(
   room = t,
 ) {
   const result = shotMeter(d, p, t, edge, impairment, hold)
-  const blocked = d.players.some((q) => q && jumping(q, t) && canBlock(q, p, t))
-  const fake = blocked && room >= p.ready
+  const blocked = d.players.some((q) => q && blocking(q, p, t))
+  const fake = blocked && room >= p.ready && !airborne(p, room)
   const button = blocked ? 'HOLD' : result.green ? 'RELEASE' : result.error > 1 ? 'LATE' : 'HOLD'
   return { ...result, button, blocked, fake }
 }
@@ -130,7 +152,7 @@ function board(f: CourtFrame, l: Layout, d: CourtState) {
   panel(c, x, y, w, h, '#0c2137f2', 13, keyline)
   const on = d.ball.kind === 'held' || d.ball.kind === 'pass'
   const remaining = max(0, d.until - max(0, time))
-  const end = f.event.duration - time <= 10000
+  const end = f.event.duration - time <= 10000 && (!on || f.event.duration <= d.until)
   const clock = end ? f.event.duration - time : remaining
   const urgent = clock < 3500 && (on || end)
   const tone = urgent ? warn : gold
@@ -212,11 +234,22 @@ function radar(f: CourtFrame, l: Layout, d: CourtState, me: Athlete) {
   c.restore()
 }
 
-function labels(f: CourtFrame, l: Layout, d: CourtState, scene: CourtScene, p: Athlete, chosen: number) {
+function labels(
+  f: CourtFrame,
+  l: Layout,
+  d: CourtState,
+  scene: CourtScene,
+  p: Athlete,
+  chosen: number,
+  strip: Target[],
+) {
   const b = d.ball,
     t = max(0, f.time)
   const c = f.ctx
   const tags: Target[] = []
+  const defending = b.kind === 'held' && b.from >= captain && d.players[b.from]!.held >= 0
+  const blocked = b.kind === 'loose' && d.play === 'block' && t - b.at < 420
+  const contact = defending || blocked ? scene.project(f, ballPoint(d, t)) : undefined
   const ranked = d.players
     .filter((q): q is Athlete => !!q && q.i !== p.i)
     .sort((a, b) => Number(b.i === chosen) - Number(a.i === chosen) || dist(a, p) - dist(b, p))
@@ -237,15 +270,18 @@ function labels(f: CourtFrame, l: Layout, d: CourtState, scene: CourtScene, p: A
     const h = l.small ? 22 : 26
     const w = (l.small ? 7.1 : 8.1) * label.length + 19
     const x = clamp(position.x, w / 2 + l.pad, f.w - w / 2 - l.pad)
-    let y = max(position.y, h / 2 + l.pad)
+    let y = max(position.y - h * 0.45, h / 2 + l.pad)
     if (x - w / 2 < l.scoreW + l.pad + 4) y = max(y, l.scoreH + l.pad + h * 0.72)
     if (x + w / 2 > f.w - l.mapW - l.pad - 4) y = max(y, l.mapH + l.pad + h * 0.72)
     if (l.top) y = max(y, l.labelY + 54)
+    if (contact && Math.abs(x - contact.x) < w * 0.5 + 55 && Math.abs(y - contact.y) < 92) continue
     if (y > (l.top ? f.h - 148 : l.labelY - 56) || (!focus && position.y < 2)) continue
     if (b.kind === 'shot' || b.kind === 'dead') {
       const hoop = scene.project(f, { x: 0, y: rim, z: 0 })
       if (Math.abs(x - hoop.x) < w * 0.5 + 24 && Math.abs(y - hoop.y) < 45) continue
     }
+    if (strip.some((t) => Math.abs(y - t.y) < (h + t.h) * 0.5 + 4 && Math.abs(x - t.x) < (w + t.w) * 0.5))
+      continue
     if (tags.some((t) => Math.abs(y - t.y) < h && Math.abs(x - t.x) < (w + t.w) * 0.5)) continue
     tags.push({ i: q.i, x, y, w, h })
     panel(c, x, y, w, h, focus ? dark : '#102437d9', h * 0.38, focus ? color : '')
@@ -292,18 +328,16 @@ function readyToBlock(f: CourtFrame, d: CourtState, p: Athlete, t: number) {
   if (!shooter || shooter.held < 0 || !canBlock(p, shooter, t)) return false
   const at = min(d.until - 90, shooter.held + windup(d, shooter, f.s.skill))
   const window = fakeThreat(d, shooter, p, f.s.skill, t) ? 290 : 507
-  return at - t <= window && p.ready <= f.event.elapsed
+  return at - t >= jumpDelay && at - t <= window && p.ready <= f.event.elapsed
 }
 // On a phone the open player can be well outside the camera's horizontal
 // field of view. Every available teammate gets a direct pass target.
-function receivers(f: CourtFrame, l: Layout, d: CourtState, p: Athlete, chosen: number) {
-  const { ctx: c, w } = f
-  const others = d.crew.filter((i) => i !== p.i)
+export function receiverSlots(f: Pick<CourtFrame, 'w' | 'h'>, l: Layout, others: number[]) {
+  const { w } = f
   const free = w - 4 * l.pad - l.scoreW - l.mapW
-  const below = l.top || free < 42 * others.length
+  const below = l.top || free < 46 * others.length
   const span = min(104, (below ? w - 2 * l.pad : free) / others.length)
   const center = below ? w / 2 : 2 * l.pad + l.scoreW + free / 2
-  const compact = span < 83
   const h = l.small ? 47 : 55
   // Leave the hoop and the defender's head visible on short portrait screens.
   const underHint = l.labelY + 41 + h / 2
@@ -315,20 +349,47 @@ function receivers(f: CourtFrame, l: Layout, d: CourtState, p: Athlete, chosen: 
     : below
       ? l.pad + max(l.scoreH, l.mapH) + h / 2 + 6
       : l.pad + h / 2
-  return others.map((i, k) => {
+  return others.map((i, k) => ({
+    i,
+    x: center + (k - (others.length - 1) / 2) * span,
+    y,
+    w: span - (span < 50 ? 2 : 4),
+    h,
+  }))
+}
+
+export function passStrip(f: CourtFrame, l: Layout, d: CourtState, p: Athlete) {
+  return d.crew.length > 1
+    ? receiverSlots(
+        f,
+        l,
+        d.crew.filter((i) => i !== p.i),
+      )
+    : []
+}
+
+function receivers(f: CourtFrame, slots: Target[], d: CourtState, p: Athlete, chosen: number) {
+  const c = f.ctx
+  for (const { i, x, y, w, h } of slots) {
     const q = d.players[i]!
-    const x = center + (k - (others.length - 1) / 2) * span
-    const w = span - 4
+    const compact = w < 79
     const calling = q.call > f.time,
       picked = chosen === i
     const lane = passLane(d, p, q, f.time)
     const blocked = lane === 'blocked'
-    const color = q.locked ? muted : blocked ? warn : calling || picked ? gold : aqua
+    const tight = lane === 'tight'
+    const color = q.locked ? muted : blocked ? warn : calling || picked || tight ? gold : aqua
     panel(c, x, y, w, h, deep, 10, blocked ? warn : calling || picked ? gold : keyline)
     const key = f.touch ? '' : i + 1 + ' '
     if (compact) {
       f.face(i, x, y - 7, h * 0.245)
-      text(c, key + (blocked ? '! ' : '') + nick(i), x, y + h * 0.286, w - 5, 12, color)
+      text(c, key + nick(i), x, y + h * 0.286, w - 5, 12, color)
+      if (q.locked || blocked || tight || calling) {
+        const u = x + w / 2 - 8,
+          v = y - h / 2 + 9
+        disc(c, u, v, 7, color, dark, 1)
+        text(c, q.locked ? '–' : blocked || tight ? '!' : '↑', u, v, 11, 12, dark)
+      }
     } else {
       f.face(i, x - w * 0.28, y, h * 0.291)
       text(c, nick(i), x + w * 0.17, y - 8, w * 0.54, 15, color)
@@ -336,7 +397,16 @@ function receivers(f: CourtFrame, l: Layout, d: CourtState, p: Athlete, chosen: 
         c,
         q.locked
           ? 'Away'
-          : key + (blocked ? 'Risk' : calling ? 'Calling' : lane === 'tight' ? 'Tight' : 'Open'),
+          : key +
+              (blocked
+                ? 'Risk'
+                : tight
+                  ? 'Tight'
+                  : current(q, 'cut', f.time, 1450)
+                    ? 'Cutting'
+                    : calling
+                      ? 'Calling'
+                      : 'Open'),
         x + w * 0.17,
         y + 10,
         w * 0.5,
@@ -345,8 +415,7 @@ function receivers(f: CourtFrame, l: Layout, d: CourtState, p: Athlete, chosen: 
         true,
       )
     }
-    return { x, y, w, h, i }
-  })
+  }
 }
 
 function movement(f: CourtFrame, l: Layout, stick?: Stick) {
@@ -363,7 +432,7 @@ function movement(f: CourtFrame, l: Layout, stick?: Stick) {
       const px = x + j * (size + 3),
         py = f.h - l.pad - size * 1.48 + k * (size + 3)
       panel(c, px, py, size, size, deep, 7, keyline)
-      text(c, letter, px, py, size - 4, size * 0.63, cream)
+      text(c, gameKeys.label('Key' + letter), px, py, size - 4, size * 0.63, cream)
     }
     text(c, 'MOVE', x, f.h - l.pad - 10, 83, l.small ? 13 : 16, cream)
     return
@@ -391,9 +460,18 @@ function movement(f: CourtFrame, l: Layout, stick?: Stick) {
 
 function buttons(f: CourtFrame, l: Layout, p: Athlete, d: CourtState, chosen: number, prompt?: ShotPrompt) {
   const { time: t, touch, ctx: c } = f
-  const set = controls(d, p)
+  const set = controls(d, p, t)
+  const finish = set.main === 'load' ? paintFinish(d, p, t) : undefined
+  const forward = p.vx * Math.sin(p.yaw) - p.vz * Math.cos(p.yaw)
+  const cross: [string, string, string] = prompt?.fake
+    ? ['FAKE', 'Beat block', 'Q']
+    : forward < -2
+      ? ['STEP BACK', 'Create room', 'Q']
+      : forward > 2
+        ? ['DRIVE', 'Attack gap', 'Q']
+        : ['CROSS', 'Get open', 'Q']
   const names: Record<string, [string, string, string]> = {
-    load: ['SHOOT', 'Hold', 'SPACE'],
+    load: [finish?.toUpperCase() ?? 'SHOOT', 'Hold', 'SPACE'],
     pass: [
       'PASS',
       chosen >= 0
@@ -403,10 +481,10 @@ function buttons(f: CourtFrame, l: Layout, p: Athlete, d: CourtState, chosen: nu
         : 'No target',
       'E',
     ],
-    cross: prompt?.fake ? ['FAKE', 'Beat block', 'Q'] : ['CROSS', 'Get open', 'Q'],
-    cut: ['CUT', 'Sprint', 'Q'],
+    cross,
+    cut: ['CUT', 'Run + call', 'Q'],
     call: ['CALL', 'For pass', 'SPACE'],
-    steal: ['STEAL', 'Swipe', 'E'],
+    steal: d.ball.kind === 'pass' ? ['PICK', 'Cut lane', 'E'] : ['STEAL', 'Swipe', 'E'],
     block: ['BLOCK', 'Jump', 'SPACE'],
     board: ['JUMP', 'Rebound', 'SPACE'],
   }
@@ -440,7 +518,7 @@ function buttons(f: CourtFrame, l: Layout, p: Athlete, d: CourtState, chosen: nu
     const bottom =
       dim && cool
         ? (cool / 1000).toFixed(1) + ' s'
-        : (touch ? '' : shortcut + ' · ') +
+        : (touch ? '' : gameKeys.prompt(shortcut) + ' · ') +
           (active
             ? active.blocked
               ? active.fake
@@ -459,16 +537,24 @@ function buttons(f: CourtFrame, l: Layout, p: Athlete, d: CourtState, chosen: nu
 function advice(f: CourtFrame, d: CourtState, p: Athlete, t: number, prompt?: ShotPrompt) {
   const b = d.ball,
     age = t - d.at
-  const jump = f.touch ? 'Block' : 'Space'
-  const cross = f.touch ? 'Cross' : 'Q'
-  const steal = f.touch ? 'Steal' : 'E'
+  const jump = f.touch ? 'Block' : gameKeys.prompt('Space')
+  const cross = f.touch ? 'Cross' : gameKeys.prompt('Q')
+  const steal = f.touch ? 'Steal' : gameKeys.prompt('E')
+  const shoot = f.touch ? 'Shoot' : gameKeys.label('Space')
   const q = d.players[b.from]
+  if (p.i !== f.me) {
+    const note =
+      b.kind === 'loose' ? 'Loose ball' : b.kind === 'dead' ? 'Check ball' : nick(b.from) + ' has it'
+    return ['WATCHING ' + nick(p.i).toUpperCase(), note, cream]
+  }
   if (p.locked) return ['CONTROLS PAUSED', 'Your crew is still playing', cream]
   if (b.kind === 'dead') {
     if (!b.points) return ['SHOT CLOCK', b.from < captain ? 'Breakers ball' : 'Your ball', warn]
     const own = b.from === p.i
+    const basket = b.finish === 'dunk' ? 'DUNK!' : b.finish === 'layup' ? 'BANK SHOT!' : 'BUCKET!'
+    const label = own ? basket : nick(b.from).toUpperCase() + (b.finish ? ' · ' + basket : '')
     return [
-      '+' + b.points + '  ' + (own ? 'BUCKET!' : nick(b.from).toUpperCase()),
+      '+' + b.points + '  ' + label,
       b.from < captain ? 'Get ready to defend' : 'Your crew checks in',
       b.from < captain ? aqua : warn,
     ]
@@ -476,7 +562,7 @@ function advice(f: CourtFrame, d: CourtState, p: Athlete, t: number, prompt?: Sh
   if (b.kind === 'loose') {
     const read = reboundRead(d, p, t)!
     if (read.jump && f.event.elapsed >= p.ready)
-      return ['JUMP NOW!', (f.touch ? 'Tap Jump' : 'Space') + ' for the rebound', aqua]
+      return ['JUMP NOW!', (f.touch ? 'Tap Jump' : gameKeys.prompt('Space')) + ' for the rebound', aqua]
     const play =
       d.play === 'block'
         ? d.by === p.i
@@ -502,6 +588,8 @@ function advice(f: CourtFrame, d: CourtState, p: Athlete, t: number, prompt?: Sh
       Math.abs(error) <= 1 ? aqua : warn,
     ]
   }
+  if (b.kind === 'pass' && b.from >= captain)
+    return ['CUT THE PASS', (f.touch ? 'Pick' : steal) + ' in the passing lane', gold]
   if (b.kind === 'pass')
     return [
       b.to === p.i ? 'COMING TO YOU' : 'PASS TO ' + nick(b.to).toUpperCase(),
@@ -511,34 +599,73 @@ function advice(f: CourtFrame, d: CourtState, p: Athlete, t: number, prompt?: Sh
   if (b.from === p.i) {
     const crowded = pressure(d, p, t) > 0.39
     const value = range(p)
+    const finish = paintFinish(d, p, t)
     if (prompt) {
       const { error } = prompt
-      if (prompt.blocked) return [prompt.fake ? (f.touch ? 'TAP FAKE' : 'Q TO FAKE') : 'BLOCK RISK', '', warn]
+      if (prompt.blocked)
+        return [prompt.fake ? (f.touch ? 'TAP FAKE' : cross + ' TO FAKE') : 'BLOCK RISK', '', warn]
+      const call = Math.abs(error) <= 1 ? 'RELEASE!' : error > 1 ? 'TOO LATE' : 'RELEASE ON GREEN'
       return [
-        Math.abs(error) <= 1 ? 'RELEASE!' : error > 1 ? 'TOO LATE' : 'RELEASE ON GREEN',
+        finish ? finish.toUpperCase() + '  ·  ' + call : call,
         '',
         Math.abs(error) <= 1 ? aqua : error > 1 ? warn : cream,
       ]
     }
     if (age < 750 && ['steal', 'pick', 'board'].includes(d.play))
       return [d.play === 'board' ? 'YOUR REBOUND' : 'STEAL!', 'You have the ball', aqua]
+    if (b.cross?.read !== undefined && t - b.cross.at < 1120)
+      return [
+        nick(b.cross.read).toUpperCase() + ' READ IT',
+        d.crew.length > 1 ? 'Pass or change direction' : 'Move left or right to get open',
+        warn,
+      ]
+    if (finish && !crowded)
+      return [
+        finish === 'dunk' ? 'DUNK  ·  2 PTS' : 'LAYUP  ·  2 PTS',
+        'Hold ' + (f.touch ? finish : shoot) + ' · Release on green',
+        finish === 'dunk' ? gold : aqua,
+      ]
+    if (!crowded && catchAndShoot(d, p, t))
+      return ['CATCH & SHOOT', 'Hold ' + shoot + ' now for a wider green', aqua]
+    if (!crowded && dist(p) <= 4.2)
+      return ['OPEN LANE  ·  2 PTS', 'Run to the rim · Hold ' + (f.touch ? 'Dunk' : shoot), aqua]
+    const read = anticipated(p, f.s.skill)
+    if (read && p.ready <= t && pressure(d, p, t) > 0.12) {
+      const move = read === 'back' ? 'STEP BACK' : read.toUpperCase()
+      const back = f.touch ? 'Pull back + Cross' : gameKeys.prompt('S + Q')
+      const drive = f.touch ? 'Push up + Cross' : gameKeys.prompt('W + Q')
+      return [move + ' COVERED', read === 'drive' ? back + ' to step back' : drive + ' to drive', warn]
+    }
     return [
       (crowded ? 'GUARDED' : 'OPEN') + '   ·   ' + value + ' PTS',
       crowded
         ? t >= p.ready
-          ? cross + ' to get open'
+          ? f.touch
+            ? 'Cross sideways or pull back'
+            : gameKeys.prompt('Q to cross · S + Q to step back')
           : 'Move sideways to get open'
-        : (f.touch ? 'Hold Shoot' : 'Hold Space') + ' · Release on green',
+        : 'Hold ' + shoot + ' · Release on green',
       crowded ? warn : aqua,
     ]
   }
+  if (b.from < captain && q && passLane(d, q, p, t) === 'blocked')
+    return ['BLOCKED LANE', 'Move sideways to receive a pass', warn]
   if (b.from < captain)
-    return [nick(b.from).toUpperCase() + ' HAS IT', 'Move into space · Call for a pass', aqua]
+    return [
+      nick(b.from).toUpperCase() + ' HAS IT',
+      p.call > t
+        ? 'Calling for a pass · Find space'
+        : f.touch
+          ? 'Cut to the rim or call for a pass'
+          : gameKeys.prompt('Q to cut · Space to call'),
+      aqua,
+    ]
   if (q && q.held >= 0) {
     if (readyToBlock(f, d, p, t)) return ['BLOCK NOW!', jump + ' to jump', gold]
     if (fakeThreat(d, q, p, f.s.skill, t) && canBlock(p, q, t))
       return ['WATCH THE FAKE', 'Wait for green to jump', warn]
-    if (canBlock(p, q, t)) return ['SHOT COMING', 'Jump when Block lights up', warn]
+    if (canBlock(p, q, t))
+      return [q.takeoff?.kind === 'dunk' ? 'DUNK COMING' : 'SHOT COMING', 'Jump when Block lights up', warn]
     return ['CLOSE THE GAP!', 'Hold forward · ' + jump + ' to block', warn]
   }
   if (canSteal(d, p, t) && p.ready <= f.event.elapsed)
@@ -558,7 +685,8 @@ export function drawHud(f: CourtFrame, d: CourtState, scene: CourtScene, hold: n
   const t = max(0, f.time)
   const p = d.players[scene.seat]!
   const chosen = d.ball.kind === 'held' && d.ball.from === p.i ? receiver(d, p, t) : -1
-  const tags = f.event.elapsed < 0 ? [] : labels(f, l, d, scene, p, chosen)
+  const strip = d.ball.kind === 'held' && d.ball.from === p.i && f.me === p.i ? passStrip(f, l, d, p) : []
+  const tags = f.event.elapsed < 0 ? [] : labels(f, l, d, scene, p, chosen, strip)
   radar(f, l, d, p)
   board(f, l, d)
   if (d.play === 'score' && d.by < captain && !f.reduced) {
@@ -575,7 +703,7 @@ export function drawHud(f: CourtFrame, d: CourtState, scene: CourtScene, hold: n
     return tags
   }
   const { labelX: x, labelY: y, labelW: sw, small } = l
-  const live = d.ball.kind === 'held' && d.ball.from === p.i && hold >= 0
+  const live = f.me === p.i && d.ball.kind === 'held' && d.ball.from === p.i && hold >= 0
   const prompt = live
     ? shotPrompt(d, p, t, f.event.edges[p.i] || 0, intox(f.s.world!.people[p.i]), hold, f.event.elapsed)
     : undefined
@@ -587,30 +715,32 @@ export function drawHud(f: CourtFrame, d: CourtState, scene: CourtScene, hold: n
   text(c, title, x, y - bh * 0.16, sw - 18, titleSize, col)
   if (prompt) {
     const { target, window } = prompt
+    const limit = holdLimit(p)
     timing(
       c,
       x,
       y + bh * 0.211,
       sw - 20,
-      (t - hold) / chargeLimit,
-      (target - window) / chargeLimit,
-      (target + window) / chargeLimit,
+      (t - hold) / limit,
+      (target - window) / limit,
+      (target + window) / limit,
       prompt.green && !prompt.blocked,
       swishZone,
     )
   } else text(c, detail, x, y + bh * 0.229, sw - 19, detailSize, cream, true)
   if (d.ball.kind === 'held' && d.ball.from !== p.i && !tags.some((tag) => tag.i === d.ball.from)) {
     const q = d.players[d.ball.from]!
-    const left = angle(face(p, q) - p.yaw) < 0
-    const name = nick(q.i).toUpperCase()
-    const label = left ? '◀ ' + name : name + ' ▶'
-    const x = left ? l.pad + 49 : w - l.pad - 49
-    panel(c, x, h * 0.46, 98, 27, deep, 9, gold)
-    text(c, label, x, h * 0.46, 89, 14, gold)
+    if (q.held < 0 || Math.abs(angle(face(p, q) - p.yaw)) > 0.48) {
+      const left = angle(face(p, q) - p.yaw) < 0
+      const name = nick(q.i).toUpperCase()
+      const label = left ? '◀ ' + name : name + ' ▶'
+      const x = left ? l.pad + 49 : w - l.pad - 49
+      panel(c, x, h * 0.46, 98, 27, deep, 9, gold)
+      text(c, label, x, h * 0.46, 89, 14, gold)
+    }
   }
-  if (f.me >= 0 && !p.locked && d.ball.kind !== 'dead') {
-    if (d.crew.length > 1 && d.ball.kind === 'held' && d.ball.from === p.i && hold < 0)
-      tags.unshift(...receivers(f, l, d, p, chosen))
+  if (f.me === scene.seat && !p.locked && d.ball.kind !== 'dead') {
+    if (strip.length) receivers(f, strip, d, p, chosen)
     movement(f, l, stick)
     buttons(f, l, p, d, chosen, prompt)
   }

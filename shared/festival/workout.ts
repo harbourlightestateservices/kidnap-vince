@@ -5,12 +5,13 @@ import {
   bell,
   choiceTime,
   detail,
-  exercises,
+  exerciseAt,
   flight,
   fullDrive,
   impact,
   plans,
   press,
+  readyAt,
   row,
   score,
   sets,
@@ -18,7 +19,6 @@ import {
   station,
   strike,
   target,
-  throwCycle,
   toss,
   wallHeight,
   wallWidth,
@@ -54,12 +54,12 @@ function practiceMove(d: Workout, a: Entrant, s: Station, t: number, dt: number,
     }
     case 'row': {
       const error = (luck(s.strokes, 1) - 0.5) * (875 - skill * 733)
-      if (s.held < 0 && t > s.at + 1390 - skill * 575) row(p, s, seed, set, t, 'pull')
+      if (s.held < 0 && t > readyAt(s) + 680 - skill * 575) row(p, s, seed, set, t, 'pull')
       if (s.held >= 0 && t - s.held >= s.target + error) row(p, s, seed, set, t, 'release')
       break
     }
     case 'wall': {
-      if (t < s.at + throwCycle + 770 - skill * 612) break
+      if (t < readyAt(s) + 770 - skill * 612) break
       const q = target(seed, set, t + flight)
       const error = (j: number) => (luck(s.throws, j) - 0.5) * (969 - skill * 737)
       toss(
@@ -83,6 +83,7 @@ const workout: Competition<Workout> = {
       start: -1,
       players: m.people.map((a) => ({
         points: [0, 0, 0, 0],
+        form: [0, 0, 0, 0],
         locked: a.locked,
         total: 0,
         extra: 0,
@@ -127,7 +128,7 @@ const workout: Competition<Workout> = {
       for (const a of active) {
         const p = d.players[a.i]
         p.plan ??= 'all'
-        p.station = station(p.plan === 'all' ? exercises[set] : p.plan, d.seed, set, aid(a))
+        p.station = station(exerciseAt(p.plan, set), d.seed, set, aid(a))
       }
     }
     const t = now - bell(d)

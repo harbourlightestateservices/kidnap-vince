@@ -1,3 +1,5 @@
+import { compactCast } from './cast-packing.mjs'
+import { createHash } from 'node:crypto'
 import { build } from 'esbuild'
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
@@ -26,11 +28,20 @@ export async function makePortable() {
     for (const name of entries.sort()) {
       if (!/\.(glb|mp3)$/.test(name)) continue
       const src = '/' + dir + '/' + name
+      if (dir === 'cast') {
+        pack[src.replace(/\.glb$/, '.crew')] = 'data:application/octet-stream;base64,' +
+          (await compactCast(name.slice(0,-4))).toString('base64')
+        continue
+      }
       const mime = name.endsWith('.glb') ? 'model/gltf-binary' : 'audio/mpeg'
       pack[src] = 'data:' + mime + ';base64,' + (await readFile('public' + src)).toString('base64')
     }
   }
-  if (!pack['/cast/Brandon.glb'] || !pack['/world/panel-van.glb']) throw Error('Public models are missing')
+  if (!pack['/cast/Brandon.crew'] || !pack['/world/panel-van.glb']) throw Error('Public models are missing')
+  for (const name of await readdir('public/crew')) {
+    if (!/^[a-z]+\.webp$/i.test(name)) continue
+    pack['/crew/'+name] = 'data:image/webp;base64,' + (await readFile('public/crew/'+name)).toString('base64')
+  }
   const credits = (
     await Promise.all(['Barlow', 'Nunito'].map((n) => readFile('public/' + n + '-OFL.txt', 'utf8')))
   ).join('\n')
@@ -52,9 +63,13 @@ export async function makePortable() {
   if (result.includes('/src/main.ts') || result.includes('KVS_REST_KEY')) throw Error('Bad offline build')
   return result
 }
+export function describePortable(doc) {
+  return {sha256:createHash('sha256').update(doc).digest('hex'),bytes:Buffer.byteLength(doc)}
+}
 export async function writePortable(dir) {
   await mkdir(dir, { recursive: true })
   const doc = await makePortable()
   await writeFile(path.join(dir, 'solo-offline.html'), doc)
+  await writeFile(path.join(dir, 'solo-version.json'),JSON.stringify(describePortable(doc)))
   console.log('Solo download ' + (Buffer.byteLength(doc) / 1048576).toFixed(2) + ' MiB')
 }

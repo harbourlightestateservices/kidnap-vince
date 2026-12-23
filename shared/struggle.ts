@@ -13,6 +13,7 @@ export interface Ring {
   period: number
   angle: number
   helpers: number
+  helper?: number
   difficulty: number
   last?: 'hit' | 'miss' | 'retry'
 }

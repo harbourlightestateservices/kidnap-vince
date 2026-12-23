@@ -124,26 +124,64 @@ async function matchRoom(box, code, lease) {
     return roomInfo(box, 'retry')
   }
 }
+// Warm functions remember only a routing hint. Re-check the running list
+// and ask that server every time. Never cache a pass, user or room response.
+const routes = new Map()
+function remember(code, name) {
+  if (routes.size >= 512) routes.delete(routes.keys().next().value)
+  routes.set(code, name)
+}
 async function lookup(code, lease) {
   const boxes = await running()
-  const results = await Promise.allSettled(
-    boxes.map(async ({ name }) => {
+  const preferred = code ? boxes.findIndex(b => b.name === routes.get(code)) : -1
+  if (preferred >= 0) boxes.unshift(...boxes.splice(preferred, 1))
+  const total = boxes.length
+  let failed = 0, batchSize = preferred >= 0 ? 1 : 6
+  const rows = []
+  // Check an invited room's previous server alone. For a new code or an
+  // expired hint, bound fan-out and stop as soon as the room is found.
+  while (boxes.length) {
+    const batch = boxes.splice(0, batchSize)
+    batchSize = 6
+    const results = await Promise.allSettled(batch.map(async ({ name }) => {
       const box = await Sandbox.get({ name })
       if (code) return matchRoom(box, code, lease)
       return read(url(box), '/api/lobbies')
-    }),
-  )
-  const ok = results.filter((r) => r.status === 'fulfilled').map((r) => r.value)
-  if (boxes.length && !ok.length) throw Error('Room service unreachable')
-  if (!code) return ok.flat().sort((a, b) => b.open - a.open)
-  const match = ok.find(Boolean)
-  if (!match && boxes.length !== ok.length) throw Error('Could not check all rooms')
-  return match
+    }))
+    for (const [i, result] of results.entries()) {
+      if (result.status === 'rejected') {
+        failed++
+        continue
+      }
+      if (code && result.value) {
+        remember(code, batch[i].name)
+        return result.value
+      }
+      if (!code) for (const row of result.value) {
+        remember(row.code, batch[i].name)
+        rows.push(row)
+      }
+    }
+  }
+  if (code) {
+    if (failed) throw Error('Could not check all rooms')
+    routes.delete(code)
+    return null
+  }
+  if (failed && failed === total) throw Error('Room service unreachable')
+  return rows.sort((a, b) => b.open - a.open)
+}
+let directory
+function publicGames() {
+  // Only concurrent refreshes share the work. A lock or departure must
+  // disappear on the next refresh, including on a warm function instance.
+  directory ??= lookup('').finally(() => { directory = undefined })
+  return directory
 }
 export default async function session(req, res) {
   res.setHeader('Cache-Control', 'no-store')
   try {
-    if (req.method === 'GET') return res.status(200).json(await lookup(''))
+    if (req.method === 'GET') return res.status(200).json(await publicGames())
     if (req.method !== 'POST') return res.status(405).end()
     if (!sites.includes(req.headers.origin)) return res.status(403).end()
     const code = new URL(req.url, 'https://game.local').searchParams.get('code') || ''

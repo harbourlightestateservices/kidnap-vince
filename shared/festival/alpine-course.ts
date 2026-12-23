@@ -78,7 +78,7 @@ export const runs: Record<Sport, Run> = {
     start: 1380,
     radius: 2.12,
     action: 'Kick',
-    goal: 'Hit the boost strips',
+    goal: 'Race over the green strips',
   },
   58: {
     stop: 58,
@@ -163,6 +163,8 @@ export function lipHeight(kind?: ParkFeature) {
 }
 export interface Marker {
   feature?: ParkFeature
+  pro?: boolean
+  sled?: SledFeature
   s: number
   x: number
   y: number
@@ -188,7 +190,44 @@ export function marker(r: Run, seed: number, n: number): Marker {
         : side * r.edge * (flight(r) ? 0.77 : 1)
   let y = 0
   if (flight(r)) y = (n % 4 === 1 || n % 4 === 2 ? 1 : -1) * (1.4 + rise * (r.stop === 58 ? 3.3 : 3.8))
-  return { s, x, y, feature: parkFeature(r, n), radius: r.radius * (1.085 - (0.21 * n) / (r.count - 1)) }
+  const m: Marker = { s, x, y, feature: parkFeature(r, n), radius: r.radius * (1.085 - (0.21 * n) / (r.count - 1)) }
+  if (r.stop === 57) m.sled = sledFeature(seed, n)
+  return m
+}
+
+export type SledFeature = 'jump' | 'chicane' | 'boost'
+export function sledFeature(seed: number, n: number): SledFeature {
+  if (n < 2 || n % 2) return 'boost'
+  const i = (n - 2) / 2
+  const swap = sample(seed, 3460 + Math.floor(i / 2)) < 0.5
+  return (i % 2 === 0) === swap ? 'jump' : 'chicane'
+}
+export const barrierAt = (m: Marker) => -Math.sign(m.x) * 2.2
+export const barrierWidth = 2.78
+
+// At a fork both lines share the takeoff distance. A narrower tower
+// faces each kicker and a round rail faces each box. The same flick
+// works on either side, so riders can change their mind on the approach.
+export const proBonus = 16
+export function fork(r: Run, seed: number, n: number, main?: Marker): Marker | undefined {
+  if (!park(r) || n < 2 || n >= r.count) return
+  const m = main ?? marker(r, seed, n)
+  if (m.feature !== 'kicker' && m.feature !== 'box') return
+  return {
+    ...m,
+    x: -m.x,
+    radius: m.radius * 0.56,
+    feature: m.feature === 'box' ? 'rail' : 'big air',
+    pro: true,
+  }
+}
+
+// Ungroomed shoulders weave beside the corduroy. The same weight colours
+// the snow and resists a turn, so a line can be read without a warning UI.
+export function powder(r: Run, s: number, x: number) {
+  if (!park(r)) return 0
+  const start = r.edge - 3.02 + 0.34 * Math.sin(s * 0.095 + (x < 0 ? 2.44 : 0))
+  return curve((Math.abs(x) - start) / 1.87)
 }
 
 export function bend(r: Run, s: number) {
@@ -227,13 +266,40 @@ export function altitude(r: Run, s: number) {
 }
 
 export const towDistance = 17.3
+// A cut shortens the boat's lead. Two passes account for the tow eye
+// moving sideways through a bend. The handle sits ahead of the rider.
+export function towLead(r: Run, s: number, x: number, y = 0) {
+  const reach = towDistance - 0.96 - 0.83
+  const handX = bend(r, s) + x
+  let lead = towDistance
+  for (let i = 0; i < 2; i++) {
+    const angle = heading(r, s + lead)
+    const cross = bend(r, s + lead) - 0.83 * Math.sin(angle) - handX
+    lead = 0.96 + 0.83 * Math.cos(angle) +
+      Math.sqrt(Math.max(100, reach * reach - cross * cross - (1.74 - y) ** 2))
+  }
+  return lead
+}
 export const wakeRidge = (trail: number) => 0.92 + Math.max(0, trail) * 0.176
 export const surfCrest = (s: number, t: number) =>
   -5.62 + 0.83 * Math.sin(s * 0.066 - t * 0.51) + 0.26 * Math.cos(s * 0.106 + t * 0.32)
 export const waveSize = (s: number, t: number) =>
-  2.36 + 0.3 * Math.sin(s * 0.051 - t * 0.225) + 0.13 * Math.cos(s * 0.125 + t * 0.182)
+  2.26 + 0.43 * Math.sin(s * 0.051 - t * 0.225) + 0.21 * Math.cos(s * 0.125 + t * 0.182)
+export const curlAt = (s: number, time: number) =>
+  curve(0.48 + 0.61 * Math.sin(s * 0.084 - time * 0.68) + 0.19 * Math.sin(s * 0.203 + time * 0.36))
+// The face closes at the foot of the curling lip. Allow the last
+// 34 cm beyond a clean gate for its breaking edge and spray.
+export const foamLine = (s: number, time: number, curl = curlAt(s, time)) =>
+  Math.min(-4.84, surfCrest(s, time) + 0.57 * curl)
 
-export function surface(r: Run, s: number, x: number, time: number, trail = towDistance) {
+// The wave closes out earlier on a steep section. Predict the same
+// face for the rider's cue that the referee sees when they cross it.
+export function snapLead(m: Marker, arrival: number) {
+  const curl = curlAt(m.s, arrival * 0.001)
+  return m.x < 0 ? 205 + 211 * curl : 180 + 146 * (1 - curl)
+}
+
+export function surface(r: Run, s: number, x: number, time: number, trail = r.stop === 54 ? towLead(r, s, x) : towDistance) {
   const a = Math.abs(x)
   if (r.stop === 53) {
     const t = x - surfCrest(s, time)
@@ -260,8 +326,8 @@ export function surface(r: Run, s: number, x: number, time: number, trail = towD
   if (r.stop === 55) return altitude(r, s) + 0.13 * Math.sin(x * 0.57 + s * 0.26)
   return altitude(r, s)
 }
-export function bank(r: Run, s: number, x: number, time: number) {
-  return Math.atan((surface(r, s, x + 0.1, time) - surface(r, s, x - 0.1, time)) * 5)
+export function bank(r: Run, s: number, x: number, time: number, trail = r.stop === 54 ? towLead(r, s, x) : towDistance) {
+  return Math.atan((surface(r, s, x + 0.1, time, trail) - surface(r, s, x - 0.1, time, trail)) * 5)
 }
 export function grade(r: Run, s: number, x: number, time: number) {
   return Math.atan((surface(r, s + 1, x, time) - surface(r, s - 1, x, time)) * 0.5)
@@ -278,14 +344,15 @@ export function deckSurface(r: Run, m: Marker, s: number, x: number, time: numbe
   return 0.105 + 1.345 * (0.27 * u + 0.73 * u * u) + 0.023 * Math.sin(m.s * 0.413 + time * 1.07)
 }
 export function ramp(r: Run, m: Marker, s: number, x: number, time = 0): number {
-  if (!jumps(r) && !m.feature) return 0
+  if (!jumps(r) && !m.feature && m.sled !== 'jump') return 0
   const dz = m.s - s
   if (dz < 0 || dz > 6.5) return 0
   if (r.stop === 54) {
     const delta = deckSurface(r, m, s, x, time) - surface(r, s, x, time)
     return Math.max(0, delta) * curve((6.5 - dz) / 1.28) * curve((m.radius + 0.26 - Math.abs(x - m.x)) / 0.32)
   }
-  return (1 - dz / 6.5) ** 1.55 * lipHeight(m.feature) * curve((m.radius + 0.52 - Math.abs(x - m.x)) / 0.58)
+  const height = m.sled === 'jump' ? 0.92 : lipHeight(m.feature)
+  return (1 - dz / 6.5) ** 1.55 * height * curve((m.radius + 0.52 - Math.abs(x - m.x)) / 0.58)
 }
 // Scale the score against a full route even when the participant times out.
 export const maxPoints = (r: Run) => 99 * r.count + 80

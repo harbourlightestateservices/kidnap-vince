@@ -1,5 +1,17 @@
 import { dropOff, tickHouse } from './homes.ts'
-import { doorTask, homes, frontZ, archZ, doorZ, onRug, walkHome } from '../shared/homes.ts'
+import {
+  doorTask,
+  homes,
+  frontZ,
+  archZ,
+  doorZ,
+  nearPet,
+  pets,
+  petPause,
+  onRug,
+  walkHome,
+} from '../shared/homes.ts'
+import { intox } from '../shared/buzz.ts'
 import { sleeperLabel } from '../shared/phone.ts'
 import type { Outing } from './outing.ts'
 import { active } from '../shared/data.ts'
@@ -12,6 +24,7 @@ import {
   chores,
   crib,
   isQuiet,
+  quietZone,
   onHazard,
   type Bedroom,
   type Chore,
@@ -82,7 +95,7 @@ function disturb(o: Outing, i: number, wife: number, baby: number) {
   const r = o.w.bedrooms![i],
     me = o.s.players[i],
     p = o.w.people[i]
-  const factor = (1 + 0.085 * visibility(o.s, i))*(me.slippers?.77:1)
+  const factor = (1 + 0.085 * visibility(o.s, i)) * (me.slippers ? 0.77 : 1)
   r.wife = clamp(r.wife + wife * (wife > 0 ? factor : 1), 0, 100)
   r.baby = clamp(r.baby + baby * (baby > 0 ? factor : 1), 0, 100)
   me.noise = Math.max(r.wife, r.baby)
@@ -130,6 +143,21 @@ function passed(o: Outing, i: number) {
   o.street.say(me.id + ' • MISSION PASSED')
 }
 
+// Accept the green frame the player acted on, within the same 185 ms
+// allowance used by struggle inputs. No early presses, extra time to walk,
+// or unbounded backdating. Solo and unstamped inputs keep the exact window.
+function linedUp(o: Outing, i: number, r: Bedroom, release: boolean) {
+  if (isQuiet(r)) return true
+  const delay = o.street.pads[i]?.homeDelay
+  if (!delay || !r.home) return false
+  const mark = r.tasks[r.done].mark
+  if (release) return r.charge > mark && Math.abs(r.charge - delay * 0.00051 - mark) <= quietZone(r)
+  const then = Math.max(0, o.now - o.w.since - delay)
+  return Math.abs(tapPosition(then, mark, true) - mark) <= quietZone(r)
+}
+const tapPosition = (age: number, mark: number, home: boolean) =>
+  0.5 - 0.5 * Math.cos(age * (home ? 0.00168 : 0.00235) + mark * 5)
+
 export function useBedroom(o: Outing, i: number, id: string) {
   const r = o.w.bedrooms?.[i],
     me = o.s.players[i]
@@ -138,7 +166,7 @@ export function useBedroom(o: Outing, i: number, id: string) {
     if (!r.home || o.w.limit - o.now < 2100) return passed(o, i)
     r.home.tuck = 0.001
     o.w.people[i].speed = 0
-  } else if (chores[r.tasks[r.done].kind].mode === 'tap') resolve(o, i, r, isQuiet(r))
+  } else if (chores[r.tasks[r.done].kind].mode === 'tap') resolve(o, i, r, linedUp(o, i, r, false))
 }
 
 export function sneak(o: Outing, i: number, dt: number, bot: boolean, u: Input) {
@@ -162,7 +190,10 @@ export function sneak(o: Outing, i: number, dt: number, bot: boolean, u: Input) 
     mode = task && chores[task.kind].mode
   const previous = { x: p.x, z: p.z }
   const home = r.home ? homes[i] : undefined
-  if (r.home) tickHouse(r, dt)
+  if (r.home) {
+    tickHouse(r, dt)
+    r.home.impairment = intox(p)
+  }
   if (bot) {
     p.yaw = toward(p, q)
     p.pitch = task ? -0.54 : -0.14
@@ -219,21 +250,45 @@ export function sneak(o: Outing, i: number, dt: number, bot: boolean, u: Input) 
     if (disturb(o, i, force * (board ? 32 : 14), force * (board ? 14 : 34))) return
   }
   r.contact = contact
+  // Sharp sounds get a reaction once, never a feedback loop. A quiet
+  // welcome on the sofa banks time for the next noisy door.
+  const pet = r.home?.pet
+  if (home && pet && !pet.settled) {
+    const near = nearPet(p, home)
+    const heard = near && (loud || p.speed > 1.56 || (moving && contact >= 0))
+    pet.ears = clamp(pet.ears + dt * (heard ? 1.8 : -0.85), 0, 1)
+    pet.stay = near && !loud && !moving ? Math.min(petPause, pet.stay + dt) : 0
+    if (!pet.called && pet.ears >= 1) {
+      pet.called = true
+      if (!r.warning) r.warning = pets[i].name + (pets[i].dog ? ' barked!' : ' meowed!')
+      r.cooldown = Math.max(0.65, r.cooldown)
+      if (disturb(o, i, pets[i].dog ? 21 : 12, pets[i].dog ? 14 : 22)) return
+    }
+    if (pet.stay >= petPause) {
+      pet.settled = true
+      pet.ears = 0
+      disturb(o, i, -16, -16)
+    }
+  }
   // Once per night a sleeper hears the crossing. Freeze to settle them.
   // The same interruption timer keeps the bot, touch and desktop in sync.
   if (home && r.home && r.done === r.home.listenAt) {
     const gate = r.done === 2 ? archZ : doorZ
-    if (r.home.hush < 0 && p.z > home.z + gate + 0.36) r.home.hush = 1.35
+    const duration = r.home.hushTime ?? 1.35
+    if (r.home.hush < 0 && p.z > home.z + gate + 0.36) r.home.hush = duration
     if (r.home.hush > 0) {
-      r.home.hush = moving ? 1.35 : Math.max(0, r.home.hush - dt)
+      // Allow enough time to see the warning and release the stick.
+      r.home.movingFor = moving ? (r.home.movingFor ?? 0) + dt : 0
+      if (r.home.movingFor > 0.32 && disturb(o, i, r.done === 2 ? dt * 18 : 0, r.done === 4 ? dt * 18 : 0))
+        return
+      r.home.hush = moving ? duration : Math.max(0, r.home.hush - dt)
       r.warning = r.home.hush > 0 ? 'Freeze!' : 'All clear'
       r.cooldown = Math.max(r.cooldown, r.home.hush > 0 ? 0.12 : 0.48)
     }
   }
   p.tag =
     r.warning || (s.players[i].stirred ? (r.wife > r.baby ? sleeperLabel(i) : 'Baby') + ' stirring' : '')
-  if (mode === 'tap')
-    r.charge = 0.5 - 0.5 * Math.cos((o.now - w.since) * (home ? 0.00168 : 0.00235) + task.mark * 5)
+  if (mode === 'tap') r.charge = tapPosition(o.now - w.since, task.mark, !!home)
   const act = bedroomAction(w, i)
   if (!act) {
     if (mode !== 'tap') r.charge = 0
@@ -250,6 +305,6 @@ export function sneak(o: Outing, i: number, dt: number, bot: boolean, u: Input) 
     if (r.charge >= 1) resolve(o, i, r, mode === 'hold')
   } else if (r.charge > 0 && r.heldEpoch === s.epoch) {
     // Entering a SWAT search clears held controls. Resume on the next press.
-    resolve(o, i, r, mode === 'release' && isQuiet(r))
+    resolve(o, i, r, mode === 'release' && linedUp(o, i, r, true))
   }
 }

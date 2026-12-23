@@ -1,4 +1,4 @@
-import { activeTime, bell, benchRest, rowRest, throwCycle } from '../../shared/festival/workout-rules'
+import { activeTime, bell, readyAt } from '../../shared/festival/workout-rules'
 import type { GymFrame } from './workout-scene'
 
 // The display can lead the room by 100 ms. Keep the animation smooth but
@@ -9,12 +9,9 @@ export function stationTime(f: GymFrame, i = f.me) {
   const start = bell(d)
   const room = f.event.elapsed - start
   if (room < 0) return room
-  const ready = !s
-    ? 0
-    : s.type === 'box'
-      ? s.ready
-      : s.at + (s.type === 'row' ? rowRest : s.type === 'wall' ? throwCycle : benchRest)
-  return room < ready ? Math.min(f.time - start, ready - 1) : f.time - start
+  const ready = s ? readyAt(s) : 0
+  const shown = room < activeTime ? Math.min(f.time - start, activeTime - 1) : f.time - start
+  return room < ready ? Math.min(shown, ready - 1) : shown
 }
 
 export function available(f: GymFrame) {
@@ -89,7 +86,7 @@ export class GymInput {
     // If a blocked overlay intercepted the cancel command, clean up the
     // orphan on resume. Allow time for a normal release to arrive first.
     if (s.held >= 0 && !this.pulling && f.time - this.lastStroke > 160) this.sendRow(f, 'cancel')
-    if (this.stroke && !this.stroke.started && s.held < 0 && t >= s.at + rowRest) {
+    if (this.stroke && !this.stroke.started && s.held < 0 && t >= readyAt(s)) {
       this.stroke.started = true
       this.sendRow(f, 'pull')
     }

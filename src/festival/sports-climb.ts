@@ -6,52 +6,37 @@ import {
   catchBand,
   catchWidth,
   steepStarts,
-  steep,
+  braceTime,
   perfectWidth,
-  rating,
+  jumpCost,
+  shakeTime,
+  stamina,
   climbingRoute,
-  clamp,
   summit,
-  type Climber,
 } from '../../shared/festival/sports-rules'
 import {
   Arena,
   pack,
-  hand,
-  forearm,
   card,
   sign,
   pi,
   tau,
   ink,
   metal,
-  teal,
   white,
   coral,
   gold,
   mint,
   navy,
   ease,
-  mix,
-  type Frame,
   type Activity,
 } from './sports-art'
-import {
-  layout,
-  action,
-  badge,
-  loading,
-  panel,
-  sparkle,
-  deep,
-  dark,
-  cream,
-  aqua,
-  warn,
-  gold as yellow,
-} from './sports-hud'
+import { badge, sparkle, dark, cream, aqua, warn, gold as yellow } from './sports-hud'
 import { cue } from './sports-audio'
-import { climbContact, motionAge, rise } from './climb-guide'
+import { climbActionAt, climbPose, rise } from './climb-guide'
+import { belayLine, climbArm } from './sports-climb-arms'
+import { climbControls, climbLayout } from './sports-climb-input'
+import { climbHud, ropeBlue } from './sports-climb-hud'
 
 function wall(stage: Arena) {
   const o = stage.scene
@@ -158,11 +143,13 @@ function wall(stage: Arena) {
   box(g, 0xffd06a, 0, 17.874, 0.044, 4, 0.093, 0.236)
   pack(g)
   sign(o, 'SUMMIT', 0, 18.079, 0.082, 0.691, 0.241, '#102437', '#ffcf46')
+  const distances = group(o)
   for (let i = 1; i <= 5; i++) {
     const n = i * 4
     for (const s of [-1, 1])
-      sign(o, n + ' M', s * 0.526, n * 2 * rise - 0.149, -0.005, 0.196, 0.083, '#fff1d7', '#233749')
+      sign(distances, n + ' M', s * 0.684, n * 2 * rise, -0.005, 0.16, 0.069, '#fff1d7', '#233749')
   }
+  return distances
 }
 function grip(stage: Arena, color: number) {
   const g = group(stage.scene)
@@ -178,127 +165,96 @@ function grip(stage: Arena, color: number) {
   bolt(0.0078, 0.067, metal)
   bolt(0.004, 0.069, ink)
   for (const x of [-0.044, -0.029, -0.014]) box(g, white, x, 0.034, 0.04, 0.008, 0.004, 0.004)
+  if (color === coral) {
+    line(g, ink, [-0.009, 0.04, 0.058], [-0.025, 0.007, 0.067], 0.003)
+    line(g, ink, [-0.025, 0.007, 0.067], [-0.011, -0.002, 0.065], 0.003)
+    line(g, ink, [-0.011, -0.002, 0.065], [-0.028, -0.03, 0.056], 0.003)
+  }
+  return pack(g)
+}
+function clipLedge(stage: Arena) {
+  const g = group(stage.scene)
+  box(g, ink, 0, -0.01, 0, 0.151, 0.075, 0.035, 1)
+  box(g, 0x52ade7, 0, 0.009, 0.026, 0.148, 0.064, 0.066, 1)
+  box(g, white, 0, 0.032, 0.059, 0.085, 0.006, 0.005)
+  for (const s of [-1, 1]) tube(g, ink, 0.052 * s, 0.009, 0.06, 0.007, 0.006).rotation.x = pi / 2
+  ring(g, metal, 0, 0.008, 0.067, 0.015, 0.005).rotation.y = 1.19
+  const hook = group(g, 0, -0.014, 0.075)
+  hook.rotation.z = -0.39
+  ring(hook, gold, 0, 0, 0, 0.023, 0.005).scale.y *= 1.38
+  tube(hook, white, 0.021, 0, 0, 0.0055, 0.027)
   return pack(g)
 }
 export function climb(stage: Arena): Activity {
-  wall(stage)
+  const distances = wall(stage)
   const steady = grip(stage, mint),
     fast = grip(stage, gold),
-    bad = grip(stage, coral)
-  const arms = [-1, 1].map((s) => ({
-    s,
-    anchor: grip(stage, 0x349aa9),
-    palm: hand(stage.scene, s, stage.skin, 'grip'),
-    arm: forearm(stage.scene, stage.skin, stage.shirt),
-    elbow: new T.Vector3(),
-  }))
+    bad = grip(stage, coral),
+    clip = clipLedge(stage)
+  const arms = [0, 1].map((i) => ({ anchor: grip(stage, 0x349aa9), ...climbArm(stage, i) }))
+  const rope = belayLine(stage)
   const pins = Array.from({ length: 3 }, () => ({ x: 0, y: 0, z: 0 }))
-  const player = (f: Frame) => f.event.data.players[stage.index] as Climber
-  let sent = -1000,
-    heard = -1
-  function reach(f: Frame, n: number) {
-    const p = player(f)
-    if (f.interrupted || f.time - sent < 172 || f.event.elapsed < p.wait || p.height >= summit) return
-    sent = f.time
-    f.send('hold:' + n)
-  }
+  let heard = -1
   return {
-    key(f, k, down) {
-      if (!down) return
-      if (k === 'KeyA' || k === 'ArrowLeft') reach(f, 0)
-      if (k === 'KeyS' || k === 'ArrowUp' || k === 'ArrowDown' || k === 'Space') reach(f, 1)
-      if (k === 'KeyD' || k === 'ArrowRight') reach(f, 2)
-    },
-    pointer(f, e) {
-      if (e.type !== 'down') return
-      const { button, base } = layout(f)
-      if (e.y > base - button * 0.58) {
-        reach(f, Math.min(2, Math.floor((e.x * 3) / f.w)))
-        return
-      }
-      let best = Math.max(48, Math.min(0.117 * f.h, 0.141 * f.w)),
-        hit = -1
-      for (const [j, point] of pins.entries()) {
-        const d = Math.hypot(point.x - e.x, point.y - e.y)
-        if (d < best) {
-          hit = j
-          best = d
-        }
-      }
-      if (hit >= 0) reach(f, hit)
-    },
+    ...climbControls(stage.index, pins),
     draw(f) {
-      const { w, h, flat, button, base, gap } = layout(f),
-        t = f.time,
-        c = f.ctx,
-        p = player(f),
-        seed = f.event.data.seed
-      const age = motionAge(p, t),
-        slip = t - p.miss
+      const { w, h, time: t, ctx: c } = f
+      const box = climbLayout(f)
+      const { players, seed } = f.event.data
+      const p = players[stage.index]
       const reset = Math.max(0, f.event.elapsed) < p.wait
-      const pull = ease(age, 266, 859)
-      const bob = f.reduced ? 0 : Math.sin(pi * clamp(slip / 693)) * 0.049
-      const body = mix(p.from, p.height, pull) * rise
-      const xStep = Math.min(0.497, (0.391 * w) / h)
+      const pose = climbPose(p, seed, t, f.reduced)
+      const { age, sway, body } = pose
+      const xStep = box.step
       const offset = (n: number) => (n - 1) * xStep
-      stage.cam.position.set(
-        f.reduced ? 0 : 0.0157 * (p.column - 1) * Math.sin(pull * pi),
-        body + 0.199 - bob,
-        0.996,
-      )
-      stage.cam.rotation.set(0.075, 0, 0)
+      stage.cam.position.set(sway, body + 0.199, box.distance)
+      stage.cam.rotation.set(box.pitch, 0, -0.48 * sway)
       stage.projection(f, 72)
-      const previous = age < 477
+      const dropping = p.fall === 'dropped'
+      const progress = dropping ? (t - p.miss - braceTime) * 1.76 : age
+      const previous = progress < 477
       const rung = previous ? p.from : p.height
       const row = climbingRoute(seed, rung)
       const edge = f.event.edges[stage.index] ?? 0
       const width = catchWidth(edge, stage.impairment(f), row.steep)
-      const on = catchBand(row, t, edge, stage.impairment(f))
+      const tired = stamina(p) < jumpCost(p, row)
+      const on = !tired && catchBand(row, t, edge, stage.impairment(f))
       const full = rung + 2 <= summit
       const fastSize = full ? '1 m' : '0.5 m'
-      const step = p.height - p.from
       const capped = p.height >= summit
-      const fresh = previous ? 1 - ease(age, 328, 477) : ease(age, 479, 801)
-      const rocks = [bad, bad, bad]
+      const fresh = previous ? 1 - ease(progress, 328, 477) : ease(progress, 479, 801)
+      bad.visible = clip.visible = false
+      const third = row.clip >= 0 ? clip : bad
+      const rocks = [third, third, third]
       rocks[row.steady] = steady
       rocks[row.fast] = fast
       for (const [k, rock] of rocks.entries()) {
-        rock.position.set(
-          offset(k),
-          Math.min(summit, rung + (k === row.fast ? 2 : k === row.steady ? 1 : 1.45)) * rise,
-          0,
-        )
+        const gain = k === row.fast ? 2 : rock === bad ? 1.45 : 1
+        rock.position.set(offset(k), Math.min(summit, rung + gain) * rise, 0)
         rock.scale.setScalar(fresh)
-        rock.rotation.z = Math.sin(k * 2.11 + rung) * 0.34
+        rock.rotation.z = rock === clip ? 0 : Math.sin(k * 2.11 + rung) * 0.34
         rock.visible = (!capped || previous) && fresh > 0.005
       }
-      for (const [i, { s, anchor, palm, elbow, arm }] of arms.entries()) {
-        const left = i === 0
-        const col = left ? p.left : p.right
-        const reaching = p.hand === i
-        const { u, y, anchor: bolt, arc } = climbContact(p, i, age)
-        const lane = reaching ? mix(offset(p.above), offset(col), u) : offset(col)
-        const dx = lane + s * 0.027 * clamp(1 - Math.abs(lane) / 0.13)
-        const anchorX = offset(reaching && u < 0.5 ? p.above : col)
-        anchor.position.set(anchorX, bolt, 0)
-        anchor.visible = reaching ? age >= 425 || u < 0.36 : arc < 0.82
-        const extra = (!reaching ? 0.047 : 0) * arc
-        palm.position.set(dx, y - 0.078 + arc * 0.039, 0.083 + 0.137 * arc + extra)
-        palm.rotation.set(-0.245 - 0.26 * arc, s * (0.119 + 0.15 * arc), s * 0.133 - (dx - lane) * arc)
-        elbow.set(s * xStep * 0.879, body - 0.746, 0.523)
-        arm(elbow, palm.position)
+      for (const [i, arm] of arms.entries()) {
+        const contact = pose.hands[i]
+        arm.anchor.position.set(offset(contact.bolt), contact.anchor, 0)
+        arm.anchor.visible = i === p.hand ? age >= 425 || age < 130 : contact.open < 0.85 || contact.loose > 0
+        arm.place(pose, xStep, t, f.reduced)
       }
+      rope(pose, xStep, arms[pose.slippingHand].palm)
+      distances.visible = (w / h) * box.distance > 1.16
       stage.render(f)
+      if (f.event.elapsed < 0) return
       for (let j = 0; j < 3; j++) pins[j] = stage.project(rocks[j], f, 0.003, 0.047)
-      const r = clamp(h * 0.064, 22, Math.min(50, w * 0.107))
-      // The route is visible during the last part of the pull so a player
-      // can plan the next reach, but don't call GO until the room is ready.
-      const preview = reset && p.held > p.miss && age > 715
+      const r = box.radius
+      // Show the next line as the arms settle, before the buttons reactivate.
+      const preview = reset && p.wait - f.event.elapsed < 255 && !previous
       if ((!reset || preview) && !capped) {
         for (const [i, point] of pins.entries()) {
           const quick = i === row.fast,
-            safe = i === row.steady
-          const col = quick ? (on ? aqua : yellow) : safe ? aqua : warn
+            safe = i === row.steady,
+            ledge = i === row.clip
+          const col = ledge ? ropeBlue : safe || (quick && on) ? aqua : quick && !tired ? yellow : warn
           c.save()
           c.translate(point.x, point.y)
           c.lineWidth = 3.2
@@ -324,7 +280,7 @@ export function climb(stage: Arena): Activity {
             if (full) arc(0.5 - perfectWidth, 0.5 + perfectWidth, yellow, 7)
             const phase = catchPhase(row, t)
             arc(phase - 0.023, phase + 0.023, cream, 9)
-          } else if (!safe) {
+          } else if (!safe && !ledge) {
             for (const s of [-1, 1]) {
               c.beginPath()
               c.moveTo(-0.39 * r, s * 0.39 * r)
@@ -334,101 +290,56 @@ export function climb(stage: Arena): Activity {
               c.stroke()
             }
           }
-          if (!flat && (safe || quick))
+          if (h >= 392 && (safe || quick || ledge)) {
+            const jump = preview ? 'Next' : tired ? 'Tired' : on ? 'GO! +' + fastSize : 'Wait'
             badge(
               c,
-              quick ? (preview ? 'Next' : on ? 'GO! +' + fastSize : 'Wait') : '+0.5 m',
+              ledge ? 'Clip' : quick ? jump : '+0.5 m',
               0,
               r + 19,
-              quick ? 85 : 78,
+              Math.min(w * 0.24, 84),
               23,
               col,
               dark,
             )
+          }
           c.restore()
         }
       }
-      if (p.held > heard || p.miss > heard) {
-        heard = Math.max(p.held, p.miss)
-        if (t - heard < 203) cue(p.held === heard ? 'climb' : 'slip')
-      }
-      if (age >= 287 && !f.reduced) {
-        const tag = stage.project(arms[p.hand].palm, f, 0.097)
-        sparkle(c, tag.x, tag.y, age - 287, 0.194 * h, 509)
-      }
-      if (capped || reset) {
-        const failed = p.miss > p.held
-        const error =
-          p.feedback === 'early'
-            ? 'Early · wait for GO!'
-            : p.feedback === 'late'
-              ? 'Late · try GRIP'
-              : 'Loose hold · on the rope'
-        const perfect = p.feedback === 'perfect'
-        const title = capped
-          ? 'Summit!  ' + rating(p) + ' pts'
-          : failed
-            ? error
-            : perfect
-              ? 'Perfect!  +1 m'
-              : step === 2
-                ? 'Double!  +1 m'
-                : steep(p.from)
-                  ? 'Steep pull · +0.5 m'
-                  : '+0.5 m'
-        const width = Math.min(265, w * 0.816)
-        badge(
-          c,
-          title,
-          w * 0.5,
-          base - 7,
-          width,
-          flat ? 31 : 42,
-          failed ? warn : perfect || capped ? yellow : aqua,
-          dark,
-        )
-        if (!capped) {
-          const y = base + (flat ? 15 : 23)
-          panel(c, w * 0.5, y, width, 11, dark)
-          loading(
-            c,
-            w * 0.5,
-            y,
-            width - 9,
-            4,
-            (t - Math.max(p.held, p.miss)) / (p.wait - Math.max(p.held, p.miss)),
-          )
+      const shake = p.feedback === 'shake'
+      const caught = p.fall === 'caught'
+      const at = climbActionAt(p)
+      if (at > heard) {
+        heard = at
+        if (t - at < 240) {
+          if (shake) f.sound('tap')
+          else if (caught || p.feedback === 'clip') cue('pearl')
+          else cue(p.held === heard ? 'climb' : 'slip')
         }
-        return
       }
-      const bw = Math.min((w - gap * 4) / 3, 219)
-      if ((row.steep || !p.height || (!p.doubles && p.height < 5)) && !flat) {
-        const tip = row.steep
-          ? 'Steep · time GO for a faster pull'
-          : p.height
-            ? 'Hit gold for a faster pull'
-            : f.touch
-              ? 'Tap GRIP or wait for GO!'
-              : 'Use A, S, D or click a hold'
-        badge(
-          c,
-          tip,
-          w / 2,
-          base - button / 2 - 25,
-          Math.min(w - 2 * gap, 284),
-          29,
-          deep,
-          p.height ? yellow : cream,
-        )
+      if (!f.reduced && age >= 287 && age < 796) {
+        const tag = stage.project(arms[p.hand].palm, f, 0.097)
+        if (capped || p.feedback === 'perfect') sparkle(c, tag.x, tag.y, age - 287, h * 0.15, 509)
+        else chalk(c, tag.x, tag.y, age - 287, r)
       }
-      for (let j = 0; j < 3; j++) {
-        const safe = j === row.steady,
-          quick = j === row.fast
-        const color = safe || (quick && on) ? aqua : quick ? yellow : deep
-        const title = safe ? 'GRIP' : quick ? (on ? 'GO!' : 'WAIT') : '×'
-        const sub = (f.touch ? '' : ['A  ', 'S  ', 'D  '][j]) + (quick ? fastSize : safe ? '0.5 m' : 'Avoid')
-        action(c, (w * (j + 0.5)) / 3, base, bw, button, title, sub, color)
+      if (pose.shake > 0 && !f.reduced) {
+        const tag = stage.project(arms[1 - p.hand].palm, f, 0.102)
+        chalk(c, tag.x, tag.y, (t + shakeTime - p.wait) % 508, r)
       }
+      climbHud(f, p, previous ? climbingRoute(seed, p.height) : row, on, reset, box)
     },
   }
+}
+
+function chalk(c: CanvasRenderingContext2D, x: number, y: number, time: number, r: number) {
+  const u = time / 509
+  c.save()
+  c.fillStyle = cream
+  c.globalAlpha = 0.75 * (1 - u)
+  for (let i = 0; i < 14; i++) {
+    const dx = (sample(11, i) - 0.5) * 3.3 * r * u
+    const dy = r * u * (1.25 * u - 1.7 * sample(24, i))
+    c.fillRect(x + dx, y + dy, 2 + (i % 3), 2)
+  }
+  c.restore()
 }

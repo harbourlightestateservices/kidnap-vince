@@ -1,7 +1,7 @@
 import './kart-hud.css'
 import { bendAt, kartColors, kartLap, kartTime, lastSector, padLeft, wrongWay } from '../shared/karts'
+import { bankDepth, courseAt, halfStrip, raceWidth } from '../shared/circuit-course'
 import {
-  boostPads,
   gates,
   grid,
   laps,
@@ -15,6 +15,7 @@ import {
 } from '../shared/sim'
 import { sound } from './audio'
 import { kartAudio } from './kart-audio'
+import { keys } from './bindings'
 
 const $ = (id: string) => document.getElementById(id)!
 function label(id: string, value: string) {
@@ -87,11 +88,18 @@ export function kartHUD(w: World, p: Driver, now: number, touch: boolean) {
   const q = roadPoint(p),
     bend = bendAt(q.t),
     boost = padLeft(p, elapsed)
-  const stuck = Math.abs(p.speed) < 1.4 && (q.r > 14.75 || q.r < 7.25)
-  const clear = touch ? 'Tap Reset' : 'R to reset'
+  const layout = courseAt(w)
+  const road = raceWidth(layout, q.t)
+  const stuck = Math.abs(p.speed) < 1.4 && (q.r > road.high - 0.3 || q.r < road.low + 0.3)
+  const clear = touch ? 'Tap Reset' : keys.label('KeyR') + ' to reset'
   let stage = 'cruise',
     fraction = 0
   let cue = bend.inTurn ? 'Hold right + gas' : bend.to < 10 ? 'Right bend ahead' : 'Aim for blue pads'
+  const gold = layout.strips.find((pad) => pad.gold && pad.t > q.t && pad.t - q.t < 15)
+  const bank = layout.banks.find((b) => b.t > q.t && b.t - q.t < 12)
+  if (bank) cue = bank.side > 0 ? 'Keep left · rail' : 'Keep right · rail'
+  if (gold) cue = Math.abs(gold.r - q.r) < 0.55 ? 'Gold · hold line'
+    : gold.r < q.r ? 'Gold boost ▶' : '◀ Gold boost'
   if (p.finish) {
     stage = 'line'
     cue = 'Best lap · ' + ((s?.split.length ? Math.min(...s.split) : p.finish) / 1000).toFixed(2) + ' s'
@@ -117,11 +125,16 @@ export function kartHUD(w: World, p: Driver, now: number, touch: boolean) {
     fraction = s.charge
   } else if (boost > 0) {
     stage = 'turbo'
-    cue = s?.source === 'drift' ? 'Drift boost' : 'Pad boost'
+    cue = s?.source === 'gold' ? 'Gold boost' : s?.source === 'pass' ? 'Slingshot!'
+      : s?.source === 'drift' ? 'Drift boost' : 'Pad boost'
     fraction = boost
   } else if (p.gate >= gates * laps - 1) {
     stage = 'line'
     cue = 'Finish straight'
+  } else if (s?.tow && s.tow.until > elapsed) {
+    stage = 'draft'
+    cue = 'Pull out for boost'
+    fraction = 1
   } else if (s && (s.draft ?? 0) > 0.22) {
     stage = 'draft'
     cue = bend.to < 6 ? 'Pass · turn right' : 'Slipstream'
@@ -135,9 +148,10 @@ export function kartHUD(w: World, p: Driver, now: number, touch: boolean) {
   let pace = ''
   if (sector && !p.finish && elapsed - sector.at < 1550) {
     const d = sector.delta
-    const sign = d === undefined ? '' : d < 0 ? '−' : '+'
-    clock = 'S' + sector.number + '  ' + sign + (Math.abs(d ?? sector.time) / 1000).toFixed(2) + ' s'
-    if (d !== undefined) pace = d <= 0 ? 'faster' : 'slower'
+    const sign = !d ? '' : d < 0 ? '−' : '+'
+    const ms = Math.abs(d ?? sector.time)
+    clock = 'S' + sector.number + '  ' + sign + (ms < 100 ? ms + ' ms' : (ms / 1000).toFixed(2) + ' s')
+    if (d) pace = d < 0 ? 'faster' : 'slower'
   }
   if (hud.dataset.pace !== pace) hud.dataset.pace = pace
   label('lapGate', clock)
@@ -173,13 +187,26 @@ export function kartChart(c: CanvasRenderingContext2D, w: World, p: Driver, aim:
   c.stroke()
   c.fillStyle = '#f8f6dd'
   for (let i = 0; i < 8; i++) c.fillRect(43.4 + (i % 2) * 0.8, -19.8 + 0.95 * i, 0.8, 0.95)
-  for (const pad of boostPads) {
+  const layout = courseAt(w)
+  c.strokeStyle = '#ff9d4f'
+  c.lineWidth = 1.15
+  for (const bank of layout.banks) {
+    c.beginPath()
+    for (let j = 0; j <= 12; j++) {
+      const t = bank.t + bank.half * (j / 6 - 1)
+      const q = track(t, 11 - bank.side * (4.1 - bankDepth(bank, t)))
+      c.lineTo(q.x, q.z)
+    }
+    c.stroke()
+  }
+  for (const pad of layout.strips) {
     const q = track(pad.t, pad.r)
     c.save()
     c.translate(q.x, q.z)
     c.rotate(q.yaw)
-    c.fillStyle = '#2af4ff'
-    c.fillRect(-1.6, -1.25, 3.2, 2.5)
+    c.fillStyle = pad.gold ? '#ffbd20' : '#2af4ff'
+    const r = halfStrip(pad) + 0.18
+    c.fillRect(-r, -1.25, 2 * r, 2.5)
     c.restore()
   }
   if (w.step === 'grid')

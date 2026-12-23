@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { ball, box, group, line, ring, tube } from '../art'
-import { bake, cream, gold, ink, mint, navy, orange, red, sea, tile, white } from './dive-art'
+import { bake, cream, gold, ink, mint, navy, orange, own, red, sea, tile, white } from './dive-art'
 import { tau } from '../../shared/festival/dive-course'
 
 const { PI, sin, cos } = Math
@@ -149,5 +149,45 @@ export function landingConfetti(scene: T.Scene) {
     const u = (ms - 3430) * 0.001
     pieces.position.set(0.196 * cos(u * 5), 4.279 - u * 4.249, 0)
     pieces.rotation.z = 0.062 * sin(u * 7)
+  }
+}
+
+// Three fans of ribbon fired from the edge of the target. Give every
+// streamer its own ballistic arc, but keep the whole salute in one draw.
+export function landingSalute(island: T.Group) {
+  const sparks = 108
+  const geometry = new T.BufferGeometry()
+  const points = new T.BufferAttribute(new Float32Array(sparks * 18), 3).setUsage(T.DynamicDrawUsage)
+  const colors = new Float32Array(sparks * 18)
+  const tint = new T.Color()
+  for (let i = 0; i < sparks; i++) {
+    tint.setHex([gold, red, mint, white, orange][i % 5])
+    for (let j = 0; j < 6; j++) tint.toArray(colors, i * 18 + j * 3)
+  }
+  geometry.setAttribute('position', points)
+  geometry.setAttribute('color', new T.BufferAttribute(colors, 3))
+  const ribbons = own(new T.Mesh(geometry, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })))
+  ribbons.frustumCulled = false
+  island.add(ribbons)
+  return (age: number, reduced: boolean) => {
+    ribbons.visible = !reduced && age >= 2330
+    if (!ribbons.visible) return
+    for (let i = 0; i < sparks; i++) {
+      const fan = i % 3
+      const t = Math.max(0, (age - 2330 - 337 * fan - 16 * (i % 13)) * 0.001)
+      const x = [-6.71, 6.71, 0][fan]
+      const vx = 4.92 * sin(2.4 * i), vy = 10.3 + 2.16 * cos(17.51 * i), vz = 3.1 * cos(i * 2.4)
+      const width = 0.058 * Math.min(1, 10 * t)
+      const near = Math.max(0, t - 0.076)
+      const place = (j: number, sec: number, side: number) =>
+        points.setXYZ(i * 6 + j, x + vx * sec + side * width, sec * (vy - 5.7 * sec), -7.62 + vz * sec)
+      place(0, near, -1)
+      place(1, near, 1)
+      place(2, t, 1)
+      place(3, t, 1)
+      place(4, t, -1)
+      place(5, near, -1)
+    }
+    points.needsUpdate = true
   }
 }

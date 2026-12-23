@@ -265,7 +265,7 @@ class Lounge {
   private brass = new T.Group()
   private lamps = new T.Group()
   private lighting!: T.Mesh
-  private cloth!: T.Mesh
+  private cloth: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>
   private width = 0
   private height = 0
   private backdrop?: T.CanvasTexture
@@ -392,11 +392,14 @@ class Lounge {
     this.backdrop = this.kit.paint(w, h, (c) => lounge(c, w, l.H * density))
     this.scene.background = this.backdrop
   }
-  update(place: Place | undefined, t: number) {
+  update(place: Place | undefined, t: number, blind: number) {
     this.lighting.visible = !!place
     if (place)
       this.lighting.position.set(place.x + sin(place.yaw) * 0.562, 0.001, place.z + cos(place.yaw) * 0.562)
-    this.lampShade.color.setRGB(1, 0.733 + 0.042 * sin(t * 1.88), 0.328)
+    const stakes = clamp((blind - 20) / 100, 0, 1)
+    this.lampShade.color.setRGB(1, 0.733 - 0.36 * stakes + 0.042 * sin(t * 1.88), 0.328)
+    // Green baize cools toward midnight blue as blind levels rise.
+    this.cloth.material.color.setRGB(1 - 0.28 * stakes, 1 - 0.45 * stakes, 1)
   }
 }
 
@@ -538,7 +541,7 @@ export class PokerRoom {
   draw(l: Layout, f: Frame, read: Reading): Sight {
     const { lens, players, scene, chips, hands } = this,
       d = f.event.data
-    const { hero, rivals } = chairOrder(d, f.me)
+    const { hero, rivals } = chairOrder(d, f.me, f.follow)
     const show = d.phase === 'show',
       award = show ? d.seats.findIndex(winning) : -1
     const seats: SeatLabel[] = []
@@ -547,7 +550,7 @@ export class PokerRoom {
     for (const a of players.values()) a.root.visible = false
     const places = rivals.map((_, k) => lens.chair(rivals.length, k))
     const watch = places[rivals.indexOf(show ? award : d.turn)]
-    this.lounge.update(watch, f.reduced ? 0 : f.time * 0.001)
+    this.lounge.update(watch, f.reduced ? 0 : f.time * 0.001, d.blind)
     chips.begin()
     const tray = this.board.draw(lens, f, chips, read)
     const deck = lens.felt(l.mid - l.board.size * 3.26, l.board.y + 0.38 * l.board.size)
@@ -557,10 +560,10 @@ export class PokerRoom {
     this.deck.visible = l.board.size * 3.72 < l.mid
     this.deck.scale.setScalar(deckScale)
     if (this.deck.visible) chips.shadow(deck.x, deck.z, deckScale)
-    const potTag = { x: l.mid, y: l.board.y - l.board.size * 0.792 - (l.wide ? 6 : 12) }
+    const potTag = { x: l.mid, y: l.potY }
     const amount = show ? d.paid : pot(d)
     const offset = Math.min(l.w * 0.28, Math.max(l.wide ? 65 : 79, l.board.size * 1.26))
-    const stake = lens.felt(l.mid, potTag.y + l.board.size * 0.168)
+    const stake = lens.felt(l.mid, l.chipsY + l.board.size * 0.168)
     const radius = Math.min(0.047, stake.unit * l.board.size * 0.216)
     const collected = show ? (f.reduced ? 1 : smoothstep(f.time - d.since, 290, 928)) : 0
     const size = clamp(Math.ceil(Math.sqrt(amount) * 0.58), 1, 16)
@@ -626,7 +629,11 @@ export class PokerRoom {
         players.set(i, player)
       }
       player.root.visible = true
-      player.draw(f, p, watch === p ? undefined : watch)
+      const toss = player.draw(f, p, watch === p ? undefined : watch)
+      if (toss > 0.025 && d.seats[i].stack) {
+        const flip = point(p, -0.214 - 0.042 * toss, 0.483)
+        chips.pile(flip.x, flip.z, 0.043, 1, 2, 0.16 + 0.31 * toss, (f.time - d.since) * 0.019)
+      }
       const stack = point(p, -0.229, 0.553)
       const shadow = point(p, 0, 0.36)
       chips.shadow(shadow.x, shadow.z, 0.485, 0.182)

@@ -173,15 +173,17 @@ export class Lot {
     this.box(lamp, 0, 0.217, -1.389, 1.62, 0.019, 0.071)
     this.box(ink, 0, 3.025, -0.16, 3.35, 0.23, 0.38)
     this.box(lamp, 0, 2.892, -0.22, 2.7, 0.069, 0.21)
-    if (!open) this.box(ink, 0, 1.53, -0.077, 3, 2.8, 0.16)
+    if (!open) this.box(0x846044, 0, 1.53, -0.077, 3, 2.8, 0.16)
     for (const s of sides) {
       this.box(accent, s * 1.504, 1.56, -0.18, 0.17, 3.1, 0.348)
       if (open) continue
+      const first = this.b.parts[0].length
       this.box(glass, s * 0.7, 1.526, -0.172, 1.31, 2.52, 0.062)
       this.box(pane, s * 0.7, 2.48, -0.21, 1.27, 0.533, 0.023)
       this.box(iron, s * 0.7, 2.14, -0.223, 1.314, 0.081, 0.095)
       this.box(accent, s * 0.7, 0.62, -0.222, 1.314, 0.095, 0.073)
       this.box(ivory, s * 0.164, 1.432, -0.26, 0.074, 0.69, 0.118)
+      this.b.panel(first, this.x, this.z, s * Math.sign(this.cos))
     }
   }
   windows(x: number, y: number, d: number, w: number, h: number, n: number, frame = ink) {

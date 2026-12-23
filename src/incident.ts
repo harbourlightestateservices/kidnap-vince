@@ -2,6 +2,7 @@ import {artist,answer,sample} from '../shared/streetActs'
 import {dressArtist} from './streetBuskers'
 import {pluck,streetSpeech} from './audio'
 import {profession,walkPaces} from '../shared/locals'
+import { shelter } from '../shared/weather'
 import * as T from 'three'
 import { names } from '../shared/data'
 import { disposeMs, snapMs, type Incident } from '../shared/incident'
@@ -9,6 +10,7 @@ import { dist, pavement, pi, toward, type World } from '../shared/sim'
 import type { Actor } from './actors'
 import { ball, box, group, line, ring } from './art'
 import { StreetPerson } from './street-people'
+import { carryHeight, carryStep, pressDepth } from './rescue-motion'
 import './incident.css'
 
 const ease = T.MathUtils.smoothstep
@@ -103,6 +105,8 @@ function buildPhone(cam: T.PerspectiveCamera) {
 }
 
 export class IncidentView {
+  private shoulder = new T.Vector3()
+  private knee = new T.Vector3()
   private strum=-1
   private canine?:ReturnType<typeof dressArtist>
   private models: StreetPerson[][] = []
@@ -147,6 +151,7 @@ export class IncidentView {
         row.push(m)
       }
       m.root.visible = true
+      m.root.rotation.set(0, 0, 0)
       m.hips.rotation.set(0, 0, 0)
       return m
     }
@@ -158,19 +163,21 @@ export class IncidentView {
       m.root.position.set(a.x, pavement(a) ? 0.15 : 0.012, a.z)
       m.root.rotation.y = pi - a.yaw
       const hold=(a.pause??0)>now
+      const listening=hold&&!a.routine
       const phase=role?t*.57+role:t*(w.city?walkPaces[profession(w,a.id)]*.845:1)+a.id
-      const cheer=hold&&w.people.some(p=>(p.dance??0)>now&&dist(p,a)<4)
+      const cheer=listening&&w.people.some(p=>(p.dance??0)>now&&dist(p,a)<4)
       const closeUp=!reduced&&!q&&!w.raid&&dist(a,cam.position)<7
       const age=hold?26000-((a.pause??0)-now):0
       const wave=closeUp&&hold?(cheer?1:Math.max(0,Math.sin(pi*Math.max(0,Math.min(1,age/1020))))*.73):0
-      const talk=closeUp&&hold&&!cheer?Math.max(0,Math.min(1,(age-540)/530,((a.pause??0)-now)/600)):0
+      const talk=closeUp&&listening&&!cheer?Math.max(0,Math.min(1,(age-540)/530,((a.pause??0)-now)/600)):0
       const game=role?w.city?.acts?.[subject]:undefined
       const cue=game?.id===a.id?(role===11?answer(game):game.pattern[sample(game,now)]??-1):-1
-      const habit=role||hold||q||w.raid?undefined:a.routine
+      const habit=role||listening||q||w.raid?undefined:a.routine
       const greeting=habit==='cheer'||habit==='wave'? .79 :wave
       const brisk=habit&&habit!=='walk' ? 0 : .86
       m.pose(phase,role||hold||q&&a.id>=0||reduced?0:brisk,habit==='phone'?1:0,
-        habit==='phone'?.34:0,0,0,greeting,cheer||habit==='cheer',role,cue,habit,talk)
+        habit==='phone'?.34:0,0,0,greeting,cheer||habit==='cheer',role,cue,habit,talk,
+        !role && !q && !w.raid && a.order === undefined ? shelter(w.city?.clock, a.id) : undefined, a.bag)
       if(closeUp)m.express(a.id,now,hold ? streetSpeech(a.id) : 0)
       if(role===11)this.canine?.(phase,cue)
       if(role===9&&!game&&!q&&!w.raid&&dist(a,cam.position)<15){
@@ -209,10 +216,9 @@ export class IncidentView {
         m.shins[1].rotation.x = 0.84
       }
     } else if (lead && q.carrying) {
-      if (subject === q.lead) cam.rotation.x = Math.max(-0.18, cam.rotation.x)
-      this.carry(q, m, w, now)
+      this.carry(q, m, w, now, subject === q.lead, reduced, actors[q.lead])
     } else if (q.phase === 'revive') {
-      m.torso.rotation.x += 0.039 * Math.sin(t)
+      m.torso.rotation.x += lead ? (reduced ? 0 : -pressDepth(now) * 1.49) : 0.039 * Math.sin(t)
       m.shins[0].rotation.x = 0.49
       m.thighs[0].rotation.x = -0.26
     }
@@ -233,47 +239,46 @@ export class IncidentView {
       this.phone.pose(now - q.until + snapMs, reduced)
       return
     }
-    if (q.lead === subject && (wrestling || q.phase === 'revive')) {
-      cam.position.set(lead.x, wrestling ? 1.43 : 1.18, lead.z)
-      cam.lookAt(q.x, wrestling ? 1.04 : 0.32, q.z)
-    }
-    if (q.phase === 'recover') return
-    for (const i of [q.lead, ...q.helpers]) {
-      const a = actors[i],
-        g = people[i]
-      if (!a?.j.head || !g.visible) continue
-      const b = a.j,
-        push = 0.06 * Math.sin(t * 1.6)
-      if (!q.carrying) {
-        g.rotation.y = pi - toward(w.people[i], q)
-        b.chest.rotation.x = wrestling ? 0.24 : 0.58 + push
-        if (!wrestling) a.model.position.y = -0.56
-      }
-      for (const d of ['L', 'R']) {
-        b['upper_arm' + d].rotation.x = q.carrying ? -1.1 : wrestling ? -1.21 + push : -0.38 - push
-        b['forearm' + d].rotation.x = q.carrying ? -0.84 : -0.34
-        if (!wrestling && !q.carrying) {
-          b['thigh' + d].rotation.x = -1.15
-          b['shin' + d].rotation.x = 2.37
-        }
-      }
+    if (q.lead === subject && wrestling) {
+      cam.position.set(lead.x, 1.43, lead.z)
+      cam.lookAt(q.x, 1.04, q.z)
+    } else if (q.lead === subject && q.phase === 'revive') {
+      const yaw = toward(lead, q), gap = Math.min(0.68, dist(lead, q))
+      const x = q.x - 0.355 * Math.cos(yaw), z = q.z - 0.355 * Math.sin(yaw), y = m.root.position.y + 0.384
+      cam.position.set(x - gap * Math.sin(yaw), y + 0.76, z + gap * Math.cos(yaw))
+      cam.lookAt(x, y, z)
     }
   }
 
-  private carry(q: Incident, m: StreetPerson, w: World, now: number) {
+  private carry(q: Incident, m: StreetPerson, w: World, now: number, own: boolean, reduced: boolean, actor: Actor) {
     const p = w.people[q.lead],
       bin = q.bin
     const k = bin ? ease(now, q.until - disposeMs + 220, q.until - 240) : 0
     const yaw = bin ? toward(p, bin) : p.yaw
-    const x = p.x + Math.sin(yaw) * 0.51,
-      z = p.z - Math.cos(yaw) * 0.51
+    const step = carryStep(p.speed, now, reduced)
+    // Follow the actual animated grip, including uneven ground and stride.
+    // Use a body-relative rest position if the carrier's mesh has not loaded.
+    const grip = this.shoulder.set(p.x + Math.sin(yaw) * 0.36, 0.955 + 0.027 * step, p.z - Math.cos(yaw) * 0.36)
+    if (!own && actor?.j.handL && actor.j.handR) {
+      actor.j.handL.getWorldPosition(grip)
+      grip.lerp(actor.j.handR.getWorldPosition(this.knee), 0.5)
+    }
+    const x = grip.x + Math.sin(yaw) * 0.124, z = grip.z - Math.cos(yaw) * 0.124
     m.root.rotation.y = pi / 2 - yaw
     m.root.position.set(mix(x, bin?.x ?? x, k), 0, mix(z, bin?.z ?? z, k))
-    m.hips.position.y = 1.03 + 1.17 * Math.sin(pi * k) - 0.47 * k
+    m.hips.position.y = (mix(grip.y + 0.079, 0.56, k) + 1.032 * Math.sin(pi * k)) / m.root.scale.y
     m.thighs[1].rotation.x = 0.24
-    m.head.rotation.x = -0.22
+    m.head.rotation.x = -0.22 + 0.07 * step
     m.torso.rotation.x = 0.14
-    if (bin) {
+    if (own && !bin) {
+      // The near sleeve rests in the left hand. The chest sits farther
+      // forward on broader builds so the fingers stay outside the jacket.
+      const depth = 0.585 + 0.344 * m.root.scale.x
+      m.root.position.set(0, carryHeight(step), -depth).applyQuaternion(this.cam.quaternion).add(this.cam.position)
+      m.root.quaternion.copy(this.cam.quaternion)
+      m.root.rotateY(pi / 2)
+      m.hips.position.y = 0
+    } else if (bin && own) {
       this.cam.position.set(p.x, 2.12, p.z)
       this.cam.lookAt(bin.x, 1.45, bin.z)
     }

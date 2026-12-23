@@ -52,7 +52,7 @@ export class Gym implements Body {
     this.row = rowing(this)
     this.wall = wallBalls(this)
   }
-  draw(f: GymFrame, s: Station | undefined, t: number) {
+  draw(f: GymFrame, s: Station | undefined, t: number, aim?: { x: number; y: number }) {
     const { cam } = this
     cam.aspect = f.w / f.h
     if (!s) {
@@ -70,7 +70,7 @@ export class Gym implements Body {
     this.box.draw(f, s?.type === 'box' ? s : undefined, t)
     this.lift(f, s?.type === 'bench' ? s : undefined, t)
     this.row(f, s?.type === 'row' ? s : undefined, t)
-    this.wall(f, s?.type === 'wall' ? s : undefined, t)
+    this.wall(f, s?.type === 'wall' ? s : undefined, t, aim)
     cam.updateProjectionMatrix()
     f.gl.setViewport(0, 0, f.w, f.h)
     f.gl.render(this.scene, cam)

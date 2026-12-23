@@ -1,4 +1,5 @@
 import { Cockpit, Promenade } from './bumper-cab'
+import { StrikeSparks, tireSlip } from './bumper-effects'
 import * as T from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { ball, box, group, line, ring, shade, tube } from '../art'
@@ -363,6 +364,7 @@ class Kart {
     const hurt = 1 - clamp((t - (q.hurt ?? -9000)) / 416)
     const spin = q.hurt === undefined ? 0 : Math.sin((t - q.hurt) * 0.02) * hurt
     const cheer = this.seat === f.event.data.winner ? won : 0
+    const skid = reduced ? 0 : tireSlip(q, t)
     this.body.visible = !own
     this.root.rotation.y = -this.yaw + (reduced ? 0 : age * tau * 0.885 + spin * 0.282)
     this.shadow.visible = alive
@@ -374,7 +376,7 @@ class Kart {
       : (turbo ? -0.084 : guard ? -0.061 : 0.012 * sway) + spin * 0.117 + age * 0.566
     this.body.rotation.z = reduced
       ? 0
-      : clamp(this.turn * 0.074 + spin * 0.188 + Math.sin(Math.PI * age) * 0.62, -0.75, 0.75)
+      : clamp(this.turn * 0.074 + skid * 0.087 + spin * 0.188 + Math.sin(Math.PI * age) * 0.62, -0.75, 0.75)
     const observer = f.event.data.cars[target]
     const dx = q.x - observer.x,
       dz = q.z - observer.z
@@ -383,7 +385,7 @@ class Kart {
     if (this.body.visible)
       this.driver.draw(
         reduced ? 0 : t * 0.001,
-        reduced ? 0 : this.turn,
+        reduced ? 0 : clamp(this.turn + skid * 0.59, -1, 1),
         turbo ? 1 : guard ? -0.76 : spin,
         cheer,
         dx * dx + dz * dz < (f.low ? 12 : 49),
@@ -420,9 +422,11 @@ export class BumperScene {
   private height = 0
   private cab: Cockpit
   private pier: Promenade
+  private sparks: StrikeSparks
   constructor(f: BasinFrame) {
     this.arena = new Basin(this.scene, this.kit, f.low)
     this.pier = new Promenade(this.scene, this.kit, f.low)
+    this.sparks = new StrikeSparks(this.scene, this.kit)
     this.karts = f.event.data.cars.map((_, i) => new Kart(this.scene, this.kit, f, i))
     this.cab = new Cockpit(this.scene, this.kit)
     this.scene.fog = new T.Fog(0x9875a3, 20, 68)
@@ -453,10 +457,11 @@ export class BumperScene {
     this.last = t
     const victory = d.finish ? smooth((t - d.finish + victoryMs) / 1045) : 0
     this.arena.draw(f)
-    this.pier.draw(f)
+    this.sparks.draw(d.events, t, f.reduced, f.low)
     for (const kart of this.karts) kart.draw(f, d.cars[kart.seat], dt, target, victory)
     const cart = this.karts[target]
     this.cab.draw(f, this.camera, this.location(target), cart.yaw, d.cars[target].wheel ?? cart.turn, target)
+    this.pier.draw(f, this.camera.position)
     f.gl.render(this.scene, this.camera)
   }
   dispose() {

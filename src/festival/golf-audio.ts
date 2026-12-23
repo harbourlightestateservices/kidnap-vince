@@ -51,5 +51,16 @@ export function golfImpact(cue: Contact | 'putt', strength = 1, delay = 0) {
   } else if (cue === 'spring') {
     note(513, 1256, 0.608, 0.116)
     note(1248, 374, 0.28, 0.148, 0.084)
+  } else if (cue === 'ramp') {
+    note(226, 840, 0.48, 0.133, 0, 'triangle')
+    note(618, 1396, 0.26, 0.225, 0.036)
+  } else if (cue === 'land') {
+    note(128, 64, 0.55, 0.126, 0, 'triangle')
+    note(381, 216, 0.33, 0.063)
+  } else if (cue === 'ice') {
+    note(923, 1066, 0.31, 0.216)
+    note(1391, 1606, 0.18, 0.19, 0.059)
+  } else if (cue === 'sand') {
+    note(106, 72, 0.51, 0.212, 0, 'triangle')
   } else if (cue === 'splash') sound('splash')
 }

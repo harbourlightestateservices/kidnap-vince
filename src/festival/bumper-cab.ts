@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { box, ball, group, line, ring, tube } from '../art'
 import { boosting, bracing, braceWindow, tideStarts, island } from '../../shared/festival/bumper'
+import { tireSlip } from './bumper-effects'
 import {
   rubber,
   steel,
@@ -149,20 +150,29 @@ export class Cockpit {
     const surge = burst ? smooth(car.turbo - t, 0, 142) : 0
     const age = clamp(t - (car.hurt ?? -3000), 0, 400)
     const hit = reduced ? 0 : Math.sin(age * 0.036) * (1 - age / 400) ** 2
-    const pitch = !reduced ? hit * 0.031 + surge * 0.021 - lean * 0.028 : 0
+    const skid = reduced ? 0 : tireSlip(car, t)
+    let rebound = 0
+    if (!reduced) {
+      for (const e of f.event.data.events) {
+        if ((e.from !== id && e.to !== id) || e.kind === 'charge' || e.kind === 'tide') continue
+        const age = (t - e.at) / 230
+        if (age >= 0 && age < 1) rebound = Math.sin(age * Math.PI * 2) * (1 - age)
+      }
+    }
+    const pitch = !reduced ? hit * 0.031 + surge * 0.021 - lean * 0.028 - rebound * 0.033 : 0
     const bounce = reduced ? 0 : Math.cos(t * 0.023) * clamp(speed / 8) * 0.004
     const narrow = clamp((1.29 - w / h) / 0.8)
     this.shell.position.copy(pos)
     this.shell.position.y += bounce
     this.shell.rotation.y = -yaw
-    this.shell.rotation.z = reduced ? 0 : steer * 0.012
+    this.shell.rotation.z = reduced ? 0 : steer * 0.012 + skid * 0.044
     const paint = this.nose.material as T.MeshStandardMaterial
     paint.color.setHex(paintOf(id))
     paint.emissive.setHex(guard ? amber : 0)
     paint.emissiveIntensity = guard ? 0.22 + guard * 0.24 : 0
     this.number.material.map = this.decals[id]
     this.tilt.position.y = 0.944 + 0.014 * hit - 0.012 * lean
-    this.tilt.position.z = -0.438 - 0.028 * lean
+    this.tilt.position.z = -0.438 - 0.028 * lean + 0.03 * rebound
     this.swivel.rotation.z = -steer * 0.851
     this.shell.updateMatrixWorld(true)
     this.hands.forEach((hand, j) => {
@@ -185,7 +195,7 @@ export class Cockpit {
     camera.rotation.set(
       -0.211 + 0.064 * narrow + pitch,
       -yaw - (reduced ? 0 : 0.044 * steer),
-      reduced ? 0 : hit * 0.059 + steer * 0.017,
+      reduced ? 0 : hit * 0.059 + steer * 0.017 + skid * 0.026,
       'YXZ',
     )
     camera.aspect = w / h
@@ -314,12 +324,17 @@ export class Promenade {
     )
     this.blanket.position.y = 0.25
   }
-  draw(f: BasinFrame) {
+  draw(f: BasinFrame, eye: T.Vector3) {
     this.sky.material.uniforms.night.value = smooth(f.time, 0, 46000)
     this.flag.visible = f.time >= tideStarts && !f.event.data.finish
     if (this.flag.visible) {
       const spot = island(f.event.data)
       this.flag.position.set(spot.x, 0, spot.z)
+      // The marker floats at eye height. Stow it before it can pass
+      // through the windscreen, leaving the painted safe zone in view.
+      const distance = Math.hypot(eye.x - spot.x, eye.z - spot.z)
+      this.diamond.visible = distance > 1.2
+      this.diamond.scale.setScalar(smooth(distance, 1.2, 2.4))
       this.diamond.position.y = f.reduced ? 1.55 : 1.55 + 0.15 * Math.sin(f.time / 291)
       this.diamond.rotation.y = f.reduced ? 0 : f.time * 0.003
       this.blanket.scale.set(spot.r, 1, spot.r)

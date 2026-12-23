@@ -35,6 +35,14 @@ export class LocalRoom {
   private timer = 0
   private saves = new Autosave()
   private paused = false
+  private suspended = false
+  setScreenReady(ready: boolean) {
+    if (this.suspended === !ready) return
+    this.suspended = !ready
+    this.last = performance.now()
+    this.dirty = true
+    if (!ready) this.save(true)
+  }
   private dirty = true
   private closed = false
   readonly local = true
@@ -85,7 +93,8 @@ export class LocalRoom {
     const studying = this.training !== undefined && !!this.readingGuide?.()
     if (studying !== this.studying) this.dirty = true
     this.studying = studying
-    const step = this.paused || studying || document.hidden ? 0 : Math.min(180, ts - this.last)
+    const waiting = studying || this.suspended || document.hidden
+    const step = this.paused || waiting ? 0 : Math.min(180, ts - this.last)
     this.last = ts
     if (!step && !this.dirty) return
     if (!this.dirty && g.s.phase === 'LOBBY') return
@@ -93,7 +102,7 @@ export class LocalRoom {
     const i = g.s.players.findIndex((p) => p.online)
     const complete = this.training !== undefined && practiceComplete(g.s, this.training, i)
     const speed =
-      complete || this.paused || studying || this.tutorial?.page === finishPage ? 0 : g.s.fastMode ? 8 : 1
+      complete || this.paused || waiting || this.tutorial?.page === finishPage ? 0 : g.s.fastMode ? 8 : 1
     const target = g.now + step * speed
     while (g.now < target) g.advance(Math.min(target, g.now + 40))
     if (this.training !== undefined && practiceComplete(g.s, this.training, i)) this.paused = true
@@ -126,7 +135,7 @@ export class LocalRoom {
       this.dirty = true
       return
     }
-    if (type !== 'act' || this.paused || !msg || msg.type === 'exit') return
+    if (type !== 'act' || this.paused || (this.suspended && this.game.s.phase !== 'LOBBY') || !msg || msg.type === 'exit') return
     this.game.input('local', msg as GameInput, 0)
     this.dirty = true
   }

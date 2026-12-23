@@ -1,14 +1,13 @@
 import * as T from 'three'
 import { clouds } from './sky-maps'
 import type { World } from '../shared/sim'
+import { dayProgress, weatherFront, type StreetClock } from '../shared/weather'
 
 const { sin, cos, min } = Math
 const { lerp, smoothstep, clamp } = T.MathUtils
 
-// Daylight follows scored stops. Detours and map votes never change the
-// hour and a reconnect starts in the right part of the evening.
 export function daylightProgress(w: World) {
-  return w.city ? clamp(w.city.done.length / w.city.target, 0, 1) : w.stop === 9 ? 1 : 0
+  return w.city ? dayProgress(w.city) : w.stop === 9 ? 1 : 0
 }
 
 const seasons = [
@@ -39,11 +38,12 @@ export class Daylight {
   lamps = 0
   rain = 0
   wetness = 0
+  front = 0
   aurora = 0
   sunPower = 0
   skyPower = 0
 
-  update(target: number, season: number, ms: number) {
+  update(target: number, season: number, ms: number, time?: StreetClock) {
     // Avoid jumping from the afternoon to a full sunset when a short
     // itinerary advances. Reduced motion and a fresh join use the final hue.
     const dt = Math.max(0, ms - this.last)
@@ -57,11 +57,11 @@ export class Daylight {
     const night = (this.night = smoothstep(p, 0.714, 0.988))
     this.gold = warm * (1 - night)
     this.lamps = smoothstep(p, 0.478, 0.832)
-    // Tie the passing shower to route progress. Late arrivals see the same
-    // wet streets and clearing sky even if their animation clocks differ.
+    // Scenes without a street clock retain their authored spring shower.
+    this.front = weatherFront(time)
     const shower = season === 3 ? smoothstep(p, 0.124, 0.289) : 0
-    this.rain = shower * (1 - smoothstep(p, 0.376, 0.5))
-    this.wetness = shower * (1 - smoothstep(p, 0.477, 0.768))
+    this.rain = time && season === 3 ? this.front : shower * (1 - smoothstep(p, 0.376, 0.5))
+    this.wetness = time && season === 3 ? weatherFront(time, true) : shower * (1 - smoothstep(p, 0.477, 0.768))
     this.aurora = season === 2 ? night : 0
     // Keep the bright disc just above the peaks at two thirds of the route.
     const angle = lerp(height, -0.103, set)
@@ -92,6 +92,14 @@ export class Daylight {
       this.sky.lerp(a.setHex(0xb4cfe5), this.rain)
     }
     this.sunPower = lerp(lerp(2.485, 1.92, warm), 0.82, night) * (1 - 0.48 * this.rain)
+    if (this.front && season !== 3) {
+      const weight = this.front * (1 - night * 0.77) * (season === 1 ? 0.19 : 0.43)
+      this.haze.lerp(a.setHex(season === 2 ? 0xd2e1ed : 0xbeced0), weight)
+      this.blue.lerp(this.haze, weight)
+      this.horizon.lerp(this.haze, weight)
+      this.cloud.lerp(this.haze, weight)
+      this.sunPower *= 1 - weight * 0.77
+    }
     this.skyPower = lerp(lerp(1.768, 1.604, warm), 1.365, night)
   }
 }

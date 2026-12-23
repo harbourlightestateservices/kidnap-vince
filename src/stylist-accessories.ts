@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { PersonalStyle } from '../shared/style'
 import { swatches } from './stylist-colors'
 import { hasCap, sculpts } from './stylist-mesh'
-import { box, tube } from './art'
+import { wristPiece } from './stylist-wrist'
 
 export type XYZ = [number, number, number]
 type Add = (bone: string, x: number, y: number, z: number) => T.Group
@@ -28,8 +28,8 @@ export class Pieces {
         if (i && j) this.tris.push(k - n - 2, k - 1, k, k - n - 2, k, k - n - 1)
       }
   }
-  oval(c: number, x: number, y: number, z: number, w: number, h = w, d = w) {
-    this.grid(c, 12, 8, (u, v) => [
+  oval(c: number, x: number, y: number, z: number, w: number, h = w, d = w, sides = 12, rings = 8) {
+    this.grid(c, sides, rings, (u, v) => [
       x + w * cos(tau * u) * sin(v * PI),
       y + h * cos(v * PI),
       z + d * sin(tau * u) * sin(v * PI),
@@ -159,10 +159,104 @@ function hairstyle(g: Pieces, name: string, s: PersonalStyle, color: number) {
       )
     }
   }
+  if (s.cut === 6) {
+    // The part sits off centre. The short half hugs the temple and the
+    // longer locks sweep across the forehead, then back behind the ear.
+    for (const side of signs) {
+      for (let i = 0; i <= 9; i++) {
+        const t = i / 9, rise = sin(t * PI * 0.76)
+        const y = yTop - 51 + rise * 55
+        const z = 110 - t * 141
+        const start = -33 + 7 * t
+        const sweep = side > 0 ? 1 : 0.49
+        const path: XYZ[] = [
+          [start, y - 8, z - 5],
+          [start + side * 21 * sweep, y + 5, z + 2],
+          [side * 39, y - 9, z + 2 - 4 * t],
+          [side * 73, y - 32, z - 29],
+          [side * 81, y - 52, z - 56],
+          [side * 77, y - 68, z - 67],
+        ]
+        g.stroke(shade(color, 0.84 + 0.048 * (i % 7)), path, t => 0.3 + 10 * (1 - t ** 4))
+      }
+    }
+  }
+  if (s.cut === 7) {
+    for (let j = 0; j < 20; j++) {
+      const a = tau * j / 20
+      const path = [0.04, 0.23, 0.425, 0.609, 0.752].map(t => crown(a + t * 0.13, t))
+      path.push([15 * sin(a), yTop, -29 + 11 * cos(a)])
+      g.stroke(shade(color, 0.82 + 0.34 * (j % 2)), path, t => 2.7 * sin(PI * t) + 0.6, 8)
+    }
+    g.oval(color, 0, yTop + 19, -35, 39, 32, 33)
+    for (let j = 0; j < 6; j++) {
+      const a = tau * j / 6
+      g.stroke(shade(color, 0.79 + (j % 3) * 0.19), [
+        [18 * sin(a), yTop - 4, -34 + 20 * cos(a)],
+        [37 * sin(a), yTop + 18, -34 + 32 * cos(a)],
+        [31 * sin(a + 0.47), yTop + 35, -34 + 23 * cos(a + 0.47)],
+        [5 * sin(a + 0.74), yTop + 47, -34 + 10 * cos(a + 0.74)],
+      ], 6, 9)
+    }
+    g.hoop(swatches.metal[s.metal], a => [34 * sin(a), yTop + 2, -34 + 25 * cos(a)], 3.3)
+  }
+  if (s.cut === 8) {
+    for (const d of signs) {
+      // Long layered waves at the nape. Keep the lobes clear for earrings.
+      for (let i = 0; i < 9; i++) {
+        const a = d * (1.834 + i * 0.151), length = 36 * cos(a) + 7 * sin(i)
+        const [x, , z] = crown(a, 0.07)
+        g.stroke(shade(color, 0.98 + 0.23 * cos(1.93 * i)), [
+          crown(a, 0.641), crown(a, 0.335),
+          [x * 1.012, 172, z - 6],
+          [x * 1.115, 134, z + 2],
+          [x * 1.027, 108, z - 15],
+          [x * 1.18, 90 + 0.73 * length, z - 3],
+          [x * 1.09, 72 + length, z + 12],
+        ], t => 0.28 + 12 * (1 - t ** 5), 13)
+      }
+      for (let i = 0; i < 7; i++) {
+        const z = 109 - 15 * i, y = yTop - 52 + 7 * i
+        g.stroke(shade(color, 0.87 + 0.061 * i), [
+          [d * 6, y - 4, z - 6], [d * 25, y + 12, z + 4],
+          [d * 52, y + 9, z + 8], [d * 78, y - 21, z - 9],
+          [d * 76, y - 52, z - 31], [d * 96, y - 79, z - 41],
+          [d * 92, y - 89, z - 63],
+        ], t => 0.2 + (14 + i % 3) * (1 - t ** 4), 12)
+      }
+    }
+  }
 }
 
 function whiskers(g: Pieces, name: string, choice: number, c: number) {
   if (choice < 4) return
+  if (choice === 6 || choice === 8) {
+    // Follow the upper lip. Preserve Brandon's open jaw and visible teeth.
+    const z = name === 'Brandon' ? 128 : 132
+    for (const d of signs) {
+      const path: XYZ[] = [[d, 111, z], [d * 13, 114, z - 2], [d * 29, 109, z - 7]]
+      if (choice === 6) path.push(
+        [d * 49, 103, z - 13], [d * 63, 109, z - 17],
+        [d * 60, 121, z - 16], [d * 52, 119, z - 14], [d * 53, 114, z - 14],
+      )
+      else path.push([d * 43, 108, z - 11], [d * 55, 116, z - 21])
+      g.stroke(c, path, t => 0.35 + 8.1 * (1 - t ** 1.59), 20)
+      g.stroke(shade(c, 1.51), path.map(([x, y, z], i) => [x, y + 2, z + Math.max(0, 7 - i)]),
+        t => 0.37 + 1.12 * (1 - t), 16)
+    }
+    if (choice === 6) return
+  }
+  if (choice === 8) {
+    const base = name === 'Brandon' ? 34 : name === 'Vince' ? 51 : 64
+    for (let i = -4; i <= 4; i++) {
+      const x = 4 * i
+      g.stroke(shade(c, 0.97 + 0.2 * sin(i)), [
+        [x, base + 3, 99], [x, base - 5, 111], [0.92 * x, base - 20, 115],
+        [0.53 * x, 0.38 * base, 113], [0.12 * x, 12 + abs(i), 102],
+      ], t => 0.3 + 5.7 * (1 - t ** 3), 9)
+    }
+    return
+  }
   const n = choice === 4 ? 7 : 20
   for (let i = -n; i <= n; i++) {
     const u = i / 20,
@@ -170,6 +264,13 @@ function whiskers(g: Pieces, name: string, choice: number, c: number) {
     const x = sin(u * 1.35) * (64 + 18 * a * a)
     const y = (name === 'Brandon' ? 34 : name === 'Vince' ? 55 : 68) + (name === 'Brandon' ? 96 : 65) * a * a
     const z = 108 - 78 * a * a
+    if (choice === 7) {
+      g.stroke(shade(c, 0.96 + 0.123 * sin(i * 1.53)), [
+        [x, y + 6, z - 12], [x, y, z + 1], [x * 0.96, y - 9, z - 5],
+        [x * 0.91, y - 14, z - 16],
+      ], t => 5.8 * (1 - t ** 5) + 0.32, 5)
+      continue
+    }
     const length = 34 + 3 * sin(i * 11) - 7 * a
     g.stroke(
       shade(c, 0.95 + 0.19 * sin(i * 4)),
@@ -190,6 +291,23 @@ function headwear(g: Pieces, choice: number, c: number, metal: number) {
   if (choice < 2) return
   const seam = shade(c, 1.36),
     dark = shade(c, 0.47)
+  if (choice === 9) {
+    const flat = (a: number, t: number): XYZ => {
+      const r = (1 + 0.153 * sin(t * PI * 2)) * cos(t * PI / 2)
+      return [98 * sin(a) * r, 202 + t * 102 - 14 * r * cos(a), 19 + 121 * r * cos(a) - 31 * t]
+    }
+    g.grid(dark, 26, 3, (u, t) => [94 * sin(u * tau), 191 + 24 * t, 8 + 111 * cos(u * tau)])
+    g.grid(c, 40, 15, (u, t) => flat(tau * u, t))
+    for (let i = 0; i < 6; i++) {
+      g.stroke(seam, Array.from({ length: 15 }, (_, j) => flat(i * PI / 3, j / 14)), 1.7, 17)
+    }
+    g.grid(dark, 28, 4, (u, v) => {
+      const x = u * 2 - 1
+      return [94 * x, 202 - 16 * x * x - 7 * v, 86 + 82 * v - x * x * (47 + 73 * v)]
+    })
+    g.oval(metal, 0, 305, -12, 7, 4, 7)
+    return
+  }
   if (choice === 7) {
     // Pilot cap with a braided cord and a raised anchor badge.
     const crown = (a: number, t: number): XYZ => {
@@ -349,16 +467,18 @@ function frames(g: Pieces, choice: number, trim: number) {
   if (choice < 2) return
   const aviator = choice === 4,
     clear = choice === 2,
-    sporty = choice === 5
+    sporty = choice === 5,
+    wing = choice === 6
   const frame = choice === 3 ? 0x371f32 : sporty ? 0x212433 : trim
   for (const side of signs) {
     const point = (a: number, t = 1): XYZ => {
       const power = aviator ? 0.79 : sporty ? 0.44 : 1
       const f = (x: number) => Math.sign(x) * Math.pow(abs(x), power)
-      const x = side * (37 + t * (clear ? 26 : 30) * f(cos(a)))
+      const lift = wing ? t * Math.max(0, cos(a - 0.45)) ** 5 : 0
+      const x = side * (37 + t * (clear ? 26 : 30) * f(cos(a)) + 12 * lift)
       return [
         x,
-        170 + t * ((sporty ? 16 : clear ? 23 : 22) * f(sin(a)) - (aviator ? 3 * cos(a) : 0)),
+        170 + t * ((sporty ? 16 : clear ? 23 : 22) * f(sin(a)) - (aviator ? 3 * cos(a) : 0)) + 21 * lift,
         134 - 0.0039 * x * x,
       ]
     }
@@ -438,6 +558,12 @@ export function accessorize(add: Add, name: string, s: PersonalStyle) {
   for (const d of signs) {
     if (s.ears === 1) g.oval(metal, 87 * d, 121, 20, 5)
     if (s.ears === 2) g.hoop(metal, (a) => [d * (87 + 11 * cos(a)), 111 + 13 * sin(a), 15 + 4 * cos(a)], 2.1)
+    if (s.ears === 4) {
+      g.oval(metal, d * 87, 121, 21, 5)
+      g.hoop(metal, a => [d * (89 + 7 * cos(a)), 107 + 12 * sin(a), 19 + 4 * cos(a)], 1.9)
+      g.oval(metal, d * 91, 91, 19, 8, 11, 7)
+      g.oval(0x63eabf, d * 92, 91, 23, 6, 9, 6)
+    }
     if (s.ears === 3) {
       g.oval(0x262638, 99 * d, 142, 9, 22, 41, 36)
       g.oval(metal, 111 * d, 142, 9, 14, 35, 32)
@@ -451,31 +577,6 @@ export function accessorize(add: Add, name: string, s: PersonalStyle) {
     if (s.wrist !== 3 && d < 0) continue
     const hand = add(d > 0 ? 'handL' : 'handR', 0, 0.005, -0.002)
     hand.rotation.x = -0.26
-    const radius = name === 'Brody' ? 0.057 : 0.046
-    tube(
-      hand,
-      s.wrist === 3 ? hat : s.wrist === 2 ? metal : 0x302731,
-      0,
-      0,
-      0,
-      radius,
-      s.wrist === 3 ? 0.077 : 0.036,
-    )
-    if (s.wrist === 1) {
-      box(hand, metal, 0, 0, radius, 0.062, 0.069, 0.021, 1)
-      box(hand, 0x143c45, 0, 0, radius + 0.012, 0.048, 0.054, 0.009, 1)
-      box(hand, 0x85eed1, 0, 0.008, radius + 0.017, 0.03, 0.006, 0.003)
-    } else {
-      for (const a of signs)
-        tube(
-          hand,
-          s.wrist === 3 ? 0xfff2d8 : 0x383143,
-          0,
-          a * (s.wrist === 3 ? 0.02 : 0.009),
-          0,
-          radius + 0.001,
-          0.006,
-        )
-    }
+    wristPiece(hand, s, name === 'Brody' ? 0.057 : 0.046)
   }
 }

@@ -6,6 +6,9 @@ import * as T from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { colors } from '../../shared/data'
 import { tension, airTime, type AlpineState, type Rider } from '../../shared/festival/alpine'
+import { recovery, waterTime } from '../../shared/festival/alpine-water'
+import { sledTime } from '../../shared/festival/alpine-sled'
+import { deployment, standUp } from '../../shared/festival/alpine-flight'
 import {
   bank,
   bend,
@@ -16,16 +19,20 @@ import {
   heading,
   railRide,
   jumps,
+  runAt,
   surface,
+  towLead,
   water,
   wakePitch,
   type Run,
 } from '../../shared/festival/alpine-course'
 import { ball, box, group, line, shade, tube } from '../art'
 import { CrewMotion } from '../stylist-motion'
+import { Hand } from '../first-person-hands'
+import { handColor } from '../stylist-grip'
 import { ModelKit } from './kit'
 import { drivingRig } from './bumper-scene'
-import { cream, ice, ink, mint, sunny, coral, track } from './alpine-land'
+import { cream, ice, ink, sunny, coral, track } from './alpine-land'
 import type { ViewFrame } from './view'
 
 export type MountainFrame = ViewFrame<AlpineState>
@@ -35,6 +42,7 @@ const tau = PI * 2
 const colorOf = (i: number) => new T.Color(colors[i] || '#e84137').getHex()
 const boot = 0x202635
 const up = new T.Vector3(0, 1, 0)
+const wakeContact = [-0.56, -0.293, 0, 0.293, 0.56] as const
 
 // A late grab still needs time to get back to a two-handed landing.
 function wakeGrab(r: Run, p: Rider, now: number) {
@@ -137,11 +145,7 @@ function canopy(kit: ModelKit, root: T.Object3D, c: number) {
     const d = 2.43 - 0.95 * a * a
     box(cell, color, 0, 0, 0, 0.494, 0.308, d, 1)
     box(cell, ink, 0, -0.049, -d * 0.497, 0.412, 0.104, 0.074)
-    if (j % 4 === 0) line(fabric, ink, [0.39 * Math.sign(a), 1.2, 0], cell.position.toArray(), 0.012)
-  }
-  for (const side of [-1, 1]) {
-    line(fabric, ink, [side * 0.246, 0.552, 0], [side * 0.39, 1.24, 0], 0.046)
-    line(fabric, sunny, [side * 0.387, 1.385, 0.152], [side * 3.27, 4.384, 0.65], 0.017)
+    if (j % 4 === 0 && j !== 12) line(fabric, ink, [0.39 * Math.sign(a), 1.2, 0], cell.position.toArray(), 0.012)
   }
   kit.pack(fabric)
   return g
@@ -225,6 +229,9 @@ class Cast {
     pose?: ReturnType<typeof snowPose>,
     load = 0,
     direction = -1,
+    twist = 0,
+    harness = 0,
+    standing = 0,
   ) {
     const b = this.b,
       model = this.model
@@ -252,7 +259,7 @@ class Cast {
     b.chest.rotation.y =
       (sideOn ? -0.52 : -lean * 0.172) * (1 - grip) + (pose?.twist ?? 0) * (1 - 1.38 * grip)
     b.head.rotation.y = (sideOn ? -0.847 : -lean * 0.354) * (1 - grip)
-    b.head.rotation.x = wing ? -0.722 : -b.chest.rotation.x * 0.743 - grip * 0.43
+    b.head.rotation.x = wing ? -0.722 * (1 - harness) : -b.chest.rotation.x * 0.743 - grip * 0.43
     if (r.stop === 53) {
       // Lead with the shoulders while the back knee loads the rail.
       // Keep the gaze down the line and the hips over the planted feet.
@@ -265,6 +272,8 @@ class Cast {
     } else if (tow) {
       b.chest.rotation.x += load * 0.148
       b.head.rotation.x -= 0.217 * load
+      b.chest.rotation.y -= twist * 0.618
+      b.head.rotation.y -= twist * 0.275
     }
     for (const [side, s] of [
       ['L', 1],
@@ -273,12 +282,16 @@ class Cast {
       const upper = b['upper_arm' + side],
         lower = b['forearm' + side]
       if (wing) {
-        upper.rotation.set(0.072, 0, s * 1.327)
-        lower.rotation.set(0.012, 0, s * 0.134)
-        b['thigh' + side].rotation.z = s * 0.271
+        upper.rotation.set(0.072 - harness * 1.57, 0, s * (1.327 - 0.824 * harness))
+        lower.rotation.set(0.012 - 1.183 * harness, 0, s * 0.134 * (1 - harness))
+        b['thigh' + side].rotation.z = s * 0.271 * (1 - harness)
       } else if (r.stop === 58) {
         upper.rotation.set(-1.495, 0, s * 0.503)
         lower.rotation.x = -1.203 + s * lean * 0.306
+        b['thigh' + side].rotation.x *= 1 - standing
+        b['thigh' + side].rotation.z *= 1 - standing
+        b['shin' + side].rotation.x *= 1 - standing
+        b['foot' + side].rotation.x *= 1 - standing
       } else if (tow) {
         const reach = s * direction < 0 ? move : 0
         upper.rotation.set(-1.16 + reach * 1.341, 0, s * (0.012 + 0.432 * reach))
@@ -355,9 +368,14 @@ class Cast {
         contact.pole('R', poles[1])
       }
       if (handle) contact.tow(handle, move, direction)
-    } else if (sit) model.position.y = r.stop === 57 ? -0.739 : -0.558
+    } else if (sit) model.position.y = r.stop === 57 ? -0.739 : -0.558 * (1 - standing) ** 2
   }
-  sledPalm(frame: T.Group, side: number, target: T.Vector3) {
+  hip(frame: T.Group, side: number, target: T.Vector3) {
+    const hip = this.b.pelvis
+    if (!hip) return target.set(side * 0.12, 0.54, 0)
+    return frame.worldToLocal(hip.localToWorld(target.set(-0.121 * side, 0, 0.007)))
+  }
+  palm(frame: T.Group, side: number, target: T.Vector3) {
     const wrist = this.b[side < 0 ? 'handL' : 'handR']
     if (!wrist) return target.set(side * 0.299, 0.593, -0.082)
     return frame.worldToLocal(wrist.localToWorld(target.set(side * 0.01, -0.08, 0.009)))
@@ -379,8 +397,10 @@ export class Athlete {
   private poles: T.Group[] = []
   private wing?: T.Group
   private boots?: T.Group
-  private cords: { side: number; anchor: T.Vector3; mesh: T.Mesh }[] = []
+  private shins: { side: number; ankle: T.Vector3; mesh: T.Mesh }[] = []
+  private cords: { side: number; anchor: T.Vector3; mesh: T.Mesh; hip?: boolean }[] = []
   private contact = new T.Vector3()
+  private end = new T.Vector3()
   readonly hand = new T.Vector3()
   readonly tag = new T.Vector3()
   constructor(
@@ -433,6 +453,19 @@ export class Athlete {
       this.boards.push(board)
       if (r.stop === 54) {
         board.rotation.y = PI * 0.5
+        const boots = (this.boots = group(this.yaw))
+        for (const side of [-1, 1]) {
+          const foot = group(boots, 0.293 * side, 0.17, 0)
+          foot.rotation.y = -0.24 * side
+          ball(foot, boot, 0, 0.046, -0.018, 0.078, 0.071, 0.154)
+          line(foot, 0x173446, [0, 0.053, 0.072], [0, 0.207, 0.101], 0.077)
+          line(foot, c, [0, 0.16, 0.089], [0, 0.195, 0.101], 0.079)
+          const ankle = new T.Vector3(0, 0.19, 0.101).applyQuaternion(foot.quaternion).add(foot.position)
+          const leg = tube(this.yaw, 0x173446, 0, 0, 0, 0.068, 1, 1.21)
+          leg.name = side < 0 ? 'Left shin' : 'Right shin'
+          this.shins.push({ side, ankle, mesh: leg })
+        }
+        kit.pack(boots)
         this.bar = group(this.yaw)
         this.bar.name = 'towBar'
         line(this.bar, ink, [-0.396, 0, 0], [0.396, 0, 0], 0.04)
@@ -444,6 +477,14 @@ export class Athlete {
       }
     } else {
       this.chute = canopy(kit, this.root, c)
+      for (const side of [-1, 1]) {
+        const riser = tube(this.yaw, ink, 0, 0, 0, 0.039, 1)
+        riser.name = side < 0 ? 'riserL' : 'riserR'
+        this.cords.push({ side, mesh: riser, anchor: new T.Vector3(side * 0.39, 1.2, 0), hip: true })
+        const brake = tube(this.yaw, sunny, 0, 0, 0, 0.017, 1)
+        brake.name = side < 0 ? 'brakeL' : 'brakeR'
+        this.cords.push({ side, mesh: brake, anchor: new T.Vector3(side * 3.27, 4.384, 0.65) })
+      }
       if (r.stop === 59) {
         const wing = (this.wing = group(this.body))
         for (const sign of [-1, 1]) {
@@ -460,8 +501,8 @@ export class Athlete {
           mesh.position.z = -0.06
           line(wing, ice, [sign * 0.151, 0.569, -0.07], [sign * 0.914, 1.398, -0.07], 0.027)
         }
-        box(wing, boot, 0, 1.195, -0.18, 0.329, 0.632, 0.167, 1)
-        box(wing, sunny, 0, 1.174, -0.27, 0.231, 0.072, 0.032)
+        box(this.body, boot, 0, 1.195, -0.18, 0.329, 0.632, 0.167, 1)
+        box(this.body, sunny, 0, 1.174, -0.27, 0.231, 0.072, 0.032)
       }
     }
     if (!flight(r) && !water(r)) this.shadow = shade(scene, 0, 0, 0.716, 1.14)
@@ -473,12 +514,13 @@ export class Athlete {
     const lean = p.edge === undefined ? travel : travel * 0.66 + p.edge * 0.34
     const move =
       r.stop === 54 ? wakeGrab(r, p, time) : sin(PI * curve((time - p.move) / (r.stop === 59 ? 796 : 671)))
-    const coast = flight(r) ? curve((p.s / r.length - 0.923) / 0.055) : 0
+    const coast = deployment(r, p)
+    const standing = flight(r) ? standUp(r, p) : 0
     const active = time >= r.start
-    const length = jumpLength(r, p)
+    const length = water(r) ? waterTime(r, p) : jumpLength(r, p)
     const pose = r.stop === 55 || r.stop === 56 ? snowPose(r, p, time, first, reduced) : undefined
     const onRail = railRide(p.park) && time - p.jump < length
-    const jump = jumps(r) || r.stop === 55 ? sin(PI * clamp((time - p.jump) / length, 0, 1)) : 0
+    const jump = jumps(r) || r.stop === 55 || r.stop === 53 ? sin(PI * clamp((time - p.jump) / length, 0, 1)) : 0
     const finish = p.finish ? curve((time - p.finish) / 410) : 0
     const turn = -heading(r, p.s)
     const edge = bank(r, p.s, p.x, t)
@@ -488,8 +530,11 @@ export class Athlete {
     const tow = r.stop === 54,
       surf = r.stop === 53
     const pressure = water(r) ? tension(p, time) : 0
-    const landing = tow && p.landed !== undefined ? sin(PI * curve((time - p.landed) / 420)) : 0
-    const direction = tow ? (p.style === 'Tail grab' ? 1 : -1) : (p.line ?? 1)
+    const landing = water(r) && p.landed !== undefined ? sin(PI * curve((time - p.landed) / 420)) : 0
+    const shifty = tow && p.style === 'Shifty'
+    const direction = tow && !shifty ? (p.style === 'Tail grab' ? 1 : -1) : (p.line ?? 1)
+    const twist = shifty ? move * direction * (reduced ? 0.3 : 1.115) : 0
+    const crash = water(r) && p.wipe !== undefined ? curve((time - p.wipe) / 125) * recovery(p, time) : 0
     const incline = grade(r, p.s, p.x, t) + (approach ? 0.22 * Math.sqrt(p.y) : 0)
     const kicker = tow ? (time - p.jump < length ? 1 - curve((time - p.jump) / 276) : curve(p.y / 0.15)) : 0
     const pitch = kicker
@@ -504,7 +549,7 @@ export class Athlete {
       return
     }
     this.root.position.copy(
-      track(r, p.s, p.x, p.y + (flight(r) ? 0.048 : water(r) ? -0.027 + 0.046 * kicker : 0.053), t),
+      track(r, p.s, p.x, p.y + (flight(r) ? 0.048 * (1 - standing) : water(r) ? -0.027 + 0.046 * kicker : 0.053), t),
     )
     this.root.rotation.set(flight(r) ? 0 : pitch * (1 - jump * (onRail ? 0 : 0.71)), turn, bankAngle, 'YXZ')
     this.yaw.rotation.y = active ? -lean * 0.358 : 0
@@ -531,6 +576,11 @@ export class Athlete {
         this.yaw.rotation.y =
           -Math.atan2(p.vx, max(5, p.speed)) - direction * move * (0.329 + 0.215 * (p.flow ?? 0))
         this.yaw.rotation.x += 0.037 + move * 0.083
+        if (jump > 0 && !reduced) {
+          const spin = curve((time - p.jump) / length)
+          this.yaw.rotation.y += first ? 0.34 * sin(spin * tau) : tau * spin
+          this.yaw.rotation.z -= 0.31 * jump
+        }
         // A board can follow a steep face without leaning the rider all
         // the way down to the water. The IK solver keeps both soles set.
         body.rotation.x = 0.224 * bankAngle - 0.115 * lean
@@ -541,9 +591,28 @@ export class Athlete {
         this.yaw.rotation.y += tau * curve((time - p.move) / max(225, p.jump + airTime(r) - p.move))
     } else if (r.stop === 54) {
       this.yaw.rotation.y += (-0.278 + 0.071 * lean) * (1 - kicker)
-      this.yaw.rotation.z = direction * move * 0.553
-      this.yaw.rotation.x += move * 0.432 + 0.046 * (1 - kicker) * (1 - jump)
+      this.yaw.rotation.y += twist
+      this.yaw.rotation.z = shifty ? -0.182 * twist : direction * move * 0.553
+      this.yaw.rotation.x += move * (shifty ? 0.122 : 0.432) + 0.046 * (1 - kicker) * (1 - jump)
       body.rotation.z = bankAngle * 0.31
+      this.boots!.visible = first
+      for (const shin of this.shins) shin.mesh.visible = first
+      // Roll about the lower edge of the board. Running the centre of
+      // both bindings at a fixed height lets the inside foot sink on a cut.
+      if (jump < 0.14 && p.y < 0.18) {
+        const boat = p.s + towLead(r, p.s, p.x, p.y)
+        let lift = 0
+        for (const z of wakeContact) {
+          const v = this.contact.set(0, 0.064 + 0.114 * (z / 0.796) ** 4, z)
+          v.applyQuaternion(this.boards[0].quaternion)
+            .applyQuaternion(this.yaw.quaternion)
+            .applyQuaternion(this.root.quaternion)
+            .add(this.root.position)
+          const floor = surface(r, -v.z, v.x - bend(r, -v.z), t, v.z + boat)
+          lift = max(lift, floor + 0.007 - v.y)
+        }
+        this.root.position.y += lift
+      }
       this.bar!.position.set(0, 1.18 - jump * 0.237, -0.671)
       this.bar!.visible = !first
     } else if (r.stop === 55) {
@@ -583,47 +652,65 @@ export class Athlete {
         pole.position.z = -0.337 + move * 0.771
       }
     } else if (r.stop === 57) {
+      const air = clamp((time - p.jump) / sledTime(p), 0, 1)
+      const lift = sin(PI * air)
+      const slope = air > 0 && air < 1
+        ? (0.189 * (1 - 2 * air) - (p.trim ?? 0) * 0.21) * sin(PI * Math.sqrt(air))
+        : 0.193 * curve(p.y / 0.92)
+      this.root.rotation.x += slope
+      this.yaw.rotation.z += lean * lift * 0.21
       this.boots!.visible = first
       this.boots!.position.z = -move * 0.154
-      this.boots!.rotation.x = move * 0.131
+      this.boots!.rotation.x = move * 0.131 + lift * 0.116
       body.position.set(lean * 0.084, 0.348, 0.516)
-      body.rotation.x = -0.15 + move * 0.24
+      body.rotation.x = -0.15 + move * 0.24 - lift * 0.149
       body.rotation.z = lean * 0.093
     } else {
       const deploy = r.stop === 58 ? curve((time + 1983) / 1640) : coast
       this.chute!.visible = !first && deploy > 0.023
       this.chute!.scale.set(clamp(deploy * 1.38, 0, 1), deploy, deploy)
       this.chute!.position.y = r.stop === 59 ? (1 - deploy) * 1.61 : 0
+      const flare = p.flare === undefined ? 0 : curve((time - p.flare) / 310)
       this.chute!.rotation.z = -lean * 0.212 - move * 0.082
+      this.chute!.rotation.x = clamp(0.021 * p.vy, -0.2, 0.2) - 0.173 * flare
       if (r.stop === 59) {
-        body.rotation.x = 1.806 * (1 - coast)
-        body.position.set(0, 0.223 + coast * 0.15, 0.958 * (1 - coast))
+        body.rotation.x = (1.806 - clamp(p.vy * 0.032, -0.27, 0.27)) * (1 - coast)
+        body.position.set(0, 0.223 * (1 - coast), 0.958 * (1 - coast))
         if (!reduced) this.yaw.rotation.z = tau * curve((time - p.move) / 796)
-        this.wing!.visible = coast < 0.55
-      }
+        this.wing!.scale.x = 1 - 0.79 * curve(coast / 0.72)
+        this.wing!.visible = coast < 0.72
+      } else body.position.y *= 1 - standing
+    }
+    if (crash) {
+      this.root.position.y -= 0.292 * crash
+      this.yaw.rotation.z += crash * (reduced ? 0.205 : 1.075) * Math.sign(p.vx)
     }
     if (body.visible)
       this.cast.draw(
         r,
         t,
         lean,
-        move,
+        shifty ? 0 : move,
         jump,
         finish,
         this.boards,
         this.poles,
         this.bar,
         pose,
-        pressure * (1 - jump) + 0.663 * landing,
+        pressure * (1 - jump) + 0.663 * landing + 0.36 * Math.abs(twist) + crash * 0.68,
         direction,
+        twist,
+        coast,
+        standing,
       )
-    for (const { mesh, side, anchor } of this.cords) {
-      mesh.visible = !first
-      if (first) continue
-      const palm = this.cast.sledPalm(this.yaw, side, this.contact)
-      mesh.position.lerpVectors(anchor, palm, 0.5)
-      mesh.scale.y = palm.distanceTo(anchor)
-      mesh.quaternion.setFromUnitVectors(up, palm.sub(anchor).normalize())
+    for (const { mesh, side, anchor, hip } of this.cords) {
+      mesh.visible = !first && (!this.chute || this.chute.visible)
+      if (!mesh.visible) continue
+      const point = hip ? this.cast.hip(this.yaw, side, this.contact) : this.cast.palm(this.yaw, side, this.contact)
+      const end = this.chute ? this.yaw.worldToLocal(this.chute.localToWorld(this.end.copy(anchor))) : anchor
+      mesh.position.lerpVectors(end, point, 0.5)
+      mesh.scale.y = point.distanceTo(end)
+      mesh.quaternion.setFromUnitVectors(up, point.sub(end).normalize())
     }
     if (this.bar) this.bar.localToWorld(this.hand.set(0, 0, -0.296))
     if (this.shadow) {
@@ -636,6 +723,19 @@ export class Athlete {
     this.tag.copy(this.root.position)
     this.tag.y += flight(r) ? 1.687 : 2.254
   }
+  // The ankles turn with the bindings, the knees stay beneath the
+  // camera. Fixing both to the board makes a shifty rotate the legs
+  // sideways through the hands.
+  fitKnees(camera: T.Camera) {
+    for (const { mesh, ankle, side } of this.shins) {
+      if (!mesh.visible) continue
+      const knee = this.contact.set(side * 0.232, -0.589, -0.079)
+      this.yaw.worldToLocal(camera.localToWorld(knee))
+      mesh.position.lerpVectors(ankle, knee, 0.5)
+      mesh.scale.y = ankle.distanceTo(knee)
+      mesh.quaternion.setFromUnitVectors(up, knee.sub(ankle).normalize())
+    }
+  }
   hide() {
     this.root.visible = false
     if (this.shadow) this.shadow.visible = false
@@ -646,20 +746,16 @@ export class Athlete {
 }
 
 function glove(kit: ModelKit, g: T.Group, r: Run, sign: number, c: number) {
-  const waterSport = water(r)
-  const suit = waterSport ? 0x163f56 : c
-  const flesh = waterSport ? 0xc87952 : boot
+  const flesh = boot
   // A sleeve tapers into a wrist strap, a padded palm and bent fingers.
-  line(g, suit, [sign * 0.202, -0.44, 0.303], [sign * 0.05, -0.09, 0.061], 0.143)
+  line(g, c, [sign * 0.202, -0.44, 0.303], [sign * 0.05, -0.09, 0.061], 0.143)
   ball(g, ink, sign * 0.032, -0.075, 0.05, 0.132, 0.103, 0.129)
-  ball(g, waterSport ? mint : cream, sign * 0.021, -0.061, 0.039, 0.128, 0.075, 0.126)
+  ball(g, cream, sign * 0.021, -0.061, 0.039, 0.128, 0.075, 0.126)
   box(g, flesh, 0, 0.046, 0, 0.181, 0.201, 0.158, 1)
-  box(g, waterSport ? flesh : c, sign * 0.029, 0.04, 0.069, 0.146, 0.163, 0.048, 1)
-  if (!waterSport) {
-    box(g, cream, sign * 0.033, 0.037, 0.102, 0.103, 0.028, 0.018)
-    box(g, ink, sign * 0.033, 0.087, 0.094, 0.105, 0.025, 0.019)
-  }
-  const open = r.stop === 59 || r.stop === 53 || r.stop === 56
+  box(g, c, sign * 0.029, 0.04, 0.069, 0.146, 0.163, 0.048, 1)
+  box(g, cream, sign * 0.033, 0.037, 0.102, 0.103, 0.028, 0.018)
+  box(g, ink, sign * 0.033, 0.087, 0.094, 0.105, 0.025, 0.019)
+  const open = r.stop === 59 || r.stop === 56
   if (!open) {
     for (let j = 0; j < 4; j++) {
       const y = -0.011 + 0.045 * j
@@ -717,21 +813,34 @@ export class Equipment {
   private scene = new T.Scene()
   private camera = new T.PerspectiveCamera(68, 1, 0.01, 4)
   private hands: T.Group[] = []
+  private brakeLines: T.Group[] = []
+  private palms: Hand[] = []
+  private elbow = new T.Vector3()
   private handle?: T.Group
   constructor(
     kit: ModelKit,
     private r: Run,
     index: number,
+    style = '',
   ) {
     const c = colorOf(index)
     this.scene.add(new T.HemisphereLight(0xffffff, 0x86a0bc, 1.53))
     const sun = new T.DirectionalLight(0xffedd4, 2.65)
     sun.position.set(-3, 5, 1)
     this.scene.add(sun)
+    const paint = water(r) ? kit.keep(new T.MeshStandardMaterial({
+      color: handColor(index, style), vertexColors: true, roughness: 0.72,
+    })) : undefined
     for (const sign of [-1, 1]) {
       const g = group(this.scene)
-      glove(kit, g, r, sign, c)
+      if (paint) this.palms.push(new Hand(g, paint, sign))
+      else glove(kit, g, r, sign, c)
       this.hands.push(g)
+      if (r.stop === 59) {
+        const riser = group(this.scene)
+        glove(kit, riser, runAt(58), sign, c)
+        this.brakeLines.push(riser)
+      }
     }
     if (r.stop === 54) {
       const g = (this.handle = group(this.scene))
@@ -750,29 +859,66 @@ export class Equipment {
     const drift = f.reduced ? 0 : sin(t * 0.0053) * 0.013
     const move = r.stop === 54 ? wakeGrab(r, p, t) : sin(PI * curve((t - p.move) / 624))
     const pose = p.set ? snowPose(r, p, t, true, f.reduced) : null
+    const canopy = deployment(r, p)
+    const flare = p.flare === undefined ? 0 : curve((t - p.flare) / 301)
     const ratio = (this.camera.aspect = f.w / f.h)
     this.camera.updateProjectionMatrix()
     const size = clamp(ratio * 0.946, 0.486, 1)
     const width = 0.675 * ratio
-    const gap = width * (r.stop === 54 ? 0.38 : r.stop === 58 ? 0.787 : r.stop === 57 ? 0.687 : 0.806)
+    const gap = r.stop === 54
+      ? Math.min(0.428, width * 0.419)
+      : width * (r.stop === 58 ? 0.787 : r.stop === 57 ? 0.687 : 0.806)
     const height =
       (r.stop === 58
         ? -0.186
         : r.stop === 59
           ? -0.344
           : r.stop === 54
-            ? -0.385
+            ? -0.318
             : r.stop === 57
               ? -0.355
               : -0.417) + drift
     for (const [j, g] of this.hands.entries()) {
       const sign = j ? 1 : -1
       const shift = lean * sign
-      const pull = move * (r.stop === 55 ? 0.176 : r.stop === 58 ? 0.124 : 0.05)
-      g.position.set(sign * gap - lean * 0.021, height - (r.stop === 54 ? 0 : shift * 0.085) - pull, -1)
+      if (water(r)) {
+        // The same articulated hands used for driving. Work in palm-size
+        // coordinates so the knuckles actually curl around the tow bar.
+        const scale = size * 2.112
+        const palm = this.palms[j]
+        const elbow = this.elbow.set(sign * width * (this.handle ? 0.54 : 1.08), -0.858, -0.322)
+        elbow.divideScalar(scale)
+        g.scale.setScalar(scale)
+        if (this.handle) {
+          const grab = p.style !== 'Shifty' && sign === (p.style === 'Tail grab' ? 1 : -1) ? move : 0
+          const y = height + 0.077 * size - 0.05 * move
+          palm.show(
+            (sign * gap * (0.91 + grab * 0.17) - lean * 0.021) / scale,
+            (y + 0.039 * scale - 0.381 * grab) / scale,
+            (-1 - 0.056 * size + 0.032 * scale + grab * 0.168) / scale,
+            -0.092 - 0.684 * grab, sign * 0.112, sign * (0.324 * grab - 0.05),
+            0.827 - 0.672 * grab, false, elbow,
+          )
+        } else {
+          const shoulder = sign * (p.line ?? 1) * move
+          // Raise the rail-side wrist into the gap above a steering
+          // thumb. Short landscape canvases need a little more reach.
+          const short = curve((443 - f.h) / 155)
+          palm.show(
+            (sign * gap * (0.95 - 0.164 * short - 0.16 * shoulder) - lean * size * 0.089) / scale,
+            (height + 0.073 + 0.117 * short - shift * 0.112 + 0.079 * shoulder + 0.064 * tension(p, t)) / scale,
+            (-1 + 0.104 * shift) / scale,
+            0.226 - 0.216 * shift, sign * (0.124 + 0.286 * shoulder), -sign * 0.176 + lean * 0.29,
+            0.041 + 0.167 * tension(p, t), false, elbow,
+          )
+        }
+        continue
+      }
+      const pull = move * (r.stop === 55 ? 0.176 : r.stop === 58 ? 0.124 : 0.05) + 0.146 * flare
+      g.position.set(sign * gap - lean * 0.021, height - shift * 0.085 - pull, -1)
       g.rotation.set(
         -0.138 + move * 0.235,
-        sign * (r.stop === 54 ? -0.086 : -0.26),
+        -sign * 0.26,
         sign * (r.stop === 59 ? -0.708 : 0.248) - lean * 0.145,
         'YXZ',
       )
@@ -781,13 +927,19 @@ export class Equipment {
         g.position.y -= pose.grip * 0.23
         g.rotation.z += pose.grip * sign * 0.38
       }
-      if (r.stop === 54 && sign === (p.style === 'Tail grab' ? 1 : -1)) {
-        g.position.x += sign * gap * 0.35 * move
-        g.position.y -= 0.26 * move
-        g.rotation.x -= 0.6 * move
-        g.rotation.z += sign * 0.58 * move
-      }
       g.scale.setScalar(size)
+      const riser = this.brakeLines[j]
+      if (riser) {
+        // Reach below the field of view to release the wing grips,
+        // then lift the brake toggles as the canopy fills.
+        const reach = f.reduced ? 0 : sin(PI * canopy) ** 2
+        g.position.y += canopy * 0.163 - reach * 0.694
+        g.visible = canopy < 0.49
+        riser.visible = !g.visible
+        riser.position.copy(g.position)
+        riser.rotation.set(-0.139, -0.26 * sign, 0.248 * sign - lean * 0.145, 'YXZ')
+        riser.scale.copy(g.scale)
+      }
     }
     if (this.handle) {
       this.handle.position.set(-0.021 * lean, height + 0.077 * size - 0.05 * move, -1 - 0.056 * size)

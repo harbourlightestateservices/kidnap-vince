@@ -1,5 +1,6 @@
 import type { Match } from './index.ts'
 import {
+  airborne,
   angle,
   captain,
   clamp,
@@ -8,9 +9,13 @@ import {
   dist,
   face,
   fakeThreat,
+  height,
   hoop,
   jumping,
   offset,
+  openTo,
+  paintFinish,
+  passLane,
   pressure,
   receiver,
   stagger,
@@ -98,15 +103,24 @@ function route(d: CourtState, m: Match, all: Athlete[], p: Athlete, t: number, l
   if (team(p.i) !== team(owner.i)) {
     // Give the opening shooter time to read the meter on a first visit.
     const reaction = b.kind === 'pass' ? 230 : b.at === 0 ? 2300 : 530
-    if (age < reaction - skill * 67) return zero
+    // On a familiar move the primary defender starts sliding at the plant.
+    // He still has to cover the ground and get into the shooting lane.
+    const read = b.kind === 'held' && b.cross?.read === p.i && t - b.cross.at < 1410
+    if (age < reaction - skill * 67 && !read) return zero
     const mark = assignment(all, p, owner)
     const onBall = mark === owner
     const goal = guardSpot(mark, onBall ? 1.38 : 1.54)
     if (onBall) {
+      if (read) {
+        goal.x += mark.vx * 0.16
+        goal.z += mark.vz * 0.16
+        return intent(p, goal, 3.53 + skill * 0.51)
+      }
       // Finish the current step before planting to follow a crossover.
       // A guard still in the lane can block, but one chasing from behind
       // cannot cut straight through the handler as the ball changes hands.
-      if (current(mark, 'cross', t, 715 - skill * 106)) return zero
+      const retreat = b.kind === 'held' && b.cross?.stride === 'back'
+      if (current(mark, 'cross', t, retreat ? 344 - skill * 67 : 715 - skill * 106)) return zero
       if (Math.cos(face(mark, p) - face(mark)) < 0.24 && dist(mark, p) < 2.7)
         return closeOut(p, mark, 2.35 + 0.44 * skill)
       goal.x += 0.31 * Math.sin(t / 660 + p.i) + mark.vx * 0.066
@@ -134,6 +148,17 @@ export function decision(d: CourtState, m: Match, p: Athlete, t: number) {
     if (age > 530 && p.ready <= t && dist(p, ballPoint(d, t)) < 1.12) return 'block'
     return
   }
+  if (
+    b.kind === 'pass' &&
+    skill > 0 &&
+    team(b.from) !== team(p.i) &&
+    d.checks[team(b.from)] > 1 &&
+    age >= 210 - skill * 55 &&
+    p.ready <= t
+  ) {
+    const point = ballPoint(d, Math.min(b.at + b.ms, t + 90))
+    if (dist(p, point) <= 1.11) return point.y > height(p.i) + 0.1 ? 'block' : 'steal'
+  }
   if (b.kind !== 'held') return
   const q = d.players[b.from]!
   if (p === q) {
@@ -156,7 +181,17 @@ export function decision(d: CourtState, m: Match, p: Athlete, t: number) {
       return
     }
     if (current(p, 'cross', t, 336)) return
+    if (age > 750 && paintFinish(d, p, t) === 'dunk') return 'load'
     const mate = receiver(d, p, t)
+    const target = d.players[mate]
+    if (
+      target &&
+      target.call > t &&
+      age > 520 &&
+      d.until - t > 1540 &&
+      passLane(d, p, target, t) !== 'blocked'
+    )
+      return 'pass:' + mate
     // Let the opening check teach a closeout. On later possessions a
     // defender camping on the dribble must also read the shooting shoulder.
     // A change of hand takes a real plant and the usual shot windup, so a
@@ -175,11 +210,12 @@ export function decision(d: CourtState, m: Match, p: Athlete, t: number) {
       }
     }
     if (
-      mate >= 0 &&
+      target &&
       d.assist < 0 &&
       age > 1280 &&
       d.until - t > 2780 &&
-      (n % 2 === 0 || pressure(d, p, t) > 0.65 || d.players[mate]!.call > t)
+      (n % 2 === 0 || pressure(d, p, t) > 0.65) &&
+      passLane(d, p, target, t) !== 'blocked'
     )
       return 'pass:' + mate
     if (age > (d.assist >= 0 ? 1350 : 2360) + (n % 4) * 290 || d.until - t < 1080) return 'load'
@@ -196,11 +232,16 @@ export function decision(d: CourtState, m: Match, p: Athlete, t: number) {
     return
   }
   if (team(p.i) === team(q.i) || p.ready > t) return
-  const delay = p.i === captain ? 510 - 54 * skill : 610 - 64 * skill
+  const delay = q.takeoff
+    ? (p.i === captain ? 330 : 410) - 25 * skill
+    : p.i === captain
+      ? 510 - 54 * skill
+      : 610 - 64 * skill
   // Mix a jump with staying down to defend the drive. Do not replay the
   // same reaction after every offensive rebound.
   const read = d.seed + p.i + q.shots + p.steals
-  const stayDown = q.shots > 0 && read % 5 < (p.i === captain ? 2 : 3) - Math.max(0, skill - 1)
+  const stayDown =
+    b.cross?.read !== p.i && q.shots > 0 && read % 5 < (p.i === captain ? 2 : 3) - Math.max(0, skill - 1)
   if (!stayDown && q.held >= 0 && t - q.held >= delay && canBlock(p, q, t)) return 'block'
   if (age > 3760 - skill * 520 + (read % 4) * 438 && canSteal(d, p, t)) return 'steal'
 }
@@ -212,9 +253,9 @@ export function look(d: CourtState, p: Athlete, location: Point) {
     if (q === p) return face(p)
     if (team(q.i) !== team(p.i)) return face(p, q)
     // Keep a cutter's target visible while turning slightly towards the pass.
-    return face(p) + clamp(angle(face(p, q) - face(p)), -1.02, 1.02) * 0.79
+    return openTo(p, q)
   }
-  if (b.kind === 'pass') return b.to === p.i ? face(p) : face(p, d.players[b.to]!)
+  if (b.kind === 'pass') return b.to === p.i ? openTo(p, b.start) : face(p, d.players[b.to]!)
   if (b.kind === 'loose' && dist(p, location) < 0.87) return p.yaw
   return face(p, b.kind === 'shot' || b.kind === 'dead' ? hoop : location)
 }
@@ -248,15 +289,31 @@ export function move(d: CourtState, m: Match, all: Athlete[], t: number, dt: num
             ? closeOut(p, d.players[b.from]!, speed * go)
             : offset(zero, p.yaw, steer * scale, go * scale)
       }
-      if (current(p, 'cross', t, 315)) v = offset(zero, p.yaw, p.hand * (p.i === captain ? 6.9 : 8.17), 0.47)
+      if (current(p, 'cross', t, 315)) {
+        // Read the stick once at the plant. Releasing a thumb to start the
+        // shot must not turn the second half of a drive into a sideways hop.
+        const stride = d.ball.kind === 'held' && d.ball.from === p.i ? d.ball.cross?.stride : undefined
+        const side = stride === 'back' ? 1.25 : stride === 'drive' ? 5.6 : p.i === captain ? 6.9 : 8.17
+        const forward = stride === 'back' ? -6.46 : stride === 'drive' ? 5.84 : 0.47
+        v = offset(zero, p.yaw, p.hand * side, forward)
+      }
       if (current(p, 'cut', t, 365)) v = offset(zero, face(p), 0, 7.5)
     }
-    const pace =
+    let pace =
       p.held >= 0 && !current(p, 'cross', t, 315)
         ? 0.14
         : jumping(p, t) || current(p, 'steal', t, 345)
           ? 0.44
           : 1
+    if (p.takeoff?.kind === 'dunk' && p.held >= 0 && !p.locked) {
+      // Carry the last two steps through the same contact and boundary
+      // checks as a dribble. A help defender can still stop the approach.
+      if (!airborne(p, t) && pressure(d, p, t) > 0.36) p.takeoff.kind = 'layup'
+      const remaining = Math.max(0.08, (p.held + p.takeoff.ms * 0.72 - t) / 1000)
+      const speed = p.takeoff.kind === 'dunk' ? clamp((dist(p) - 1.17) / remaining, 0, 4.28) : 0
+      v = intent(p, hoop, speed)
+      pace = 1
+    }
     const response = 1 - Math.exp(-dt * 18)
     p.vx += (v.x * pace - p.vx) * response
     p.vz += (v.z * pace - p.vz) * response

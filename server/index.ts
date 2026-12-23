@@ -1,4 +1,5 @@
 import { RoomTime } from './roomTime.ts'
+import { checkpointRejected, roomExit } from '../shared/connection.ts'
 import { betweenEvents, openCrew } from '../shared/lateJoin.ts'
 import { HostRecovery, SceneDelivery } from './continuity.ts'
 import {metadata,prepareResume} from './bookmark.ts'
@@ -8,7 +9,7 @@ import { place,places } from '../shared/city.ts'
 import { stateFor } from './festival/index.ts'
 import { destination, stops } from '../shared/sim.ts'
 import { createServer as createHTTP } from 'node:http'
-import { Server, Room, type Client } from '@colyseus/core'
+import { Server, ServerError, Room, type Client } from '@colyseus/core'
 import { WebSocketTransport } from '@colyseus/ws-transport'
 import express from 'express'
 import { randomBytes, randomInt } from 'node:crypto'
@@ -49,9 +50,18 @@ const local =
     .flatMap(([, v]) => v || [])
     .find((p) => p?.family === 'IPv4' && !p.internal && !p.address.startsWith('169.254.'))?.address
 let lastExtension = -Infinity
+function fits(message: unknown, limit: number) {
+  try {
+    return JSON.stringify(message).length <= limit
+  } catch {
+    return false
+  }
+}
 class Crew extends Room {
   autoDispose = false
-  maxClients = 16
+  // One spare socket lets a replacement tab join before the old one closes.
+  // Game.canEnter limits ordinary admission to six players and ten viewers.
+  maxClients = 17
   game!: Game
   saves = new HostRecovery()
   delivery = new SceneDelivery()
@@ -59,15 +69,39 @@ class Crew extends Room {
   scenario = 0
   socket = new Map<string, Client>()
   keys = new Map<string, string>()
-  buckets = new Map<string, { from: number; n: number }>()
+  buckets = new Map<string, { from: number; act: number; ping: number; signal: number }>()
   last = Math.round(performance.now())
   inactive = Date.now()
+  checked = 0
   previous = ''
   sentAt = 0
+  private sender(c: Client, kind: 'act' | 'ping' | 'signal', max: number) {
+    const key = this.keys.get(c.sessionId)
+    if (!key || this.socket.get(key) !== c) return
+    const now = Date.now()
+    let bucket = this.buckets.get(c.sessionId)
+    if (!bucket || now - bucket.from >= 1000) {
+      bucket = { from: now, act: 0, ping: 0, signal: 0 }
+      this.buckets.set(c.sessionId, bucket)
+    }
+    if (++bucket[kind] <= max) return key
+  }
+  private retire(key: string, reason: number) {
+    const client = this.socket.get(key)
+    if (!client) return
+    this.socket.delete(key)
+    this.activity.leave(client.sessionId)
+    client.leave(reason)
+  }
+  private paused() {
+    const s = this.game.s
+    return s.phase !== 'LOBBY' && s.phase !== 'RECAP' && !s.players.some(p => p.online)
+  }
   onCreate(o: any) {
     if(JSON.stringify({...o,resume:undefined}).length>4096)throw new Error('Too much room data')
     const restore=o?.resume===undefined?undefined:unseal(o.resume)
-    if(o?.resume!==undefined&&!restore)throw new Error('This save belongs to another version.')
+    if (o?.resume !== undefined && !restore)
+      throw new ServerError(checkpointRejected, 'Invalid or incompatible checkpoint.')
     let k = code()
     while (rooms.has(k)) k = code()
     this.roomId = k
@@ -88,23 +122,27 @@ class Crew extends Room {
       if (p) g.street.rings.received(g.s.players.indexOf(p))
     })
     this.onMessage('ping', (c, m) => {
-      if (typeof m === 'number') c.send('pong', { echo: m, now: this.game.now })
+      if (Number.isFinite(m) && this.sender(c, 'ping', 5)) c.send('pong', { echo: m, now: this.game.now })
+    })
+    this.onMessage('signal', (c, m) => {
+      const key = this.sender(c, 'signal', 48)
+      const g = this.game
+      if (!key || g.s.solo || g.s.listed || typeof m?.to !== 'string' ||
+          !m.data || typeof m.data !== 'object' || !fits(m.data, 12 * 1024)) return
+      const source = g.seat(key)
+      if (!source?.online || source.id === m.to) return
+      for (const [peer, id] of g.tokens) if (id === m.to) {
+        if (g.seat(peer)?.online) this.socket.get(peer)?.send('signal', { from: source.id, data: m.data })
+        return
+      }
     })
     this.onMessage('act', (c, m: any) => {
-      const key = this.keys.get(c.sessionId)
-      if (!key || this.socket.get(key) !== c) return
+      const key = this.sender(c, 'act', 40)
+      if (!key || !m || typeof m.type !== 'string' || !fits(m, 600)) return
       const t = Date.now()
-      let b = this.buckets.get(key)
-      if (!b || t - b.from > 1000) {
-        b = { from: t, n: 0 }
-        this.buckets.set(key, b)
-      }
-      if (++b.n > 30 || !m || typeof m.type !== 'string' || JSON.stringify(m).length > 600) return
-      this.inactive = t
       if (m.type === 'exit') {
         this.game.forget(key)
-        this.socket.delete(key)
-        c.leave()
+        this.retire(key, 4000)
         return
       }
       const lobby = this.game.s.phase === 'LOBBY'
@@ -116,9 +154,13 @@ class Crew extends Room {
         const now = Math.round(performance.now())
         if (now - this.last >= 40) this.advanceTo(now)
       }
-      this.game.input(key, m)
+      const result = this.game.input(key, m)
+      if (result?.removed) this.retire(result.removed, roomExit.removed)
       if (this.game.seat(key)?.online) {
-        this.activity.note(m, t)
+        if (this.activity.note(m, t)) {
+          this.inactive = t
+          this.activity.touch(this.game, key, t)
+        }
         if (!seated && hosted) c.send('roomPass', this.activity.join(c.sessionId))
       }
       if (dev && lobby && this.game.s.phase !== 'LOBBY' && this.scenario) {
@@ -202,7 +244,7 @@ class Crew extends Room {
     this.setSimulationInterval(() => this.tick(), testing ? 15 : 40)
   }
   onAuth(_c: Client, o: any) {
-    return !this.game.s.solo || !this.game.tokens.size || this.game.tokens.has(o?.token)
+    return this.game.canEnter(o?.token)
   }
   onJoin(c: Client, o: any) {
     let key =
@@ -214,7 +256,7 @@ class Crew extends Room {
     this.keys.set(c.sessionId, key)
     if (old) {
       this.activity.leave(old.sessionId)
-      old.leave(4001)
+      old.leave(roomExit.moved)
     }
     const nick = String(o?.nick || 'Guest')
       .replace(/[^\p{L}\p{N} ._'-]/gu, '')
@@ -222,7 +264,10 @@ class Crew extends Room {
       .slice(0, 18)
     this.game.join(key, nick)
     if(this.game.s.host===this.game.seat(key)?.id)this.saves.reconnected()
-    this.inactive = Date.now()
+    if (this.game.seat(key)) {
+      this.inactive = Date.now()
+      this.activity.touch(this.game, key, this.inactive)
+    }
     c.send('welcome', {
       token: key,
       lease: hosted && this.game.seat(key) ? this.activity.join(c.sessionId) : undefined,
@@ -231,31 +276,31 @@ class Crew extends Room {
       lan: hosted || testing || host === '127.0.0.1' ? '' : local,
       port,
     })
-    if(o?.receipts===1)this.delivery.open(c.sessionId)
+    if (o?.receipts === 1) this.delivery.open(c.sessionId, Date.now(), o.compact === 1)
     this.sendState(c, key)
     this.previous = ''
   }
   sendState(c: Client, key: string) {
+    const me = this.game.seat(key)?.id || ''
+    const view = stateFor(this.game.s, me, this.game.street)
     c.send('state', {
-      frame: this.delivery.issue(c.sessionId),
-      me: this.game.seat(key)?.id || '',
+      ...this.delivery.packet(c.sessionId, me, view),
+      me,
       now: this.game.now,
-      s: stateFor(this.game.s,this.game.seat(key)?.id||'',this.game.street),
-      speed: this.game.s.phase === 'WORLD' && !this.game.s.players.some(p=>p.online)
-        ? 0 : this.game.s.fastMode ? 8 * speed : speed,
+      speed: this.paused() ? 0 : this.game.s.fastMode ? 8 * speed : speed,
     })
   }
   onLeave(c: Client) {
     const k = this.keys.get(c.sessionId)
     if (!k) return
     this.keys.delete(c.sessionId)
+    this.buckets.delete(c.sessionId)
     this.delivery.left(c.sessionId)
     this.activity.leave(c.sessionId)
     if (this.socket.get(k) === c) {
       this.socket.delete(k)
+      if (this.game.seat(k)) this.inactive = Date.now()
       this.game.drop(k)
-      this.inactive = Date.now()
-      this.buckets.delete(k)
     }
   }
   onDispose() {
@@ -266,7 +311,7 @@ class Crew extends Room {
     const elapsed = Math.max(0, now - this.last)
     this.last = now
     // Pause the night while the last phone is switching networks.
-    if (g.s.phase === 'WORLD' && !g.s.players.some(p => p.online)) return
+    if (this.paused()) return
     const target = g.now + elapsed * speed * (g.s.fastMode ? 8 : 1)
     if (elapsed >= 120 && g.s.phase === 'WORLD') g.street?.rings.beforeFrame(target)
     while (target > g.now) g.advance(Math.min(target, g.now + 80))
@@ -274,23 +319,34 @@ class Crew extends Room {
   tick() {
     const t = Date.now(),
       g = this.game
-    if (
-      t - this.inactive > cfg.roomIdle &&
-      (!this.clients.length || !g.s.players.some(p=>p.online) || ['RECAP', 'LOBBY'].includes(g.s.phase))
-    ) {
-      this.disconnect()
+    if (t - this.inactive > cfg.roomIdle) {
+      this.disconnect(roomExit.closed)
       return
     }
+    if (t - this.checked >= 1000) {
+      this.checked = t
+      for (const [key, client] of this.socket) {
+        if (!this.delivery.stalled(client.sessionId, t)) continue
+        // A suspended tab can keep responding to WebSocket keepalives.
+        // Release held controls and allow it to return on its original seat.
+        g.drop(key)
+        this.retire(key, 4010)
+      }
+      for (const key of this.activity.sweep(g, t)) this.retire(key, roomExit.inactive)
+    }
     this.advanceTo(Math.round(performance.now()))
-    if (g.s.phase === 'WORLD' && !this.clients.length) return
+    if (!this.socket.size) return
     if(g.s.phase==='LOBBY')this.saves.reset()
     if(g.s.phase==='WORLD'&&g.s.host&&g.s.night){
       const b=this.saves.take(g)
       if(b)for(const [k,c] of this.socket)if(g.seat(k)?.id===g.s.host)
         c.send('checkpoint',{...metadata(b),data:seal(b)})
     }
-    const current = JSON.stringify(g.s)
-    const changed = current !== this.previous || t - this.sentAt > (testing ? 60 : 700)
+    // During play the clock, movement and transient effects change each
+    // tick. Avoid also serializing the entire unfiltered world to compare it.
+    const moving = g.s.phase === 'WORLD' && !this.paused()
+    const current = moving ? '' : JSON.stringify(g.s)
+    const changed = moving || current !== this.previous || t - this.sentAt > (testing ? 60 : 700)
     if (changed) {
       this.previous = current
       this.sentAt = t
@@ -331,7 +387,7 @@ const gs = new Server({
       const rows = []
       for (const [code, room] of rooms) {
         const s = room.game.s
-        if (!s.listed || s.solo || room.clients.length >= room.maxClients) continue
+        if (!s.listed || s.solo || !room.game.canEnter()) continue
         const leader = s.players.find((p) => p.id === s.host && p.online)
         if (!leader) continue
         const playing = s.phase !== 'LOBBY'

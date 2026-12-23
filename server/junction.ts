@@ -1,4 +1,6 @@
 import { nearestCross, streets } from '../shared/blocks.ts'
+import { weatherFront } from '../shared/weather.ts'
+import { paradePace } from '../shared/fair.ts'
 import { rideHandling, roadZ, trafficBuffer } from '../shared/road.ts'
 import { clamp, type Body, type Motorist, type Point, type World } from '../shared/sim.ts'
 
@@ -74,6 +76,12 @@ export function driveTraffic(
 ) {
   const s = Math.sin(a.yaw),
     c = Math.cos(a.yaw)
+  speed = Math.min(speed, paradePace(w.city, a))
+  const weather = w.city?.clock
+  if (weather) {
+    const caution = weather.season === 2 ? 0.27 : weather.season === 3 ? 0.21 : 0.13
+    speed = Math.min(speed, 8.5 * (1 - caution * weatherFront(weather)))
+  }
   const avoid = (p: Point & { yaw: number }, pace: number) => {
     const dx = p.x - a.x,
       dz = p.z - a.z

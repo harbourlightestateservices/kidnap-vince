@@ -1,4 +1,5 @@
-import { effectsOutput } from '../audio'
+import { names } from '../../shared/data'
+import { glassContact } from '../../shared/festival/court-ball'
 import {
   captain,
   clamp,
@@ -8,11 +9,26 @@ import {
   stagger,
   type CourtState,
 } from '../../shared/festival/court-rules'
-import { effectsContext, prefs } from '../audio'
+import { effectsContext, effectsOutput, prefs } from '../audio'
 import { cue } from './sports-audio'
 import { CourtScene, type CourtFrame } from './court-scene'
-import { controls, drawHud, inside, layout, type Stick, type Target } from './court-hud'
+import {
+  controls,
+  drawHud,
+  inside,
+  layout,
+  passStrip,
+  pickReceiver,
+  type Stick,
+  type Target,
+} from './court-hud'
 import type { GameView, TouchPoint } from './view'
+
+export function courtSeat(f: Pick<CourtFrame, 'event' | 'me' | 'follow'>) {
+  const d = f.event.data
+  if (d.crew.includes(f.me)) return f.me
+  return f.follow !== undefined && d.crew.includes(f.follow) ? f.follow : d.crew[0]
+}
 
 // A short rubber-on-asphalt thump. Voices end on their own, so a tab switch,
 // pause or raid cannot leave a loop running underneath the city.
@@ -48,6 +64,7 @@ class SunsetCourt implements GameView<CourtState> {
   private note = ''
   private last = ''
   private dribble = -1
+  private glass = -1
   private winner = -1
 
   private clear(f = this.frame) {
@@ -103,7 +120,7 @@ class SunsetCourt implements GameView<CourtState> {
     const d = f.event.data,
       p = d.players[f.me]
     if (!p) return
-    const set = controls(d, p)
+    const set = controls(d, p, f.time)
     if (code === 'Space' || code === 'Enter') this.send(f, set.main, code)
     if (code === 'KeyQ' || code === 'ShiftLeft' || code === 'ShiftRight')
       this.send(f, set.alt || (['cross', 'cut'].includes(set.side) ? set.side : ''), code)
@@ -126,14 +143,14 @@ class SunsetCourt implements GameView<CourtState> {
     if (f.interrupted || f.event.elapsed < 0 || !p || d.winner >= 0 || p.locked) return
     const l = layout(f)
     if (q.type === 'down') {
-      const set = controls(d, p)
+      const set = controls(d, p, f.time)
       for (const slot of ['main', 'alt', 'side'] as const)
         if (set[slot] && inside(q, l[slot], 5)) {
           this.send(f, set[slot], q.id)
           return
         }
       if (set.side === 'pass') {
-        const tag = this.tags.find((a) => a.i < captain && inside(q, a, 8))
+        const tag = pickReceiver([...passStrip(f, l, d, p), ...this.tags], q)
         if (tag) {
           this.send(f, 'pass:' + tag.i, q.id)
           return
@@ -166,7 +183,10 @@ class SunsetCourt implements GameView<CourtState> {
     if (this.note !== note) {
       this.note = note
       if (t - d.at < 261) {
-        if (d.play === 'score') cue('net')
+        if (d.play === 'score') {
+          if (b.kind === 'dead' && b.finish === 'dunk') cue('rim')
+          cue('net')
+        }
         if (d.play === 'rim') cue('rim')
         if (d.play === 'block' || d.play === 'board') bounce(1.21)
         if (d.play === 'clock') f.sound('bad')
@@ -178,6 +198,10 @@ class SunsetCourt implements GameView<CourtState> {
       this.last = key
       this.dribble = -1
       if ((b.kind === 'shot' || b.kind === 'pass') && t - b.at < 198) cue('throw')
+    }
+    if (b.kind === 'shot' && b.finish === 'layup' && b.at !== this.glass && t - b.at >= b.ms * glassContact) {
+      this.glass = b.at
+      bounce(0.84)
     }
     if (b.kind === 'held' && d.players[b.from]!.held < 0) {
       const elapsed = t - dribbleStart(b) - 290
@@ -195,12 +219,10 @@ class SunsetCourt implements GameView<CourtState> {
   draw(f: CourtFrame) {
     this.frame = f
     const d = f.event.data
-    const seat = d.players[f.me] ? f.me : d.crew[0]
+    const seat = courtSeat(f)
     if (seat === undefined) return
-    if (!this.scene || this.scene.seat !== seat) {
-      this.scene?.dispose()
-      this.scene = new CourtScene(f, seat)
-    }
+    this.scene ??= new CourtScene(f, seat)
+    if (this.scene.seat !== seat) this.scene.follow(f, seat)
     const me = d.players[seat]!
     if (me.locked || d.winner >= 0 || f.interrupted) this.clear()
     // A phone call or a blocked canvas may swallow the original key-up.
@@ -218,13 +240,17 @@ class SunsetCourt implements GameView<CourtState> {
       this.button = undefined
     }
     const n = d.crew.length
-    this.how = [
-      (n === 1 ? 'Beat Malik Reed' : n + 'v' + n + ' Breakers') + ' · First to ' + target,
-      f.touch
-        ? 'Left stick to move · Hold Shoot, release on green' +
-          (n > 1 ? ' · Tap names to pass' : ' · Cross to get open')
-        : 'WASD to move · Q to cross · Hold Space and release on green' + (n > 1 ? ' · E to pass' : ''),
-    ]
+    this.how =
+      f.me !== seat
+        ? ['Watching ' + names[seat], 'First to ' + target + ' wins']
+        : [
+            (n === 1 ? 'Beat Malik Reed' : n + 'v' + n + ' Breakers') + ' · First to ' + target,
+            f.touch
+              ? 'Stick to move · Hold Shoot, release on green' +
+                (n > 1 ? ' · Tap names to pass' : ' · Cross forward to drive')
+              : 'WASD to move · Q to cross · Hold Space, release on green' +
+                (n > 1 ? ' · E to pass' : ' · Run in for a dunk'),
+          ]
     const state = this.scene.render(f)
     this.tags = drawHud(f, state, this.scene, me.held >= 0 ? me.held : this.stamp, this.stick)
     this.audio(f)

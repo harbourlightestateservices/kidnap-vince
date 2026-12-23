@@ -7,6 +7,8 @@ import { impaired, phoneTaps } from '../shared/buzz.ts'
 import { active, names } from '../shared/data.ts'
 import {
   phonePaused,
+  replyEffect,
+  checkInBonus,
   wifeOf,
   inboxOwners,
   ringMs,
@@ -17,8 +19,10 @@ import {
 } from '../shared/phone.ts'
 import { dist } from '../shared/sim.ts'
 
-function fresh(t: Street, i: number, round = 0): Phone {
-  const cycle = 68000 + ((i * 13 + round * 7) % 27) * 1000
+import {quietTime} from '../shared/rules.ts'
+
+function fresh(t: Street, i: number, round = 0, bonus = 0): Phone {
+  const cycle = quietTime(68000 + ((i * 13 + round * 7) % 27) * 1000, t.s.rules) + 1000 * bonus
   return { state: 'quiet', cycle, due: t.now + cycle, message: (i + round) % questions.length }
 }
 function ping(t: Street, i: number, phone: Phone | undefined, duration: number) {
@@ -115,9 +119,12 @@ export function reply(t: Street, i: number, act: string, at?: number) {
     if(money)c.asking=true
     return connect(t, i, c)
   }
-  if(t.w.city)p.trust=Math.min(5,(p.trust??0)+(c.state==='quiet'?2:1))
-  p.phone = { ...fresh(t, i, c.message + 1), last: t.now, reply: Number(act.at(-1)) }
-  t.party.feed(i, 'Update sent · all clear')
+  const index = Number(act.at(-1))
+  const {trust,seconds} = replyEffect(index,c,p.trust)
+  if (t.w.city) p.trust = (p.trust ?? 0) + trust
+  p.phone = { ...fresh(t, i, c.message + 1, seconds), last: t.now, reply: index }
+  t.party.feed(i, 'Sent' + (t.w.city && trust ? ' · +' + trust + ' trust' : '') +
+    ' · next text in ' + Math.ceil(p.phone.cycle / 1000) + 's')
 }
 const previous = new WeakMap<Street, number>()
 export function checkPhones(t: Street, dt: number) {
@@ -144,6 +151,7 @@ export function checkPhones(t: Street, dt: number) {
     const c = (p.phone ??= fresh(t, i))
     if (['talking', 'seeking', 'visit', 'thanks', 'home'].includes(c.state)) {
       tickConversation(t, i, c, dt, () => {
+        if(c.state === 'talking') t.game.creditMoment(i, 'call')
         if(w.city){
           if(c.asking&&c.state==='talking'){
             p.trust=Math.max(0,(p.trust??0)-trustNeeded)
@@ -153,7 +161,9 @@ export function checkPhones(t: Street, dt: number) {
             t.party.feed(i,wifeOf(i)+' sent $'+allowance)
           }else p.trust=Math.min(5,(p.trust??0)+(c.state==='thanks'?1:2))
         }
-        p.phone = { ...fresh(t, i, c.message + 1), last: now, reply: 3 }
+        const bonus = c.state === 'talking' && !c.asking ? checkInBonus : 0
+        p.phone = { ...fresh(t, i, c.message + 1, bonus), last: now, reply: 3 }
+        if (bonus) t.party.feed(i,wifeOf(i)+' reassured · +'+bonus+'s until next text')
       })
       continue
     }

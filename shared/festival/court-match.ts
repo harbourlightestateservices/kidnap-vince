@@ -1,18 +1,23 @@
 import type { Competition, Match } from './index.ts'
 import {
+  airborne,
   available,
+  anticipated,
   bounceHeight,
-  canBlock,
+  blocking,
   canSteal,
   captain,
-  chargeLimit,
+  charge,
+  holdLimit,
   dribbleStart,
   clamp,
   current,
   dist,
   face,
+  height,
   jumping,
   offset,
+  paintFinish,
   passReach,
   pressure,
   receiver,
@@ -25,13 +30,24 @@ import {
   target,
   team,
   width,
+  windup,
   type Athlete,
   type CourtState,
   type Move,
   type Play,
   type Side,
+  type Vector,
 } from './court-rules.ts'
-import { attempt, ballPoint, pass, boardDelay, leapHeight, leapRange } from './court-ball.ts'
+import {
+  attempt,
+  ballPoint,
+  finishRise,
+  pocket,
+  pass,
+  boardDelay,
+  leapHeight,
+  leapRange,
+} from './court-ball.ts'
 import { computer, decision, look, move } from './court-movement.ts'
 
 function athlete(i: number): Athlete {
@@ -68,15 +84,37 @@ function signal(d: CourtState, play: Play, i: number, t: number) {
 }
 
 function action(p: Athlete, move: Move, t: number, recovery = 0) {
+  if (move !== 'shoot' && move !== 'pass') delete p.takeoff
   p.at = t
   p.move = move
   p.ready = Math.max(p.ready, t + recovery)
 }
 
-function receive(d: CourtState, p: Athlete, t: number, assist = -1) {
-  d.ball = { kind: 'held', from: p.i, at: t }
-  d.assist = assist
+function putDown(p: Athlete) {
   p.held = -1
+  delete p.takeoff
+}
+
+function letGo(p: Athlete, t: number) {
+  if (p.takeoff && airborne(p, t)) p.takeoff.rise = finishRise(p, t)
+  else delete p.takeoff
+  p.held = -1
+}
+
+function receive(d: CourtState, p: Athlete, t: number, assist = -1, contact?: Vector) {
+  d.ball = { kind: 'held', from: p.i, at: t }
+  if (contact) {
+    // Keep the catch in the receiver's local frame as they turn and run.
+    const dx = contact.x - p.x,
+      dz = contact.z - p.z
+    d.ball.gatherFrom = {
+      x: dx * Math.cos(p.yaw) + dz * Math.sin(p.yaw),
+      y: contact.y,
+      z: dx * Math.sin(p.yaw) - dz * Math.cos(p.yaw),
+    }
+  }
+  d.assist = assist
+  putDown(p)
   p.call = 0
   if (assist < 0) d.until = t + shotClock
 }
@@ -104,7 +142,7 @@ function check(d: CourtState, side: Side, t: number) {
     p.at = t
     p.ready = t
     p.call = p.vx = p.vz = 0
-    p.held = -1
+    putDown(p)
   }
   for (let j = 0; j < n; j++) {
     const p = d.players[offense[(j + k) % n]]!
@@ -162,7 +200,7 @@ function sync(d: CourtState, m: Match, t: number) {
   for (const i of d.crew) {
     const p = d.players[i]!
     p.locked = m.people[i].locked
-    if (p.locked) p.held = -1
+    if (p.locked) putDown(p)
   }
   if (d.crew.every((i) => m.people[i].active)) return
   for (const i of d.crew)
@@ -201,12 +239,15 @@ function release(d: CourtState, m: Match, p: Athlete, t: number) {
     error = result.error
     releaseMs = Math.round(result.release)
   }
-  const shot = attempt(p, t, error)
+  const start = ballPoint(d, t)
+  // A rushed tap still throws from the actual hand. Only a player who
+  // left the floor and reached the hoop can put the ball down through it.
+  letGo(p, t)
+  const shot = attempt(p, t, error, start)
   if (releaseMs !== undefined) shot.release = releaseMs
   p.shots++
-  p.held = -1
   action(p, 'shoot', t, 315)
-  const defender = d.players.find((q) => q && jumping(q, t) && canBlock(q, p, t))
+  const defender = d.players.find((q) => q && blocking(q, p, t))
   if (defender) {
     defender.blocks++
     const side = defender.x < p.x ? 1 : -1
@@ -223,8 +264,11 @@ function trigger(d: CourtState, m: Match, p: Athlete, cmd: string, t: number) {
   const dribbling = b.kind === 'held' && b.from === p.i
   const attacking = team(b.from) === side
   if (dribbling) {
-    if (cmd === 'load' && p.held < 0) p.held = t
-    else if (cmd === 'cancel') p.held = -1
+    if (cmd === 'load' && p.held < 0) {
+      const kind = paintFinish(d, p, t)
+      if (kind) p.takeoff = { kind, ms: computer(p, m) ? windup(d, p, m.difficulty) : charge(p) }
+      p.held = t
+    } else if (cmd === 'cancel') putDown(p)
     else if (cmd === 'shoot') release(d, m, p, t)
     else if (cmd === 'pass' || /^pass:[0-9]$/.test(cmd) || /^pass:1[01]$/.test(cmd)) {
       const j = cmd === 'pass' ? receiver(d, p, t) : Number(cmd.slice(5))
@@ -238,19 +282,37 @@ function trigger(d: CourtState, m: Match, p: Athlete, cmd: string, t: number) {
         (j < captain && !available(m.people[j]))
       )
         return
-      p.held = -1
-      d.ball = pass(p, q, t)
+      d.ball = pass(p, q, t, ballPoint(d, t))
+      letGo(p, t)
       action(p, 'pass', t, 200)
     }
   }
   if (cmd === 'call' && !dribbling && attacking && b.kind === 'held' && p.call <= t) p.call = t + 2150
   if (p.ready > t) return
-  if (cmd === 'cross' && dribbling) {
+  if (cmd === 'cross' && dribbling && !airborne(p, t)) {
     const opponents = roster(d).filter((q) => team(q.i) !== side)
     const guard = opponents.sort((a, b) => dist(p, a) - dist(p, b))[0]
-    const steer = p.i < captain ? m.people[p.i].pad.steer : 0
+    const pad = computer(p, m) ? undefined : m.people[p.i].pad
+    const steer = pad?.steer ?? 0
+    const go = pad?.go ?? 0
+    const stride = go < -0.5 ? 'back' : go > 0.5 ? 'drive' : undefined
     const from = Math.sin(face(p, guard) - p.yaw)
+    const fake = p.held >= 0 || b.gatherFrom ? pocket(p, b, t) : undefined
     b.cross = { at: t, hand: p.hand, bounce: p.held >= 0 ? 1 : bounceHeight(t, dribbleStart(b)) }
+    if (fake) b.cross.fake = { x: fake.x, y: fake.y, z: fake.z }
+    delete b.gatherFrom
+    if (stride) b.cross.stride = stride
+    if (pad) {
+      const move = stride ?? 'cross'
+      if (
+        anticipated(p, m.difficulty) === move &&
+        guard.ready <= t &&
+        dist(p, guard) < 3.1 &&
+        Math.cos(face(p, guard) - p.yaw) > 0.38
+      )
+        b.cross.read = guard.i
+      p.pattern = { move, count: p.pattern?.move === move ? Math.min(3, p.pattern.count + 1) : 1 }
+    }
     p.hand = Math.abs(steer) > 0.25 ? Math.sign(steer) : from > 0 ? -1 : 1
     if (Math.abs(offset(p, p.yaw, p.hand * 1.52, 0).x) > width(d.size)) p.hand *= -1
     p.held = -1
@@ -258,7 +320,7 @@ function trigger(d: CourtState, m: Match, p: Athlete, cmd: string, t: number) {
     // A successful change of hand buys a shooting window. After regaining
     // balance, a guard still needs time to plant both feet for a block.
     const ahead = Math.cos(face(p, guard) - p.yaw)
-    if (!jumping(guard, t) && !guard.locked) {
+    if (stride !== 'back' && b.cross.read === undefined && !jumping(guard, t) && !guard.locked) {
       if (ahead > 0 && from * p.hand < 0.26 && dist(p, guard) < 3.04)
         action(guard, 'stumble', t, guard.i < captain ? 745 : 1880 - 184 * m.difficulty)
       // A trailing defender can pursue immediately after the pivot, but
@@ -267,6 +329,7 @@ function trigger(d: CourtState, m: Match, p: Athlete, cmd: string, t: number) {
         guard.ready = Math.max(guard.ready, t + 1370 - 71 * m.difficulty)
     }
   } else if (cmd === 'cut' && !dribbling && attacking && b.kind === 'held') {
+    p.call = Math.max(p.call, t + 1450)
     action(p, 'cut', t, 1840)
   } else if (cmd === 'block' && (!attacking || b.kind === 'loose')) {
     p.contested = true
@@ -331,6 +394,7 @@ function resolveShot(d: CourtState, m: Match, t: number) {
   if (helper && helper !== shooter && team(helper.i) === side) helper.assists++
   signal(d, 'score', b.from, t)
   d.ball = { kind: 'dead', at: t, from: b.from, points: b.points }
+  if (b.finish) d.ball.finish = b.finish
   if (d.score[side] >= target) finish(d, t)
 }
 
@@ -364,7 +428,7 @@ function contest(d: CourtState, m: Match, all: Athlete[], t: number) {
     }
     if (caught) {
       caught.boards++
-      receive(d, caught, t)
+      receive(d, caught, t, -1, ball)
       signal(d, 'board', caught.i, t)
     } else if (age > 3600) check(d, side ? 0 : 1, t)
     return
@@ -377,25 +441,37 @@ function contest(d: CourtState, m: Match, all: Athlete[], t: number) {
   if (b.kind === 'pass') {
     const pt = ballPoint(d, t)
     const defender = all.find(
-      (q) => !q.locked && team(q.i) !== side && !stagger(q, t) && dist(q, pt) < passReach(q, t),
+      (q) =>
+        !q.locked &&
+        team(q.i) !== side &&
+        !stagger(q, t) &&
+        dist(q, pt) < passReach(q, t) &&
+        pt.y <= height(q.i) + (jumping(q, t) ? 0.72 : 0.15),
     )
     if (defender) {
       defender.steals++
-      receive(d, defender, t)
+      receive(d, defender, t, -1, pt)
       signal(d, 'pick', defender.i, t)
     } else if (age >= b.ms) {
-      d.players[b.from]!.passes++
-      receive(d, d.players[b.to]!, t, b.from)
+      if (!b.outlet) d.players[b.from]!.passes++
+      receive(d, d.players[b.to]!, t, b.from, pt)
+      if (b.outlet) d.assist = -1
     }
     return
   }
   const p = d.players[b.from]!
+  if (b.gatherFrom && age >= 165 && p.held < 0) delete b.gatherFrom
   if (p.locked && age > 1450) {
     const j = receiver(d, p, t)
-    if (j >= 0) receive(d, d.players[j]!, t, p.i)
+    // Let the crew recover a locked seat's ball through the same live
+    // passing lane without earning a pass or assist for an absent player.
+    if (j >= 0) {
+      d.ball = pass(p, d.players[j]!, t, ballPoint(d, t))
+      d.ball.outlet = true
+    }
     return
   }
-  if (p.held >= 0 && t - p.held >= chargeLimit) {
+  if (p.held >= 0 && t - p.held >= holdLimit(p)) {
     release(d, m, p, t)
     return
   }
@@ -403,7 +479,7 @@ function contest(d: CourtState, m: Match, all: Athlete[], t: number) {
     if (!current(q, 'steal', t, 225) || !canSteal(d, q, t)) continue
     q.steals++
     action(p, 'stumble', t, p.i < captain ? 695 : 1130)
-    receive(d, q, t)
+    receive(d, q, t, -1, ballPoint(d, t))
     signal(d, 'steal', q.i, t)
     break
   }

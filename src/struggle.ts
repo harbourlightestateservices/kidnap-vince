@@ -1,3 +1,4 @@
+import {keys as gameKeys} from './bindings'
 import { betweenEvents, openCrew } from '../shared/lateJoin'
 import { active, type RoomState } from '../shared/data'
 import { phonePaused, concern, wifeOf } from '../shared/phone'
@@ -83,7 +84,7 @@ export function updateCheck(s: RoomState, me: number, touch: boolean) {
     card.dataset.id = id
     $('checkTitle').textContent = titles[r.kind]
     $('checkFace').classList.remove('listening')
-    $('checkVerb').textContent = touch ? 'TAP' : 'E'
+    $('checkVerb').textContent = touch ? 'TAP' : gameKeys.label('KeyE')
     $('checkDots').textContent = '●'.repeat(r.hits) + '○'.repeat(r.need - r.hits)
     $('missLabel').textContent = r.last === 'retry' ? 'Retry · Same score' : r.misses ? 'Last chance' : 'One free miss'
     if (!call) sound(r.last === 'hit' ? 'hit' : r.last === 'miss' ? 'clatter' : 'watch')
@@ -92,11 +93,14 @@ export function updateCheck(s: RoomState, me: number, touch: boolean) {
   $('safeArc').setAttribute('stroke-dasharray', 2 * arc + ' 360')
   $('safeArc').setAttribute('transform', 'rotate(' + (r.angle - 90 - arc) + ' 100 100)')
   $('aimTick').setAttribute('transform', 'rotate(' + r.angle + ' 100 100)')
-  const assist = r.helpers
-    ? ' · ' + (r.kind === 'vince' ? 1 + r.helpers + ' grabbing' : r.helpers + ' helping')
-    : ''
+  const assist =
+    r.kind === 'swat' && r.helper !== undefined
+      ? ' · ' + s.players[r.helper].id + ' helping'
+      : r.helpers
+        ? ' · ' + (r.kind === 'vince' ? 1 + r.helpers + ' grabbing' : r.helpers + ' helping')
+        : ''
   const msg =
-    (touch ? 'Tap' : 'Press E') +
+    (touch ? 'Tap' : 'Press ' + gameKeys.label('KeyE')) +
     ' in the green zone' +
     (call ? (call.whisper ? ' · Whisper' : r.misses ? ' · Reassure' : ' · Reply') : assist)
   if ($('checkInfo').textContent !== msg) $('checkInfo').textContent = msg

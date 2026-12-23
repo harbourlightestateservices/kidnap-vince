@@ -1,4 +1,5 @@
 import type { Competition, Entrant, Match } from './index.ts'
+import { crewRoles } from '../crew-roles.ts'
 
 export type Profile = [number, number, number]
 type Piece = { name: string; height: number; shape: Profile; stamp: string }
@@ -18,6 +19,10 @@ const collection: Piece[] = [
   { name: 'Seal the Deal', height: 2.04, shape: [82, 31, 71], stamp: 'Beach ball' },
   { name: 'First Mate', height: 2.17, shape: [29, 69, 84], stamp: 'Moustache' },
   { name: 'Beacon of Love', height: 2.33, shape: [91, 32, 70], stamp: 'Lantern' },
+  { name: 'Matrimoose', height: 1.89, shape: [29, 85, 69], stamp: 'Antlers' },
+  { name: 'Something Brewed', height: 1.92, shape: [70, 32, 88], stamp: 'Marshmallows' },
+  { name: 'Just Marinated', height: 2.25, shape: [27, 68, 30], stamp: 'Veil' },
+  { name: 'Toad the Knot', height: 1.88, shape: [76, 92, 33], stamp: 'Crown' },
 ]
 export interface Potter {
   made: number
@@ -32,7 +37,8 @@ export interface Potter {
   at: number
   miss: number
   misses: number
-  star: boolean
+  star: boolean // most recent firing, powers one faster wheel
+  rushed?: boolean
   quality: number
   last: number
   assist: number
@@ -58,7 +64,8 @@ export function pieceAt(seed: number, n: number) {
   const shape = item.shape.map(
     (v, k) => v + (((Math.floor(seed / ((k + 1) * 157)) + n * (k + 2)) % 7) - 3),
   ) as Profile
-  return { ...item, id, shape }
+  const glaze = (Math.floor(seed / count) + n) % 3
+  return { ...item, id, shape, glaze }
 }
 
 export const shapeWindow = (p: Potter) => Math.max(4.5, 8.5 - Math.min(6, p.made) * 0.5 + p.assist)
@@ -72,6 +79,23 @@ export const stampWindow = (p: Potter) =>
 const period = (p: Potter) => 2690 - 100 * Math.min(6, p.made)
 export const stampAt = (p: Potter, t: number) => -Math.cos((2 * Math.PI * (t - p.at)) / period(p))
 export const currentPiece = (p: Potter) => p.made - Number(p.band === 4)
+export const settleTime = (p: Potter) => p.star ? 160 : pressTime
+export const canFire = (p: Potter) => p.band === 3 && !p.locked && !p.misses && centres(p) >= 2
+
+// Quick fire is an earned alternative to attempting the stamp. It banks
+// the sculpture now, without a star, stamp points or the next speed boost.
+function finish(p: Potter, t: number, star: boolean) {
+  p.star = star
+  p.stars += Number(star)
+  p.made++
+  p.band = 4
+  p.last = p.at = t
+}
+function fire(p: Potter, t: number) {
+  if (!canFire(p)) return
+  p.rushed = true
+  finish(p, t, false)
+}
 
 function stamp(p: Potter, t: number) {
   if (t - p.miss < 420) return
@@ -82,12 +106,8 @@ function stamp(p: Potter, t: number) {
     p.misses++
     return
   }
-  p.star = !p.misses && error < margin * 0.52
-  p.stars += Number(p.star)
   p.quality += Math.max(0, Math.round(180 * (1 - error / margin)) - 20 * p.misses)
-  p.made++
-  p.band = 4
-  p.last = p.at = t
+  finish(p, t, !p.misses && error < margin * 0.52)
 }
 
 // Fixed seeded variation keeps late bot takeovers reproducible and avoids
@@ -96,10 +116,15 @@ function variation(seed: number, n: number, i: number, band: number) {
   const v = Math.imul(seed + 7919 * (n + 1) + 173 * (i + 1), 1103515245) ^ Math.imul(band + 83, 1597334677)
   return (Math.imul(v ^ (v >>> 16), 2246822519) >>> 0) / 4294967296
 }
-function botStamp(seed: number, p: Potter, a: Entrant, m: Match, dt: number) {
+function botStamp(seed: number, p: Potter, a: Entrant, m: Match, dt: number, behind: boolean) {
   const age = m.elapsed - p.at,
     swing = period(p) / 2,
     k = Math.floor(age / swing)
+  if (canFire(p) && age >= 175) {
+    const nerve = 1 - 0.42 * crewRoles[a.i].caution
+    const rush = behind && variation(seed, p.made, a.i, 31) < nerve
+    if (rush || m.duration - m.elapsed < swing * 0.53) return fire(p, Math.round(m.elapsed))
+  }
   const precision = [0.87, 0.64, 0.445][m.difficulty] + a.impairment * 0.09
   const scatter = variation(seed, p.made, a.i, k + 10) - 0.5
   const when = (k + 0.5 + scatter * precision * 0.62) * swing
@@ -111,7 +136,7 @@ function shape(d: PotteryState, p: Potter, a: Entrant, m: Match, dt: number) {
     target = pieceAt(d.seed, p.made).shape[k]
   const age = m.elapsed - p.at
   const band = shapeWindow(p)
-  let speed = (76 + p.assist * 4) * dt * (1 + 0.083 * centres(p))
+  let speed = (76 + p.assist * 4) * dt * (1 + 0.083 * centres(p)) * (p.star ? 1.6 : 1)
   let move = 0
   const steer = Number.isFinite(a.pad.steer) ? clamp(a.pad.steer, -1, 1) : 0
   if (a.bot) {
@@ -129,7 +154,7 @@ function shape(d: PotteryState, p: Potter, a: Entrant, m: Match, dt: number) {
     // Split the step at the edge of the band. At 80 ms a coarse frame
     // otherwise crosses the whole narrow target before damping engages.
     const gap = Math.max(0, Math.abs(r - target) - band)
-    if (gap < speed) speed = gap + 0.35 * (speed - gap)
+    if (gap < speed) speed = gap + (p.star ? 0.277 : 0.35) * (speed - gap)
     move = speed * steer
   } else if (p.aim >= 0) move = clamp(p.aim - r, -speed, speed)
   // Wet clay responds quickly to steady hands but takes a short distance
@@ -150,7 +175,7 @@ function shape(d: PotteryState, p: Potter, a: Entrant, m: Match, dt: number) {
   const aimed = p.aim < 0 || Math.abs(p.aim - target) <= band
   const engaged = a.bot || p.aim >= 0 || !!p.hold || !!move || Math.abs(steer) > 0.025
   p.hold = engaged && error <= band && aimed ? p.hold + Math.round(dt * 1000) : 0
-  if (p.hold < pressTime) return
+  if (p.hold < settleTime(p)) return
   p.quality += Math.round(100 * (1 - error / band))
   if (onCentre(p, error)) p.exact |= 1 << k
   p.r[k] = target
@@ -211,6 +236,7 @@ const pottery: Competition<PotteryState> = {
     // Include the piece AND band, so a delayed drag cannot move the new pot.
     if (p.band === 3) {
       if (command === 'stamp:' + p.made) stamp(p, Math.round(m.elapsed))
+      else if (command === 'fire:' + p.made) fire(p, Math.round(m.elapsed))
       return
     }
     if (p.band > 2) return
@@ -224,7 +250,8 @@ const pottery: Competition<PotteryState> = {
   },
   tick(d, m, dt) {
     if (m.elapsed < 0 || dt <= 0 || !Number.isFinite(dt)) return
-    if (m.elapsed > m.duration) return true
+    if (m.elapsed >= m.duration) return true
+    const lead = m.people.reduce((n, a) => a.active ? Math.max(n, d.crew[a.i].made) : n, 0)
     for (const a of m.people) {
       if (!a.active) continue
       const p = d.crew[a.i]
@@ -240,13 +267,12 @@ const pottery: Competition<PotteryState> = {
           p.band = p.misses = p.exact = 0
           p.r = fresh()
           p.at = Math.round(m.elapsed)
-          p.star = false
+          delete p.rushed
         }
       } else if (p.band === 3) {
-        if (a.bot) botStamp(d.seed, p, a, m, dt)
+        if (a.bot) botStamp(d.seed, p, a, m, dt, p.made < lead)
       } else shape(d, p, a, m, dt)
     }
-    return m.elapsed >= m.duration
   },
   view(d) {
     return { seed: d.seed, crew: d.crew.map((p) => ({ ...p, r: [...p.r] as Profile })) }

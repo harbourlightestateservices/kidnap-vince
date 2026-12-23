@@ -27,7 +27,7 @@ export function snowStation(kit: ModelKit, parent: T.Group, r: Run, m: Marker, i
   if (!kind) return
   const rail = railRide(kind),
     high = kind === 'big air'
-  const color = kind === 'box' ? purple : kind === 'rail' ? cobalt : high ? 0xe4325b : coral
+  const color = m.pro ? 0x392450 : kind === 'box' ? purple : kind === 'rail' ? cobalt : high ? 0xe4325b : coral
   const w = m.radius * 2
   const lip = lipHeight(kind)
   const g = group(parent)
@@ -93,7 +93,14 @@ export function snowStation(kit: ModelKit, parent: T.Group, r: Run, m: Marker, i
     const q = group(g)
     q.position.copy(track(r, m.s, x, lip, 0))
     tube(q, ink, 0, 0.49 - lip / 2, 0, 0.049, lip + 1.51)
-    if (!rail) {
+    if (m.pro) {
+      const diamond = group(q, 0, 1.26, 0)
+      diamond.rotation.z = Math.PI * 0.25
+      box(diamond, sunny, 0, 0, 0, 0.65, 0.65, 0.132)
+      box(diamond, ink, 0, 0, 0.084, 0.486, 0.486, 0.043)
+      box(diamond, sunny, 0, 0, 0.118, 0.222, 0.222, 0.029)
+    }
+    if (!rail && !m.pro) {
       for (let j = 0; j < 3; j++) {
         const distance = r.stop === 55 ? 12.4 : 18.2
         const p = group(g)
@@ -130,7 +137,7 @@ export function snowStation(kit: ModelKit, parent: T.Group, r: Run, m: Marker, i
         0.516,
         0.049,
       ).rotation.z = s * 0.831
-  if (high || index === 0) {
+  if ((high && !m.pro) || index === 0) {
     const base = group(g)
     const anchor = track(r, m.s + 1, -edge, 0, 0)
     base.position.copy(anchor)

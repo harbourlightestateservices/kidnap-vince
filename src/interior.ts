@@ -1,4 +1,5 @@
-import { restrooms, shops } from '../shared/city'
+import { place, restrooms, shops } from '../shared/city'
+import { shopInterior } from '../shared/shopRoutine'
 import { Washroom } from './washroom'
 import * as T from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
@@ -57,6 +58,7 @@ export class GuestRoom {
   companions = new Map<number, Companion>()
   wash?: Washroom
   attendant?: StreetPerson
+  private customer?: StreetPerson
   display?: T.Object3D
   environment?: GuestEnvironment
   teller?: StreetPerson
@@ -126,6 +128,7 @@ export class GuestRoom {
       stage.s?.season ?? 0,
       ts,
       stage.reduced,
+      stage.s!.world!.city?.clock,
     )
     if (this.first) this.start = t
     const info = stage.s!.world!.city!.guests!
@@ -161,6 +164,22 @@ export class GuestRoom {
         )
         if (v.menu && !stage.reduced) a.head.rotation.x += 0.036 * Math.sin(t * 10)
         this.teller?.pose(t * 3.15, 0, 0, 0.23 * Math.sin(t))
+      }
+      const shopper = stage.s!.world!.crossings?.find(q => q.order === v.place)
+      const at = shopper && shopInterior(place(v.place), shopper)
+      if (this.customer) this.customer.root.visible = false
+      if (shopper && at && Math.hypot(at.x - v.x, at.z - v.z) > 0.76) {
+        if (!this.customer || this.customer.id !== shopper.style) {
+          this.customer?.root.removeFromParent()
+          this.customer = new StreetPerson('walker', shopper.style)
+          this.scene.add(this.customer.root)
+        }
+        const guest = this.customer
+        guest.root.visible = true
+        guest.root.position.set(at.x, 0, at.z)
+        guest.root.rotation.y = at.yaw
+        guest.pose(stage.reduced ? 0 : t * 6.4, stage.reduced || shopper.routine !== 'walk' ? 0 : .88,
+          0, 0, 0, 0, 0, false, 0, -1, shopper.routine, 0, undefined, shopper.bag)
       }
       for (let j = 0; j < names.length; j++) {
         const p = info[j]

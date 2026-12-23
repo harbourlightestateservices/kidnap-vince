@@ -1,16 +1,18 @@
 import { choiceTime, planNames, type Plan } from '../../shared/festival/workout-rules'
 import { aqua, cream, dark, gold, panel, text, type Brush } from './sports-hud'
 import type { GymFrame } from './workout-scene'
+import type { TrainingLog } from './workout-log'
 import { menuLayout } from './workout-layout'
 
 const coral = '#ff694a',
   teal = '#1e9b9f'
 const hints: Record<Plan, string> = {
-  box: 'Copy the punches',
+  box: 'Hit on the beat',
   bench: 'Balance the bar',
-  row: 'Hold and release',
-  wall: 'Aim and throw',
+  row: 'Release in gold',
+  wall: 'Lead the target',
   all: 'One set of each',
+  pro: 'Only stars score',
 }
 const { min, max, PI } = Math
 
@@ -79,6 +81,11 @@ function icon(c: Brush, plan: Plan, x: number, y: number, size: number) {
     }
     bar(0, 0, 72, 27, dark)
     text(c, '6 KG', 0, 0, 46, 20, cream)
+  } else if (plan === 'pro') {
+    for (const s of [-1, 1]) beam(s * 9, 2, s * 21, 35, coral, 16)
+    circle(0, -6, 32, gold, dark)
+    circle(0, -6, 25, dark)
+    text(c, '★', 0, -5, 46, 39, gold)
   } else {
     circle(0, 0, 35, dark)
     c.fillStyle = gold
@@ -95,12 +102,12 @@ function icon(c: Brush, plan: Plan, x: number, y: number, size: number) {
   c.restore()
 }
 
-export function workoutMenu(f: GymFrame, index: number, best: number) {
+export function workoutMenu(f: GymFrame, index: number, best: number, log?: TrainingLog) {
   if (f.event.elapsed < 0) return
   const { w, h, ctx: c } = f
-  const { stack, small, cards, footer, top } = menuLayout(w, h)
   const d = f.event.data,
     p = d.players[index]
+  const { stack, small, cards, footer, top } = menuLayout(w, h, log?.unlocked || p.plan === 'pro')
   const m = w / 2
   const gradient = c.createLinearGradient(0, max(0, top - (small ? 102 : 202)), 0, h)
   gradient.addColorStop(0, '#07192900')
@@ -115,32 +122,42 @@ export function workoutMenu(f: GymFrame, index: number, best: number) {
   c.save()
   c.shadowColor = '#071929'
   c.shadowBlur = 6
-  text(c, 'CHOOSE YOUR WORKOUT', m, top - size * 1.53, w - 18, size, cream)
+  text(c, index === f.me ? 'CHOOSE YOUR WORKOUT' : 'WATCHING', m, top - size * 2.24, w - 18, size, cream)
   text(
     c,
     '4 sets    /    60 to clear    /    90 for gold',
     m,
-    top - size * 0.612,
+    top - size * 1.32,
     w - 23,
     small ? 13 : stack ? 15 : 18,
     aqua,
     true,
   )
+  const progress =
+    index !== f.me
+      ? p.plan
+        ? planNames[p.plan]
+        : 'Choosing a workout…'
+      : log?.unlocked
+        ? 'Pro circuit  ·  Only starred moves score'
+        : 'Earn a star in each exercise to unlock Pro  ·  ' + (log?.trained ?? 0) + '/4'
+  text(c, progress, m, top - size * 0.62, w - 18, small ? 12 : stack ? 14 : 16, gold, true)
   c.restore()
   for (const [i, r] of cards.entries()) {
     const { x, y, w: bw, h: bh, plan } = r
     const all = plan === 'all',
+      pro = plan === 'pro',
       chosen = plan === p.plan
     const key = String(i + 1),
       bright = all || chosen
-    const fill = chosen ? aqua : all ? gold : '#15374e'
-    const line = chosen ? cream : all ? '#ffe89d' : '#54758b'
+    const fill = chosen ? aqua : all ? gold : pro ? '#522838' : '#15374e'
+    const line = chosen ? cream : all || pro ? '#ffe89d' : '#54758b'
     const title = bright ? dark : cream
     const base = y + bh / 2
     const radius = small ? 11 : 16
     panel(c, x, y + 4, bw, bh, '#020e1d', radius)
     panel(c, x, y, bw, bh, fill, radius, line)
-    const horizontal = (stack && (all || bw > 220)) || (!stack && small && bw > 186)
+    const horizontal = (stack && bw > 220) || (!stack && small && bw > 186)
     const iconSize = horizontal ? min(74, bh * 0.77) : min(81, bh * 0.5)
     const left = x - bw / 2
     const tx = horizontal ? x + iconSize * 0.328 : x
@@ -157,16 +174,25 @@ export function workoutMenu(f: GymFrame, index: number, best: number) {
       titleSize,
       title,
     )
+    const record = log?.best[plan]
     text(
       c,
-      hints[plan],
+      record ? 'Best ' + record : hints[plan],
       tx,
       horizontal ? y + bh * 0.153 : base - bh * 0.129,
       tw,
       min(16, max(11, bh * (stack ? 0.146 : 0.111))),
-      bright ? dark : '#a5e6e7',
+      bright ? dark : pro ? gold : '#a5e6e7',
       true,
     )
+    const stars = plan !== 'all' && plan !== 'pro' ? log?.form[plan] : 0
+    if (stars) {
+      const size = min(22, max(16, bh * 0.2))
+      const sx = left + bw - size * 0.98,
+        sy = y - bh / 2 + size * 0.75
+      panel(c, sx, sy, 1.5 * size, size, dark, 5)
+      text(c, '★' + stars, sx, sy, size * 1.3, size * 0.7, gold)
+    }
     if (!f.touch && bw > 94) {
       const k = min(24, bh * 0.225),
         kx = left + k * 0.844,

@@ -17,8 +17,9 @@ export const setTime = intro + activeTime + 900
 export const sets = 4
 export const bell = (d: Workout) => d.start + d.set * setTime + intro
 export const score = (p: Athlete) => p.points.reduce((a, b) => a + b, 0)
+export const stars = (p: Athlete) => p.form?.reduce((a, b) => a + b, 0) ?? 0
 
-export function detail(p: Athlete) {
+function effort(p: Athlete) {
   const n = p.total
   switch (p.plan) {
     case 'box':
@@ -30,6 +31,11 @@ export function detail(p: Athlete) {
     case 'wall':
       return 'Wall balls · ' + n + (n === 1 ? ' hit' : ' hits')
     default:
-      return planNames.all + ' · ' + p.points.filter((v) => v >= 15).length + '/4 sets'
+      return planNames[p.plan ?? 'all'] + ' · ' + p.points.filter((v) => v >= 15).length + '/4 sets'
   }
+}
+
+export function detail(p: Athlete) {
+  const n = stars(p)
+  return effort(p) + (n ? ' · ★' + n : '')
 }

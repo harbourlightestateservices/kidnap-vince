@@ -1,4 +1,6 @@
-import {lureRange} from '../shared/propRules.ts'
+import {crewRoles} from '../shared/crew-roles.ts'
+import { free, nearest, offset, point, route } from './raidPath.ts'
+import { beginSearch, report, search, type Search } from './raidSearch.ts'
 import { streets,marketZ,nearestCross,east } from '../shared/blocks.ts'
 import {
   doorway,
@@ -18,10 +20,8 @@ import { detectionFactor } from '../shared/loadout.ts'
 import { active } from '../shared/data.ts'
 import { atWheel, rideSpot, vehicleIndex } from '../shared/fleet.ts'
 import {
-  angle,
   arrestAge,
   arrestDuration,
-  canWalk,
   clamp,
   dist,
   local,
@@ -36,9 +36,11 @@ import {
 import {
   arrivalMs,
   clearRoute,
-  insideCover,
+  distractTarget,
   officerSees,
   raidTarget,
+  searchTier,
+  soundRange,
   transport,
   type Arrival,
   type Officer,
@@ -46,50 +48,7 @@ import {
 } from '../shared/raid.ts'
 import type { Street } from './street.ts'
 
-const point = (p: Point) => ({ x: p.x, z: p.z })
-const offset = (p: Point, x: number, z: number) => ({ x: p.x + x, z: p.z + z })
-const free = (w: World, p: Point) => canWalk(p, w.van, w) && !insideCover(w, p)
 const playable = (w: World) => !(w.city&&w.step==='house') && !w.festival?.results && !['squad', 'places', 'prizes', 'morning'].includes(w.step)
-function nearest(w: World, to: Point) {
-  if (free(w, to)) return point(to)
-  for (let n = 1; n <= 30; n++)
-    for (let j = 0; j < 24; j++) {
-      const p = offset(to, n * 0.37 * Math.sin((j * pi) / 12), n * 0.37 * Math.cos((j * pi) / 12))
-      if (free(w, p)) return p
-    }
-  return point(to)
-}
-
-// Local, bounded pathfinding runs at deployment or when a searcher changes
-// target. Straight paths bypass the grid entirely.
-function route(w: World, from: Point, to: Point): Point[] {
-  if (clearRoute(w, from, to)) return [point(to)]
-  const queue = [{ ...point(from), dx: 0, dz: 0, prev: -1 }],
-    visited = new Set([0])
-  for (let i = 0; i < queue.length && i < 1250; i++) {
-    const q = queue[i]
-    if (dist(q, to) < 5 && clearRoute(w, q, to)) {
-      const path = [point(to)]
-      for (let k = i; k > 0; k = queue[k].prev) path.unshift(point(queue[k]))
-      return path
-    }
-    for (const [x, z] of [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ]) {
-      const dx = q.dx + x,
-        dz = q.dz + z,
-        id = dx + dz * 512
-      if (visited.has(id)) continue
-      visited.add(id)
-      const p = offset(from, dx * 0.61, dz * 0.61)
-      if (free(w, p)) queue.push({ ...p, dx, dz, prev: i })
-    }
-  }
-  return []
-}
 
 function findShelters(w: World, origins: Point[]) {
   w.raid!.cover = landmarks().filter((c) => origins.some((p) => dist(c, p) < 30))
@@ -162,7 +121,6 @@ function deployment(w: World, lead: Point, flight: boolean) {
   return { mode, approach, landing: approach.at(-1)! }
 }
 
-type Search = { start: Point; delay: number; path: Point[]; focus: Point; lastSeen: number }
 function searchParty(w: World, origins: Point[], count: number) {
   const r = w.raid!,
     party: Search[] = []
@@ -190,7 +148,7 @@ function searchParty(w: World, origins: Point[], count: number) {
     else start = nearest(w, local({ ...mount, speed: 0 }, side * 1.69, 0.84 - row * 0.91))
     const path = route(w, start, focus)
     r.officers.push({ ...start, y: 0, yaw: toward(start, focus), stride: 0, alert: false, deployed: false })
-    party.push({ start, focus, path, delay: i * 180, lastSeen: 0 })
+    party.push(beginSearch(start, focus, path, i * 180))
   }
   return party
 }
@@ -231,6 +189,17 @@ export class Raid {
   }
 
   private pending = new Map<number, string>()
+  distract(i: number) {
+    const { w, s, now, rings, party } = this.street
+    const j = distractTarget(w, i)
+    if (j < 0 || !this.pending.has(j) || !active(s.players[i]) || this.pending.has(i)) return
+    const ally = w.people[i]
+    const ring = w.people[j].ring!
+    ring.helper = i
+    rings.assist(j, 1)
+    ally.noisyUntil = Math.max(ally.noisyUntil ?? 0, now + 2100)
+    party.feed(i, 'Distracted SWAT · ' + s.players[j].id + ' has a wider target')
+  }
   capture(i: number, where: string) {
     const { s, w, rings } = this.street,
       p = w.people[i]
@@ -260,6 +229,7 @@ export class Raid {
         r.exposure[i] = 0
         p.visibility = (p.visibility || 0) + 2
         p.hiddenUntil = Math.max(p.hiddenUntil || 0, this.now + 5500)
+        game.creditMoment(i, 'breakout')
         game.log(game.s.players[i].id + ' slipped the cuffs', 12)
         this.street.say(game.s.players[i].id + ' broke free! +12 group Sus · +2 visibility')
       } else {
@@ -302,6 +272,7 @@ export class Raid {
       interrupted: w.step,
       riders: w.people.flatMap((p, i) => (p.seat >= 0 ? [i] : [])),
       started: now,
+      tier: searchTier(s.sus),
       searchAt: now + 10000 - s.sus * 12,
       until: now + 22000,
       spotted: w.people.map(() => 0),
@@ -418,27 +389,27 @@ export class Raid {
     if (now >= r.searchAt)
       for (const i of walkers) {
         const p = w.people[i]
-        let j = this.footTeam.get(i)
-        if (j !== undefined && dist(r.officers[j], p) < 48) continue
+        // Existing responders keep searching from their real positions.
+        if (r.escaped?.[i] || this.footTeam.has(i)) continue
         const van = p.lastSeat === undefined ? undefined : c.police[vehicleIndex(w, p.lastSeat)]
         const start = nearest(
           w,
           van && dist(van, p) < 18 && dist(van, p) > 6 ? van : offset(p, p.x > 12 ? -10 : 10, 0),
         )
-        if (j === undefined) {
-          j = r.officers.length
-          this.footTeam.set(i, j)
-        }
+        const j = r.officers.length
+        this.footTeam.set(i, j)
         r.officers[j] = { ...start, y: 0, yaw: toward(start, p), stride: 0, alert: true, deployed: true }
-        this.party[j] = { start, focus: point(p), path: route(w, start, p), lastSeen: 0, delay: 0 }
+        this.party[j] = beginSearch(start, point(p), route(w, start, p))
       }
     this.inspect(r, seen)
-    this.party.forEach((q, j) => this.search(r.officers[j], q, j, dt, r, seen))
+    search(this.street, r, this.party, seen, dt)
     for (const i of walkers) {
       if (r.escaped?.[i]) continue
       this.detection(i, r, seen[i], dt)
       if (now >= r.searchAt && !this.pending.has(i)) {
-        c.progress[i] = r.hidden[i] ? Math.min(1, c.progress[i] + dt / 7.2) : 0
+        const quiet = r.hidden[i] && !r.clues?.[i] && r.hiding?.[i]?.officer === undefined &&
+          (w.people[i].phoneNoise || 0) <= now
+        c.progress[i] = quiet ? Math.min(1, c.progress[i] + dt / 7.2) : 0
         if (c.progress[i] >= 1) r.escaped![i] = true
       }
     }
@@ -509,19 +480,32 @@ export class Raid {
         if (now >= h.opened + searchDoorMs) this.release(i, r)
         continue
       }
-      if (h.officer !== undefined || now < r.searchAt || (p.hiddenUntil || 0) > now) continue
-      // A search needs a clue. A silent player inside is not visible through the shell.
-      const last = r.spotted?.[i]
+      // Using a decoy or smoke before the first hinge moves buys a way out.
+      // A search already underway cannot be cancelled after the reveal.
+      if ((p.hiddenUntil || 0) > now) {
+        if (h.officer !== undefined) {
+          delete h.officer
+          delete h.checkAt
+          delete h.signal
+          if (r.clues) delete r.clues[i]
+        }
+        continue
+      }
+      if (h.officer !== undefined || now < r.searchAt) continue
+      const clue = r.clues?.[i]
+      const last = clue?.kind === 'sight' && clue.until > now && dist(clue, h.entry) < 3.3
       const entering = now < h.start + enterMs * 0.69
+      const phone = (p.phoneNoise || 0) > now
+      const noise = (p.noisyUntil || 0) > now
+      const earshot = soundRange(r.tier ?? 0, phone)
       const witnesses = r.officers
         .map((o, j) => ({ o, j, d: dist(o, h.entry) }))
         .filter(
           ({ o, j, d }) =>
             o.deployed &&
             !Object.values(r.hiding!).some((other) => other.officer === j) &&
-            ((last && last >= h.start - 3400 && d < 19) ||
-              ((p.phoneNoise || 0) > now && d < 17) ||
-              ((p.noisyUntil || 0) > now && d < 6.8) ||
+            ((last && d < 19) ||
+              ((phone || noise) && d < earshot) ||
               (entering && officerSees(w, o, h.entry))),
         )
         .sort((a, b) => a.d - b.d)
@@ -531,12 +515,15 @@ export class Raid {
         const path = route(w, o, dest)
         if (!path.length) continue
         h.officer = j
-        if (r.spotted) r.spotted[i] = now
+        const saw = entering && officerSees(w, o, h.entry)
+        if (saw && r.spotted) r.spotted[i] = now
+        h.checkAt = now
+        h.signal = saw || last ? 'sight' : phone ? 'phone' : 'noise'
+        report(r, i, h.entry, h.signal, now + 3200)
         if (r.escaped) r.escaped[i] = false
         const q = this.party[j]
         q.focus = dest
         q.path = path
-        q.lastSeen = now
         break
       }
     }
@@ -564,7 +551,7 @@ export class Raid {
         if (now - u.time < 410) this.street.walk(p, u.go, u.steer, dt)
         else p.speed = 0
       } else {
-        if (now - r.started < 1150 + i * 120 - 240 * s.skill) continue
+        if (now - r.started < crewRoles[i].react - 180 * s.skill) continue
         const target = raidTarget(w, i)
         const gap = dist(p, target),
           end = r.routes[i]?.at(-1)
@@ -573,7 +560,7 @@ export class Raid {
           p.stance = undefined
           this.street.walk(p, Math.min(0.9, gap / Math.max(0.001, dt * 4)), 0, dt)
         } else {
-          p.stance = (i + s.skill) % 3 >= 1 || r.exposure[i] > 28 ? 'prone' : 'crouch'
+          p.stance = crewRoles[i].caution>1.2 || s.skill===2 || r.exposure[i] > 28 ? 'prone' : 'crouch'
           p.speed = 0
         }
       }
@@ -598,67 +585,6 @@ export class Raid {
       (v.y + (chute ? -0.6 : r.mode === 'boat' ? 0.56 : 0.38)) * (1 - t) +
       (chute ? 0 : 0.27 * Math.sin(pi * t))
     o.yaw = toward(o, q.focus)
-  }
-  private search(o: Officer, q: Search, i: number, dt: number, r: RaidState, seen: boolean[]) {
-    const { w, now } = this
-    if (!o.deployed) this.approach(o, q, i, r)
-    if (!o.deployed) return
-    o.y = 0
-    const finding = now >= r.searchAt
-    let target: Point | undefined, noisy: Point | undefined
-    const inspecting = Object.values(r.hiding || {}).find((h) => h.officer === i)
-    if (finding && !inspecting) {
-      for (const [j, p] of w.people.entries()) {
-        if (!active(this.street.s.players[j]) || (p.hiddenUntil || 0) > now) continue
-        if ((r.pursuit && p.seat >= 0) || r.escaped?.[j] || r.hiding?.[j]?.inside) continue
-        const covered = !!p.stance && !!nearbySpot(w, p)
-        const rang = (p.phoneNoise || 0) > now
-        const known = (r.spotted?.[j] || 0) > now - 3400 && !!r.spotted?.[j]
-        if (rang && dist(o, p) < 17) noisy = p
-        if (covered && !known && !rang && p.speed < 0.55) continue
-        if (officerSees(w, o, p) || ((rang || known) && covered && dist(o, p) < 3.4)) {
-          seen[j] = true
-          if (r.spotted) r.spotted[j] = now
-          if (!target || dist(p, o) < dist(target, o)) target = p
-        } else if ((p.speed > 2.8 || (p.noisyUntil || 0) > now) && dist(o, p) < 6.8) noisy = p
-      }
-    }
-    o.alert = !!target || !!inspecting
-    // Avoid converging into a single stack when the whole team hears
-    // the same sound. Keep a second and third officer sweeping their lanes.
-    const lure = w.effects?.find((e) => e.end>now && dist(e, o) < lureRange(e.id))
-    const clue = !inspecting && (target || noisy || lure)
-    const occupied =
-      clue &&
-      this.party.slice(0, i).some((other) => dist(other.focus, clue) < 1.5 && other.lastSeen > now - 1500)
-    if (clue && !occupied && now - q.lastSeen > 470) {
-      q.focus = point(clue)
-      q.path = route(w, o, q.focus)
-      q.lastSeen = now
-    }
-    while (q.path.length && dist(o, q.path[0]) < 0.15) q.path.shift()
-    const next = q.path[0]
-    if (inspecting && !next && dist(o, q.focus) < 0.22 && now >= inspecting.start + enterMs)
-      inspecting.opened ??= now
-    const running =
-      !!next && (!!inspecting || dist(o, q.focus) > (o.alert ? 1.15 : 2.25) || !clearRoute(w, o, q.focus))
-    if (running) {
-      const a = toward(o, next),
-        d = Math.min(dist(o, next), dt * (o.alert ? 3.36 : finding ? 2.33 : 3.43))
-      o.x += Math.sin(a) * d
-      o.z -= Math.cos(a) * d
-    }
-    o.stride = running ? (finding && !o.alert ? 0.72 : 1) : 0
-    const sweep = Math.sin((now - r.started) * 0.00155 + i * 3.87) * 0.7
-    const yaw =
-      inspecting && !running
-        ? toward(o, inspecting.spot)
-        : target
-          ? toward(o, target)
-          : running
-            ? toward(o, next)
-            : toward(o, q.focus) + sweep
-    o.yaw = angle(o.yaw + clamp(angle(yaw - o.yaw), -dt * 4.9, dt * 4.9))
   }
 
   private detection(i: number, r: RaidState, visible: boolean, dt: number) {
@@ -688,10 +614,12 @@ export class Raid {
     // A sprint buys distance. They remember the last place they saw you duck.
     const nearestCop = Math.min(...r.officers.filter((o) => o.deployed).map((o) => dist(o, p)))
     if (
+      !r.pursuit &&
       !r.hiding?.[i]?.inside &&
       !visible &&
       r.spotted?.[i] &&
       this.now - r.spotted[i] > 3300 &&
+      !r.clues?.[i] &&
       nearestCop > 8 &&
       r.escaped
     )
@@ -846,6 +774,7 @@ export class Raid {
       return true
     }
     this.resolveArrests(r)
+    r.tier = searchTier(s.sus)
     if (now >= r.searchAt) w.zone = 2
     if (r.pursuit) {
       if (r.pursuit.kind === 'road') this.roadWalkers(dt, r)
@@ -857,7 +786,10 @@ export class Raid {
     this.moveCrew(dt, r)
     const seen = w.people.map(() => false)
     this.inspect(r, seen)
-    r.officers.forEach((o, i) => this.search(o, this.party[i], i, dt, r, seen))
+    r.officers.forEach((o, i) => {
+      if (!o.deployed) this.approach(o, this.party[i], i, r)
+    })
+    search(this.street, r, this.party, seen, dt)
     seen.forEach((visible, i) => this.detection(i, r, visible, dt))
     if (now >= r.until || !game.live.length) this.finish(false)
     return true

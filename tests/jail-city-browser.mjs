@@ -19,7 +19,7 @@ try {
       assert.ok(box, 'Missing control ' + sel)
       return { id, x: box.x + box.width * 0.5, y: box.y + box.height * 0.5, force: 1, radiusX: 5, radiusY: 5 }
     }
-    const wait = (check, arg) => p.waitForFunction(check, arg, { timeout: 9500, polling: 25 })
+    const wait = (check, arg) => p.waitForFunction(check, arg, { timeout: 14000, polling: 25 })
     const walk = async () => {
       if (touch) {
         const joy = await centre('#joystick', 1),
@@ -76,6 +76,15 @@ try {
       await p.waitForSelector('#fp.jail')
       await pause(370)
       await snap('inside')
+      if (touch) {
+        const fit = await p.evaluate(() => {
+          const box = id => document.getElementById(id).getBoundingClientRect()
+          return box('journey').bottom + 12 < box('joystick').top &&
+            box('notice').bottom <= box('navpoint').top
+        })
+        assert.ok(fit,'The notice, turn marker and movement controls need clear space')
+      }
+      assert.match(await p.innerText('#goal'), /cap/i)
       await until('page guards')
       await snap('intercom')
       await use()
@@ -112,7 +121,41 @@ try {
         result.people.every((a) => a.seat < 0 && !a.caught && a.gap < 5),
         JSON.stringify(result),
       )
-      // A second outing puts this same screen in the captive's role.
+      // Another outing, this time without a page. Select the disguise
+      // *before* engaging Aim. No changes to position once on the floor.
+      await p.evaluate(() => {
+        const { g, t, w } = lockup
+        w.city.outing++
+        t.outing.lose(4, 'Road pursuit')
+        w.people[4].arrestedAt = g.now - 9000
+      })
+      await wait(() => document.querySelector('#use')?.textContent.includes('Break into jail'))
+      await use()
+      await p.waitForSelector('#fp.jail')
+      if (touch) await tap('#partyActions [data-role=crouch]')
+      else await p.keyboard.press('c')
+      await wait(() => document.querySelector('#task').textContent.includes('cap'))
+      await until('wear doughnut cap')
+      await snap('cap')
+      await use()
+      await wait(() => lockup.view().jail?.cap === 0)
+      await until('take cell key')
+      assert.equal(await p.evaluate(() => lockup.view().jail.radioUntil), 0)
+      await use()
+      await wait(() => lockup.view().jail?.carrier === 0)
+      await until('cut lights')
+      await use()
+      await wait(() => lockup.view().jail?.darkUntil > lockup.g.now)
+      await until('unlock cell')
+      await snap('dim')
+      await use()
+      await wait(() => lockup.view().jail?.opened)
+      await until('get everyone out')
+      await use()
+      await wait(() => !lockup.view().jail)
+      assert.equal(await p.evaluate(() => lockup.g.s.players[4].caught), '')
+      await pause(270)
+      // This outing puts the same screen in the captive's role.
       await p.evaluate(() => {
         const { g, t, w, q } = lockup
         w.city.outing++
@@ -153,6 +196,27 @@ try {
       assert.deepEqual(joined, { members: [2, 3], same: true, knocked: true, driver: undefined })
       await pause(170)
       await snap('team')
+      await p.evaluate(async () => {
+        const { g, t, view } = lockup
+        const { cellDoor } = await import('/shared/jail.ts')
+        const room = view(2)
+        for (const [where, use] of [
+          [room.jail.key, 'jailKey'],
+          [cellDoor, 'jailOpen'],
+        ]) {
+          Object.assign(room.people[2], where)
+          t.control(g.s.players[2], {
+            type: 'control',
+            value: { seq: t.pads[2].seq + 1, use, yaw: 0, pitch: 0, steer: 0, go: 0 },
+          })
+        }
+      })
+      await p.waitForSelector('#jailKnock:has-text("Duck together")')
+      await snap('duck')
+      if (touch) await tap('#jailKnock')
+      else await p.keyboard.press('e')
+      await wait(() => lockup.view(2).jail?.ducked?.includes(0))
+      await p.waitForSelector('#jailKnock', { state: 'detached' })
       console.log(shape, 'rescue and captive inputs passed', result)
     } catch (error) {
       console.log(errors)

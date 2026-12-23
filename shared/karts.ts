@@ -1,4 +1,4 @@
-import { angle, clamp, gates, laps, loop, roadPoint, track, type Driver } from './sim.ts'
+import { angle, bestLap, clamp, gates, laps, loop, roadPoint, track, type Driver } from './sim.ts'
 
 // This clock is relative to the green light. Raid.restore shifts trackStart,
 // keeping the remaining boost, pit recovery, lap splits and feedback in sync.
@@ -9,13 +9,20 @@ export interface Circuit {
   split: number[]
   sectors?: number[]
   draft?: number
+  tow?: { kart: number; until: number }
   turbo: number
-  source?: 'pad' | 'drift'
+  source?: keyof typeof turboMs
   reset?: number
 }
 
-export const turboMs = { pad: 1380, drift: 870 }
+export const turboMs = { pad: 1380, drift: 870, gold: 2020, pass: 1020 }
 export const kartTime = (ms: number) => (ms / 1000).toFixed(3) + ' s'
+export function photoFinish(first: Driver, next: Driver) {
+  if (!first.finish || !next.finish || next.finish - first.finish > 250) return ''
+  if (next.finish !== first.finish) return 'Photo finish · ' + (next.finish - first.finish) + ' ms'
+  if (first.progress !== next.progress) return 'Photo finish · nose ahead'
+  return bestLap(first) !== bestLap(next) ? 'Best lap breaks tie' : 'Grid position breaks tie'
+}
 export const newCircuit = (): Circuit => ({ turn: 0, drift: 0, charge: 0, split: [], turbo: 0 })
 
 // Sector clocks are elapsed milliseconds from green, including the launch.

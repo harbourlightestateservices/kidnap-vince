@@ -1,5 +1,6 @@
 // The caption text is the key. Changing a script never plays an old line
 // against a different subtitle. Dynamic directions use the browser's local voices.
+import { drives } from './car-talk.ts'
 import { locals, onEdge, unsteady, repeat } from './locals.ts'
 import { stories } from './stories.ts'
 import { acts } from './streetActs.ts'
@@ -12,6 +13,10 @@ for (const [i, person] of locals.slice(0, 8).entries()) {
   lines.forEach((line, j) => streetScripts.set(line, 'corner-' + i + '-' + j))
 }
 acts.forEach((act, i) => streetScripts.set(act.line, 'artist-' + i))
+for (const { id, x, y } of drives) {
+  streetScripts.set(x, 'drive-' + id + '-0')
+  streetScripts.set(y, 'drive-' + id + '-1')
+}
 const calls = [
   'I got the plate! +3 group Sus',
   'Thanks for slowing down.',

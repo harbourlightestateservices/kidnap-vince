@@ -7,6 +7,7 @@ import {
   canSearch,
   canWire,
   care,
+  counterThanks,
   deposit,
   destinationFor,
   errandSteps,
@@ -14,6 +15,7 @@ import {
 } from '../shared/services.ts'
 import type { Visit } from '../shared/visits.ts'
 import { credit } from './rewards.ts'
+import { offerParade } from './fair.ts'
 import type { Street } from './street.ts'
 
 function exercise(t: Street, i: number, v: Visit, action: string, grants: number[]) {
@@ -82,6 +84,7 @@ export function amenities(t: Street, i: number, v: Visit, action: string) {
     k = v.place,
     p = w.people[i]
   const grants = ((c.grants ??= {})[i] ??= [])
+  if (action.startsWith('parade:')) return offerParade(t, i, action.slice(7))
   if (v.errand || action === 'help' || action.startsWith('tap:')) return exercise(t, i, v, action, grants)
   if (action === 'search' && canSearch(v)) {
     if (grants.includes(-k)) return 'You already searched here'
@@ -97,8 +100,8 @@ export function amenities(t: Street, i: number, v: Visit, action: string) {
     return 'Found $' + cash + ' in loose change'
   }
   if (action.startsWith('buy:')) {
-    const item = itemsFor(v).find((item) => item.key === action.slice(4))
-    if (item) return t.commerce.purchase(i, item)
+    const item = itemsFor(v, c, i).find((item) => item.key === action.slice(4))
+    if (item) return t.commerce.purchase(i, item, counterThanks(v, c, i))
   }
   if (k === bank) {
     if (v.menu === 'counter' && (action === 'save' || action === 'withdraw')) {

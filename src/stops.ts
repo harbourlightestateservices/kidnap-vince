@@ -4,8 +4,11 @@ import { group, box, ball, ring, line, shade, tube, pools, softMask } from './ar
 import { metal, amber, cream, glass, red, asphalt, curb, finish, plate, paving } from './town'
 import { stopX, pi, stops, covers } from '../shared/sim'
 import { laserBack, laserWidth, targetZ } from '../shared/activities'
-import { scoringFace } from './axes'
+import { laneDividers, scoringFace } from './axes'
 import { buildCharter } from './charter'
+import { skiff } from './fishing-boat'
+import { harness, mountBulls, ribbonColors, ringShow } from './rodeo-ring'
+import { signalFloor } from './signal-floor'
 import { dressStop } from './venue-stops'
 import { stopFront } from './venue-marquee'
 import { fixtureLights } from './ambience-surfaces'
@@ -231,6 +234,9 @@ function shop(a: T.Group, sign: T.Group, k: number) {
           transparent: true,
           depthWrite: false,
           side: T.DoubleSide,
+          // A sheet of glass has no front/back overlap. Use the street's
+          // existing translucent program even when seen in the rear mirror.
+          forceSinglePass: true,
         }),
       )
       pane.position.set(x, 1.568, -16.818)
@@ -334,16 +340,7 @@ function dock(a: T.Group, sign: T.Group) {
   tube(a, red, lightX, 8.992, 27, 1.32, 0.91)
   tube(a, cream, lightX, 10.073, 27, 0.72, 1.33)
   tube(a, red, lightX, 10.85, 27, 1.12, 0.6, 0.2)
-  for (const d of [-1, 1]) {
-    const boat = group(a, d * 13, 0.122, 9 + d * 5)
-    box(boat, d < 0 ? blue : red, 0, 0.31, 0, 4.073, 0.723, 1.756, 1)
-    box(boat, cream, 0, 0.703, 0, 4.103, 0.106, 1.793)
-    box(boat, white, 0.371, 1.139, 0, 1.927, 0.817, 1.359)
-    box(boat, glass, 0.321, 1.237, -0.708, 1.7, 0.392, 0.079)
-    box(boat, blue, 0.371, 1.632, 0, 2.128, 0.173, 1.681)
-    tube(boat, metal, -0.652, 2.195, 0, 0.039, 3.077)
-    line(boat, metal, [-0.652, 3.672, 0], [-1.874, 0.741, 0], 0.017)
-  }
+  for (const d of [-1, 1]) skiff(a, d)
   for (let i = 0; i < 10; i++) {
     const angle = (i * pi) / 5,
       dx = Math.sin(angle),
@@ -361,6 +358,7 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
     sign = group(root),
     targets: T.Group[] = [],
     bulls: T.Group[] = []
+  let machines: ReturnType<typeof mountBulls> | undefined
   const paint = [metal, 0x315a4a, 0x303554, 0x933933, 0x825433, 0xac5577, blue, 0xae7442, 0x784633, 0x67604e][
     k
   ]
@@ -504,6 +502,7 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
       plate(sign, 'SIGNAL   /   LASER CLUB', 0, 3.715, back - 0.425, 8.35, 1.135, pi, '#18132a', '#63f2fb')
       for (let j = -3; j <= 3; j++) box(a, cyan, j * 0.347, 0.178, -18, 0.112, 0.026, 1.314)
     } else if (k === 4) {
+      laneDividers(a)
       pools(
         sign,
         0xffcd80,
@@ -537,10 +536,11 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
       }
     } else {
       const matShadows: number[][] = []
+      const b = new T.Group(), trim = new T.Group(), strap = new T.Group()
       for (let j = 0; j < 6; j++) {
         const x = ((j % 3) - 1) * 4,
           z = -16.6 + Math.floor(j / 3) * 5
-        const ribbon=[0xf5a432,0x5c9eb9,0xce6555,0x669b7d,0xb38ccf,0xe4c078][j]
+        const ribbon = ribbonColors[j]
         matShadows.push([x, 0.164, z, 2.58, 2.56], [x, 0.684, z, 0.977, 1.459])
         tube(a, 0x262d32, x, 0.315, z, 1.851, 0.321)
         tube(a, 0x75403b, x, 0.508, z, 1.799, 0.221)
@@ -553,12 +553,12 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
         }
         tube(a, metal, x, 0.829, z, 0.28, 0.478)
         for (let i = 0; i < 4; i++) tube(a, 0x535359, x, 0.704 + i * 0.079, z, 0.304, 0.032)
-        const b = group(root, x, 1.201, z)
-        bulls.push(b)
+        bulls.push(group(root, x, 1.201, z))
+        if (j) continue
         ball(b, walnut, 0, 0, 0, 0.372, 0.415, 0.912)
         ball(b, wood, 0, 0.274, 0.852, 0.354, 0.386, 0.421)
         ball(b, 0xa98061, 0, 0.198, 1.135, 0.301, 0.204, 0.246)
-        ball(b, ribbon, 0, .113,.58,.388,.258,.112)
+        ball(trim, 0xffffff, 0, .113,.58,.388,.258,.112)
         for(let tuft=-1;tuft<=1;tuft++)
           ball(b,walnut,tuft*.085,.632-Math.abs(tuft)*.031,.874,.079,.088,.142).rotation.y=tuft*.353
         ring(b,amber,0,.128,1.369,.109,.017)
@@ -572,20 +572,22 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
           line(b,cream,[d*.462,.548,.787],[d*.607,.695,.814],.067)
           ball(b,cream,d*.607,.695,.814,.067)
           tube(b,cream,d*.642,.789,.831,.056,.226,.107).rotation.set(.19,0,-d*.339)
-          line(b,ribbon,[d*.332,.482,.799],[d*.407,.517,.792],.094)
+          line(trim,0xffffff,[d*.332,.482,.799],[d*.407,.517,.792],.094)
           for(let peg=-2;peg<=2;peg++)
             ball(b,amber,d*.361,.367,peg*.124-.052,.019)
-          box(b,ribbon,d*.372,.213,-.26,.059,.139,.081)
+          box(trim,0xffffff,d*.372,.213,-.26,.059,.139,.081)
           ring(b,amber,d*.383,-.202,0,.082,.014).rotation.y=pi/2
           ball(b, metal, d * 0.155, 0.294, 1.32, 0.054)
           ball(b, 0x252424, d * 0.277, 0.396, 1.054, 0.059, 0.067, 0.056)
           ball(b, walnut, d * 0.36, 0.45, 0.8, 0.169, 0.076, 0.071).rotation.z = 0.33 * d
           box(b, 0xc7884c, d * 0.376, 0.071, 0, 0.045, 0.481, 0.139)
-          line(b, 0x281e19, [d * 0.134, 0.351, 0.275], [d * 0.134, 0.531, 0.304], 0.022)
         }
-        line(b, 0xc09865, [-0.146, 0.531, 0.304], [0.146, 0.531, 0.304], 0.027)
-        finish(b)
+        harness(b, trim)
+        for (const d of [-1, 1])
+          line(strap, 0x281e19, [d * 0.134, 0.351, 0.275], [d * 0.134, 0.531, 0.304], 0.022)
+        line(strap, 0xc09865, [-0.146, 0.531, 0.304], [0.146, 0.531, 0.304], 0.027)
       }
+      machines = mountBulls(root, bulls, b, trim, strap)
       pools(sign, 0x1e171c, 0.67, matShadows)
       pools(sign, 0xffb96f, 0.39, [
         [-6.45, 0.162, -6.52, 4.4, 3.7],
@@ -623,5 +625,7 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
   finish(a)
   if(k!==9)fixtureLights(a)
   root.position.x = stopX(trip)
-  return { root, bulls, targets, charter }
+  return { root, bulls, machines, targets, charter,
+    signal: k === 2 ? signalFloor(root) : undefined,
+    rodeo: k === 8 ? ringShow(root) : undefined }
 }

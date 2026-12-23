@@ -1,3 +1,4 @@
+import { keys as gameKeys } from './bindings'
 import { sleeperLabel } from '../shared/phone'
 import {
   bedroomGoal,
@@ -7,9 +8,23 @@ import {
   crib,
   homeAddress,
   isQuiet,
-  quietMargin,
+  quietZone,
 } from '../shared/bedrooms'
-import { archWidth, archZ, doorWidth, doorZ, frontZ, frontRunner, runner, onRug, wall } from '../shared/homes'
+import {
+  archPassage,
+  nearPet,
+  pets,
+  petPause,
+  sofa,
+  archZ,
+  doorWidth,
+  doorZ,
+  frontZ,
+  frontRunner,
+  runner,
+  onRug,
+  wall,
+} from '../shared/homes'
 import { clamp, dist, stopX, type World } from '../shared/sim'
 import { names } from '../shared/data'
 import { sound } from './audio'
@@ -52,7 +67,10 @@ export function bedroomHeading(w: World, i: number, time: number, touch: boolean
     else hint = touch ? 'Tap Get into bed' : 'Press E'
   } else if (h) {
     const z = p.z - h.z
-    if (z < frontZ && r.done === 0) hint = touch ? 'Walk to the door' : 'W to approach'
+    const pet = r.home?.pet
+    if (pet && nearPet(p, h) && !pet.settled)
+      hint = pet.ears > 0.35 ? 'Stop · ' + pets[i].name + ' hears you' : 'Pause for ' + pets[i].name
+    else if (z < frontZ && r.done === 0) hint = touch ? 'Walk to the door' : 'W to approach'
     else if (z < frontZ + 0.4) hint = 'Step inside'
     else if (z < archZ && r.done === 2) hint = 'Go through the arch'
     else if (z < archZ + 1.62 && r.done === 2) hint = 'Dodge the train'
@@ -118,7 +136,16 @@ export function bedroomHUD(w: World, i: number, touch: boolean, yaw: number) {
   const still = p.speed < 0.08
   const soft = h && onRug(p, h)
   panel.classList.toggle('loud', noise && !soft)
-  put(panel.querySelector('small')!, still ? 'Still' : soft ? 'On rug' : noise ? 'Loud' : 'Tiptoe')
+  const pet = r.home?.pet
+  const quietPet =
+    h &&
+    pet &&
+    nearPet(p, h) &&
+    (pet.settled ? 'Pet calm' : pet.stay > 0.1 ? 'Pet ' + Math.floor((100 * pet.stay) / petPause) + '%' : '')
+  put(
+    panel.querySelector('small')!,
+    quietPet || (still ? 'Still' : soft ? 'On rug' : noise ? 'Loud' : 'Tiptoe'),
+  )
   panel.querySelectorAll('div').forEach((row, j) => {
     const name = j ? 'Baby' : sleeperLabel(i)
     put(row.querySelector('span')!, name)
@@ -134,6 +161,7 @@ export function bedroomHUD(w: World, i: number, touch: boolean, yaw: number) {
     timing = byId('quietTask')
   timing.hidden = watching || !bedroomAction(w, i)
   if (!timing.hidden) {
+    const quietMargin = quietZone(r)
     const mode = task ? chores[task.kind].mode : 'sleep'
     const band = timing.querySelector('b')!
     timing.dataset.mode = mode
@@ -151,12 +179,12 @@ export function bedroomHUD(w: World, i: number, touch: boolean, yaw: number) {
       band.style.width = (mode === 'hold' ? r.charge : quietMargin * 2) * 100 + '%'
       timing.querySelector('i')!.style.left = 100 * r.charge + '%'
     }
-    const key = touch ? '' : ' E'
+    const key = touch ? '' : ' ' + gameKeys.label('KeyE')
     const cue =
       mode === 'sleep'
         ? touch
           ? 'Tap Get into bed'
-          : 'E  ·  Get into bed'
+          : gameKeys.prompt('E  ·  Get into bed')
         : mode === 'hold'
           ? 'Hold' + key + ' until full'
           : mode === 'release'
@@ -173,11 +201,22 @@ export function bedroomHUD(w: World, i: number, touch: boolean, yaw: number) {
   feedback.classList.toggle('danger', danger)
   if (feedback.textContent !== warning) {
     put(feedback, warning)
-    if (!watching && warning) sound(danger ? 'clatter' : warning === 'Door open' ? 'door' : 'hit')
+    if (!watching && warning)
+      sound(
+        warning.endsWith('barked!')
+          ? 'woof'
+          : warning.endsWith('meowed!')
+            ? 'mew'
+            : danger
+              ? 'clatter'
+              : warning === 'Door open'
+                ? 'door'
+                : 'hit',
+      )
   }
   const hush = r.home?.hush ?? 0
   feedback.classList.toggle('freeze', hush > 0)
-  feedback.style.setProperty('--settled', 100 * (1 - Math.max(0, hush) / 1.35) + '%')
+  feedback.style.setProperty('--settled', 100 * (1 - Math.max(0, hush) / (r.home?.hushTime ?? 1.35)) + '%')
   const finish = byId('homeFinish')
   if (r.home?.tuck) {
     if (finish.hidden && !watching) sound('bed')
@@ -215,9 +254,10 @@ function drawMap(w: World, i: number, yaw: number) {
     )
     c.fillRect(x - runner.width / 2, z + runner.z - runner.depth / 2, runner.width, runner.depth)
     c.strokeRect(x - wall, z + frontZ, 2 * wall, -7.41 - frontZ)
+    const passage = archPassage(h, r.home)
     for (const [mid, where, width, open] of [
       [h.front, frontZ, doorWidth, r.home.frontOpen],
-      [h.arch, archZ, archWidth, 1],
+      [passage.x, archZ, passage.width, 1],
       [h.door, doorZ, doorWidth, r.home.bedroomOpen],
     ]) {
       c.fillStyle = '#b7c7d4'
@@ -227,6 +267,31 @@ function drawMap(w: World, i: number, yaw: number) {
     }
     c.fillStyle = '#8690a7'
     c.fillRect(x - 3.54, z + archZ + 0.96, 7.08, 0.14)
+    const pet = r.home.pet
+    if (pet) {
+      c.save()
+      c.translate(x + h.side * sofa.x, z + sofa.z)
+      c.fillStyle = pet.settled ? '#78efc9' : pet.ears > 0.35 ? '#ff956e' : '#ffeac2'
+      for (const [dx, dz, radius] of [
+        [0, -0.12, 0.26],
+        [-0.35, 0.12, 0.115],
+        [0, 0.31, 0.13],
+        [0.35, 0.12, 0.115],
+      ]) {
+        c.beginPath()
+        c.arc(dx, dz, radius, 0, Math.PI * 2)
+        c.fill()
+      }
+      if (nearPet(p, h) && !pet.settled) {
+        const progress = pet.stay ? pet.stay / petPause : pet.ears
+        c.strokeStyle = pet.stay ? '#78efc9' : '#ff9169'
+        c.lineWidth = 0.106
+        c.beginPath()
+        c.arc(0, 0, 0.635, Math.PI / 2, Math.PI / 2 + 2 * Math.PI * progress)
+        c.stroke()
+      }
+      c.restore()
+    }
   } else c.strokeRect(x - 5.6, -23.35, 11.2, 12.3)
   const cot = crib(r, x)
   c.fillStyle = '#91afc9'

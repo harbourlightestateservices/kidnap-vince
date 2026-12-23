@@ -18,7 +18,7 @@ export const dark = '#102437',
   aqua = '#5cf0c9',
   warn = '#ff826b'
 const { max, min, cos, sin, PI } = Math
-export function layout(f: Frame) {
+export function layout(f: Pick<Frame, 'w' | 'h'>) {
   const { w, h } = f
   const flat = h < 392
   const narrow = w < 490

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { bestFive, chairOrder, TableLens, tableLayout, visibleHand } from '../src/festival/poker-table'
+import { bestFive, chairOrder, shownHand, TableLens, tableLayout, visibleHand } from '../src/festival/poker-table'
+import { decisionTime, publicRead } from '../shared/festival/poker-style'
 import { practice } from '../shared/festival'
-import poker, { hand, options, callPrice, drawCards, sizedRaise } from '../shared/festival/poker'
+import poker, { hand, options, callPrice, drawCards, sizedRaise, raisePreview } from '../shared/festival/poker'
 
 const cards = (symbols: string) =>
   symbols.split(' ').map((s) => '23456789TJQKA'.indexOf(s[0]) + 13 * 'cdhs'.indexOf(s[1]))
@@ -36,6 +37,49 @@ function table(count = 6) {
 }
 
 describe('best five of seven', () => {
+  it('ignores the sixth and seventh cards when everyone plays a board pair or trips', () => {
+    const { d, showdown } = table(2)
+    for (const board of ['Qd Qs Ac Kh Jc', 'Qd Qs Qc Kh Jc']) {
+      expect(value(board + ' 9s 7h')).toBe(value(board + ' 4c 2s'))
+      expect(value(board + ' 9s 7h')).toBe(value(board))
+    }
+    d.seats[0].hole = cards('9s 7h')
+    d.seats[1].hole = cards('4c 2s')
+    d.reserve = cards('Qd Qs Qc Kh Jc')
+    showdown()
+    expect(d.seats.slice(0, 2).map((q) => q.award)).toEqual([20, 20])
+    expect(new Set(bestFive(d, 1))).toEqual(new Set(d.board))
+  })
+  it('lets a useful kicker replace a board card without dragging in a second private card', () => {
+    const { d } = table(3)
+    d.board = cards('Qs Qc Ad 9s 6h')
+    d.seats[0].hole = cards('Kd 3h')
+    expect(new Set(bestFive(d, 0))).toEqual(new Set(cards('Qs Qc Ad Kd 9s')))
+    expect(value('Qs Qc Ad 9s 6h Kd 3h')).toBeGreaterThan(value('Qs Qc Ad 9s 6h Jd Th'))
+  })
+  it('can always name five legal cards with the full score, including on a paired board', () => {
+    const { d } = table(2)
+    const m = practice(10, poker.duration, 83)
+    for (let n = 0; n < 700; n++) {
+      const drawn = new Set<number>()
+      while (drawn.size < 7) drawn.add(Math.floor(m.random() * 52))
+      d.board = [...drawn].slice(0, 5)
+      d.seats[0].hole = [...drawn].slice(5)
+      const picked = bestFive(d, 0)
+      expect(new Set(picked).size).toBe(5)
+      expect(picked.every((x) => drawn.has(x))).toBe(true)
+      expect(hand(picked).value).toBe(hand([...drawn]).value)
+      // Check all 21 legal hands, including combinations the picker skipped.
+      let best = 0
+      for (let a = 0; a < 6; a++) {
+        for (let b = a + 1; b < 7; b++) {
+          const five = [...drawn].filter((_, j) => j !== a && j !== b)
+          best = Math.max(best, hand(five).value)
+        }
+      }
+      expect(hand(picked).value).toBe(best)
+    }
+  })
   it('counts unique straight and flush cards from the visible cards alone, including wheels', () => {
     const combo = drawCards(cards('As Ks'), cards('Qs Js 2h'))
     expect(combo).toEqual({ straight: 4, flush: 9, total: 12 })
@@ -161,6 +205,9 @@ it('returns an uncalled shove and pays a walk without exposing cards or drawing 
   expect(d.seats.slice(0, 3).map((q) => q.stack)).toEqual([1030, 990, 980])
   expect(poker.view!(d, -1).seats[0].hole).toEqual([])
   expect(d.board).toEqual([])
+  expect(d.seats[0].refund).toBe(980)
+  expect(d.seats[0].award).toBe(50)
+  expect(d.seats[0].wins).toBe(1)
 })
 
 it('settles the main pot and side pot separately when two stacks are all in', () => {
@@ -177,6 +224,58 @@ it('settles the main pot and side pot separately when two stacks are all in', ()
   showdown()
   expect(d.seats.slice(0, 3).map((q) => q.stack)).toEqual([300, 400, 200])
   expect(d.pots).toBe(2)
+  expect(d.payouts).toEqual([
+    { amount: 300, winners: [0] },
+    { amount: 400, winners: [1] },
+  ])
+  const v = poker.view!(d, -1)
+  v.payouts[0].winners.length = 0
+  expect(d.payouts[0].winners).toEqual([0])
+})
+
+it('pays a split main pot, a solo side pot and the uncalled excess separately', () => {
+  const { d, m, tick } = table(4)
+  d.reserve = cards('2d 4s 8h 9c Jd')
+  for (const [i, total] of [80, 80, 300, 720].entries()) {
+    Object.assign(d.seats[i], {
+      stack: 0, total, bet: total, hole: cards(['As Ad', 'Ac Ah', 'Ks Kd', 'Qc Qs'][i]),
+    })
+  }
+  m.elapsed = m.duration - 3500
+  tick(150)
+  expect(d.payouts).toEqual([
+    { amount: 320, winners: [1, 0] },
+    { amount: 440, winners: [2] },
+  ])
+  expect(d.seats.slice(0, 4).map((q) => q.stack)).toEqual([160, 160, 440, 420])
+  expect(d.seats[3].refund).toBe(420)
+  expect(d.seats[3].wins).toBe(0)
+  expect(d.paid).toBe(760)
+})
+
+it('does not count an even chop as a win and clears payout receipts at the next deal', () => {
+  const { d, tick, showdown } = table(3)
+  for (const [i, hole] of ['Ac 2d', 'Kh 3d', 'Qc 4d'].entries()) d.seats[i].hole = cards(hole)
+  d.reserve = cards('As Ks Qs Js Ts')
+  showdown()
+  expect(d.seats.slice(0, 3).map((q) => q.stack)).toEqual([1000, 1000, 1000])
+  expect(d.seats.slice(0, 3).map((q) => q.wins)).toEqual([0, 0, 0])
+  tick(3300)
+  expect(d.payouts).toEqual([])
+  expect(d.seats.every((q) => !q.refund)).toBe(true)
+})
+
+it('describes a dead heat in stack order without changing chip counts or double-paying', () => {
+  const { d, m, tick, showdown } = table(3)
+  for (const [i, hole] of ['Ac 2d', 'Kh 3d', 'Qc 4d'].entries()) d.seats[i].hole = cards(hole)
+  d.reserve = cards('As Ks Qs Js Ts')
+  showdown()
+  const rows = poker.rank(d, m)
+  expect(rows.map((r) => r.i)).toEqual([1, 2, 0])
+  expect(rows.map((r) => r.score)).toEqual([1000, 1000, 1000])
+  expect(new Set(rows.map((r) => r.detail)).size).toBe(3)
+  tick(1200)
+  expect(poker.rank(d, m)).toEqual(rows)
 })
 
 it('requires a full raise to reopen betting for a player who has already acted', () => {
@@ -193,6 +292,121 @@ it('requires a full raise to reopen betting for a player who has already acted',
   expect(d.top).toBe(100)
   play('call')
   expect(d.turn).toBe(0)
+})
+
+describe('public betting reads', () => {
+  it('makes the scout pause over a costly call while the showman reacts more quickly', () => {
+    const all = decisionTime(3, 4, 500, 500)
+    const free = decisionTime(3, 4, 0, 500)
+    expect(all - free).toBeGreaterThan(520)
+    expect(all).toBeGreaterThan(decisionTime(0, 4, 500, 500))
+    expect(all).toBeLessThan(2000)
+    const { d } = table(4)
+    d.seats[3].took = all
+    expect(publicRead(d.seats[3]).pace).toBe('Slow')
+  })
+  it('can explain a fast re-raise from the spectator feed and does not expose a folded hand', () => {
+    const { d, play, tick } = table(3)
+    play('raise:70')
+    tick(260)
+    play('raise:140')
+    const v = poker.view!(d, -1)
+    const read = publicRead(v.seats[1])
+    expect(read).toMatchObject({ pace: 'Quick', aggression: 1 })
+    d.seats[1].hole = cards('2s 4d')
+    d.reserve = cards('As Qs 9s 4c 6d')
+    expect(publicRead(d.seats[1])).toEqual(read)
+    tick(2850)
+    play('fold')
+    const folded = poker.view!(d, -1).seats[2]
+    expect(folded.hole).toEqual([])
+    expect(publicRead(folded)).toMatchObject({ pace: 'Slow', aggression: 0 })
+  })
+  it('remembers only actual voluntary bets behind a tell through the next deal', () => {
+    const { d, m, play, tick } = table(3)
+    play('raise:1')
+    play('call', 1)
+    expect(d.seats[0].moves).toBe(0)
+    play('raise:80')
+    expect(d.raiser).toBe(0)
+    expect(d.seats[0]).toMatchObject({ moves: 1, raises: 1, folds: 0 })
+    play('fold')
+    expect(d.seats[1]).toMatchObject({ moves: 1, raises: 0, folds: 1 })
+    m.people[2].locked = true
+    tick(1600)
+    expect(d.seats[2].moves).toBe(0)
+    expect(d.phase).toBe('show')
+    m.people[2].locked = false
+    tick(3550)
+    const v = poker.view!(d, -1)
+    expect(v.raiser).toBe(-1)
+    expect(v.seats[0]).toMatchObject({ moves: 1, raises: 1, folds: 0, hole: [] })
+    expect(v.seats[1]).toMatchObject({ moves: 1, raises: 0, folds: 1, hole: [] })
+  })
+  it('previews the chips to add and the callable part of a shove using only public stacks', () => {
+    const { d, play } = table(3)
+    play('fold')
+    expect(raisePreview(d, 1, 41)).toEqual({ add: 31, left: 959, risk: 31 })
+    expect(raisePreview(d, 1, 29)).toBeUndefined()
+    expect(raisePreview(d, 1, NaN)).toBeUndefined()
+    expect(raisePreview(d, 2, 70)).toBeUndefined()
+    d.seats[2].stack = 55
+    const before = JSON.stringify(d)
+    expect(raisePreview(poker.view!(d, 1), 1, 1000)).toEqual({ add: 990, left: 0, risk: 65 })
+    expect(JSON.stringify(d)).toBe(before)
+  })
+  it('allows a short all-in call in the preview even when no raise is legal', () => {
+    const { d, play } = table(3)
+    play('all')
+    d.seats[1].stack = 25
+    expect(raisePreview(d, 1, 35)).toEqual({ add: 25, left: 0, risk: 25 })
+    expect(raisePreview(d, 1, 36)).toBeUndefined()
+  })
+  it('distinguishes a showman from a scout facing the same cards and price', () => {
+    function choice(i: number) {
+      const { d, m, tick } = table(6)
+      m.people[i].bot = true
+      m.random = () => 0.315
+      d.turn = i
+      d.seats[i].hole = cards('As Ks')
+      tick(1100)
+      return d.seats[i].action
+    }
+    expect(choice(0)).toMatch(/^Raise/)
+    expect(choice(3)).toBe('Call 20')
+  })
+  it('protects an unbeatable lead on the final hand but bets for value earlier', () => {
+    function choice(at: number) {
+      const { d, m, tick } = table(3)
+      m.elapsed = d.since = at
+      d.until = at + 2400
+      m.people[0].bot = true
+      m.random = () => 0.2
+      m.difficulty = 2
+      d.seats[0].hole = cards('As Ad')
+      d.seats[0].stack = 2000
+      d.seats[1].stack = 490
+      d.seats[2].stack = 480
+      tick(1000)
+      return d.seats[0].action
+    }
+    expect(choice(10000)).toMatch(/^Raise/)
+    expect(choice(114000)).toBe('Fold')
+  })
+  it('chases the leader in a final hand where a passive call cannot win the tournament', () => {
+    const { d, m, tick } = table(3)
+    m.elapsed = d.since = 113000
+    d.until = 116000
+    m.people[0].bot = true
+    m.random = () => 0.7
+    m.difficulty = 2
+    d.seats[0].hole = cards('As Ks')
+    d.seats[0].stack = 840
+    d.seats[1].stack = 1360
+    d.seats[2].stack = 770
+    tick(1100)
+    expect(d.seats[0].action).toBe('All in')
+  })
 })
 
 it('splits uneven pots clockwise from the dealer without inventing half chips', () => {
@@ -214,6 +428,8 @@ it('handles a mid-hand arrest, a bot takeover and a paused clock', () => {
   m.people[0].active = false
   tick(100)
   expect(d.seats[0].folded).toBe(true)
+  expect(poker.view!(d, 0).seats[0].hole).toEqual([])
+  expect(visibleHand(d, 0, 0)).toEqual([])
   expect(d.turn).toBe(1)
   m.people[1].bot = true
   tick(1200)
@@ -396,7 +612,106 @@ it('clamps the last turn to the final board and holds that showdown until the cl
   expect(tick(200)).toBe(true)
 })
 
+it('freezes a pending turn at the board deadline and returns a last-second uncalled shove', () => {
+  const { m, d, play } = table(2)
+  d.seats[0].hole = cards('Qs Qh')
+  d.seats[1].hole = cards('Ks Kh')
+  d.reserve = cards('2d 4s 8h 9c Jd')
+  m.elapsed = m.duration - 3560
+  d.until = m.duration - 3400
+  play('all')
+  expect(d.turn).toBe(1)
+  m.elapsed = d.until
+  play('call')
+  poker.tick(d, m, 0)
+  expect(d.phase).toBe('bet')
+  expect(poker.view!(d, -1).board).toEqual([])
+  expect(d.seats[1].stack).toBe(980)
+  m.elapsed += 40
+  poker.tick(d, m, 0.04)
+  expect(d.phase).toBe('show')
+  expect(d.seats[0].refund).toBe(980)
+  expect(d.seats[1].award).toBe(40)
+  expect(d.seats[1].stack).toBe(1020)
+  expect(d.seats[0].wins).toBe(0)
+})
+
 describe('first-person poker table', () => {
+  it('shows the high end of a straight or flush and both ranks of a full house', () => {
+    expect(shownHand(cards('Ad 4h'), cards('2h 3c 5d Qc 9s'))).toBe('5-high straight')
+    expect(shownHand(cards('Ad 4d'), cards('2d 3d 7d Qc 9s'))).toBe('Ace-high flush')
+    expect(shownHand(cards('Ad 4d'), cards('As Ah 4c Qs 8d'))).toBe('Full house · A/4')
+    expect(shownHand(cards('Ad 4d'), cards('As 4c 8d Qs 6c'))).toBe('Two pair · A/4')
+    expect(shownHand(cards('As Ks'), cards('Js Ts Qs Ah 4c'))).toBe('Royal flush')
+  })
+  it('distinguishes two one-pair wins when a side pot pays a different hand', () => {
+    const board = cards('2d 4s 8h 9c Jd')
+    expect(shownHand(cards('As Ah'), board)).toBe('Pair of aces')
+    expect(shownHand(cards('Ks Kc'), board)).toBe('Pair of kings')
+    expect(shownHand([], board)).toBe('')
+  })
+  it.each([[568, 272], [667, 277], [844, 342]])(
+    'keeps the pot plaque clear of revealed cards on the centre seat at %i × %i', (w, h) => {
+      const l = tableLayout(w, h), lens = new TableLens()
+      lens.fit(l)
+      const seat = lens.chair(5, 2)
+      const badge = lens.screen(seat.x, 0.294, seat.z + 0.127)
+      const topOfEyes = lens.screen(seat.x, 0.54, seat.z).y
+      const endOfCards = badge.y + 10 + 23 * 0.74
+      expect(l.potY + 10.5 < topOfEyes || l.potY - 10.5 > endOfCards).toBe(true)
+    },
+  )
+  it('accepts a tell or a private inspection without wagering even when another player acts', async () => {
+    const { default: create } = await import('../src/festival/poker')
+    const { m, d } = table(3)
+    const commands: string[] = []
+    const f = {
+      me: 0, time: m.elapsed, event: { data: poker.view!(d, 0) },
+      send: (cmd: string) => commands.push(cmd), sound: () => {},
+    } as unknown as import('../src/festival/view').ViewFrame<typeof d>
+    const game = create()
+    for (const key of ['KeyT', 'Enter', 'KeyH', 'Enter', 'KeyT']) game.key!(f, key, true)
+    expect(commands).toEqual([])
+    game.key!(f, 'KeyR', true)
+    game.cancelInputs?.(f)
+    game.key!(f, 'Enter', true)
+    expect(commands).toEqual([])
+    game.dispose?.()
+  })
+  it('withdraws a pending raise if the last other stack leaves the table during a raid', async () => {
+    const { default: create } = await import('../src/festival/poker')
+    const { m, d } = table(3)
+    const commands: string[] = []
+    const f = {
+      me: 0, time: m.elapsed, event: { data: poker.view!(d, 0) },
+      send: (cmd: string) => commands.push(cmd), sound: () => {},
+    } as unknown as import('../src/festival/view').ViewFrame<typeof d>
+    const game = create()
+    game.key!(f, 'KeyR', true)
+    f.event.data.seats[1].folded = true
+    f.event.data.seats[2].stack = 0
+    game.key!(f, 'Enter', true)
+    expect(commands).toEqual([])
+    game.key!(f, 'KeyE', true)
+    expect(commands).toEqual([d.serial + ':call'])
+  })
+  it('lets a spectator follow a chosen seat without borrowing their card permissions', () => {
+    const { d } = table(4)
+    expect(chairOrder(d, -1, 3)).toEqual({ hero: 3, rivals: [0, 1, 2] })
+    expect(chairOrder(d, -1, 5).hero).toBe(0)
+    expect(chairOrder(d, 1, 3).hero).toBe(1)
+    expect(visibleHand(d, 3, -1)).toEqual([])
+    expect(visibleHand(d, 3, 0)).toEqual([])
+  })
+  it.each([[320, 520], [390, 796], [1360, 762]])(
+    'keeps the showdown above both rows of gallery controls at %i × %i',
+    (w, h) => {
+      const l = tableLayout(w, h, true)
+      expect(l.h - l.H).toBeGreaterThanOrEqual(120 + 52)
+      expect(l.board.y + l.board.size * 0.59).toBeLessThan(l.own.y - l.own.size * 0.72)
+    },
+  )
+
   it('keeps the camera in the player’s seat and orders the other chairs clockwise', () => {
     const { d } = table()
     d.seats[4].dealt = false

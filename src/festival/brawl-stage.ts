@@ -1,4 +1,5 @@
 import { arena, pickup, springRest, type BrawlState, type Deck } from '../../shared/festival/brawl'
+import { harbours, spouts, type Harbour } from '../../shared/festival/brawl-docks'
 import type { ViewFrame } from './view'
 
 export type Frame = ViewFrame<BrawlState>
@@ -122,11 +123,25 @@ export function framing(w: number, h: number, touch: boolean) {
   return { w, h, short, portrait, touch, hud, reserve, sx, sy, size, y0 }
 }
 export type Framing = ReturnType<typeof framing>
-export function camera(frame: Framing, zoom: number, center: number, rise: number, t: number) {
-  const scene = arena(t)
+export const hintLine = (frame: Framing) => frame.hud + (frame.short ? 20 : 34)
+export function camera(
+  frame: Framing,
+  zoom: number,
+  center: number,
+  rise: number,
+  t: number,
+  layout?: Harbour,
+  high = 0,
+) {
+  const scene = arena(t, layout)
   const sx = frame.sx * zoom,
-    sy = frame.sy * Math.pow(zoom, 0.32)
-  const size = frame.size * Math.pow(zoom, 0.62)
+    normal = frame.sy * Math.pow(zoom, 0.32)
+  const scale = frame.size * Math.pow(zoom, 0.62)
+  // A launch should not push a name, glove or hit number into the help
+  // line. Keep the floor in sight when following a fighter into the sky.
+  const headroom = frame.y0 - hintLine(frame) - 94 * scale - 22
+  const sy = clamp(headroom / Math.max(1, high - rise), normal * 0.64, normal)
+  const size = scale * Math.max(0.86, sy / normal)
   const X = (x: number) => frame.w / 2 + (x - center) * sx
   const Y = (y: number) => frame.y0 + (rise - y) * sy
   return { ...frame, scene, sx, sy, size, X, Y, water: Y(scene.water) }
@@ -240,7 +255,7 @@ export interface Scenery {
   sunX: number
   key: string
 }
-export function background(frame: Framing, dpr: number, key: string): Scenery {
+export function background(frame: Framing, dpr: number, key: string, layout: Harbour = 0): Scenery {
   const { w, h, y0, sy, portrait } = frame
   const image = document.createElement('canvas')
   image.width = Math.ceil(w * dpr)
@@ -252,19 +267,31 @@ export function background(frame: Framing, dpr: number, key: string): Scenery {
   const sunX = w * (portrait ? 0.59 : 0.646),
     sunY = horizon * (portrait ? 0.5 : 0.56),
     sunR = Math.min(w * 0.135, horizon * 0.251)
-  c.fillStyle = grad(c, 0, horizon, '#352f77', '#81529c', '#e96583', '#ff9966', '#ffc580')
+  const dusk = layout === 2
+  const sky = [
+    ['#352f77', '#81529c', '#e96583', '#ff9966', '#ffc580'],
+    ['#1d4176', '#3a8fae', '#94d4c3', '#ffd099', '#ff985b'],
+    ['#141946', '#2f3981', '#774b9d', '#cb73ac', '#ffa87a'],
+  ]
+  c.fillStyle = grad(c, 0, horizon, ...sky[layout])
   c.fillRect(0, 0, w, h)
   const random = seeded(197)
   for (let n = 0; n < 44; n++) disk(c, w * random(), horizon * 0.48 * random(), random() * 1.5, '#fff5c68e')
   const glow = c.createRadialGradient(sunX, sunY, sunR * 0.45, sunX, sunY, sunR * 2.35)
-  glow.addColorStop(0, '#ffd182ab')
-  glow.addColorStop(1, '#e9618400')
+  glow.addColorStop(0, dusk ? '#84ecff99' : '#ffd182ab')
+  glow.addColorStop(1, dusk ? '#57afff00' : '#e9618400')
   disk(c, sunX, sunY, sunR * 2.33, glow)
-  disk(c, sunX, sunY, sunR, grad(c, sunY - sunR, 2 * sunR, '#fff6ce', '#ffe797', '#ffb869'))
+  disk(c, sunX, sunY, sunR, dusk ? grad(c, sunY - sunR, 2 * sunR, '#f2fcfa', '#91eafa') :
+    grad(c, sunY - sunR, 2 * sunR, '#fff6ce', '#ffe797', '#ffb869'))
   c.save()
   c.clip()
-  for (let j = 0; j < 7; j++)
-    box(c, sunX - sunR, sunY + sunR * (0.095 + j * 0.135), sunR * 2, sunR * 0.012 * (j + 1), 1, '#ff9570ac')
+  if (dusk) {
+    for (const [dx, dy, r] of [[-0.45, 0.14, 0.26], [-0.27, -0.32, 0.09], [0.53, -0.4, 0.14], [0.18, 0.71, 0.17]])
+      disk(c, sunX + dx * sunR, sunY + dy * sunR, r * sunR, '#6bc8df4a')
+  } else {
+    for (let j = 0; j < 7; j++)
+      box(c, sunX - sunR, sunY + sunR * (0.095 + j * 0.135), sunR * 2, sunR * 0.012 * (j + 1), 1, '#ff9570ac')
+  }
   c.restore()
   for (let i = 0; i < 14; i++)
     cloud(
@@ -322,7 +349,7 @@ function planks(c: Brush, a: Camera, k: Deck, t: number) {
   c.scale(u, u)
   const r = span / u,
     h = main ? 43 : 21
-  const caution = main ? a.scene.tide > 0 : k.half < 77
+  const caution = main ? a.scene.tide > 0 : k.id === 3 ? a.scene.tide > 0.24 : a.scene.retreat > 0
   const color = caution ? '#ff7461' : main ? '#ffce53' : '#ffed92'
   const accent = caution ? '#e24e5a' : '#007d93'
   if (main) {
@@ -344,6 +371,18 @@ function planks(c: Brush, a: Camera, k: Deck, t: number) {
       }
     }
   } else {
+    if (a.scene.layout === 1 && k.id !== 3) {
+      // The guides stand behind the lift and stop at the upper limit
+      // of travel. The top plank is always the actual landing surface.
+      const stop = (a.Y(177) - y) / u
+      for (const side of [-1, 1]) {
+        const sx = side * (r - 14)
+        stroke(c, ink, 9, [sx, stop, sx, 12])
+        stroke(c, '#57809a', 4, [sx, stop, sx, 12])
+        disk(c, sx, stop, 8, '#f6ad56', ink, 2)
+        disk(c, sx, stop, 3, ink)
+      }
+    }
     stroke(c, ink, 5, [-r + 10, 16, -r + 29, 28, r - 30, 28, r - 10, 16])
     for (const sign of [-1, 1]) box(c, sign * (r - 24) - 14, 5, 28, 25, 6, accent, ink, 3)
   }
@@ -367,7 +406,7 @@ function planks(c: Brush, a: Camera, k: Deck, t: number) {
   if (main && r > 79) {
     const width = Math.min(r * 1.26, 242)
     box(c, -width / 2, 14, width, 27, 6, ink, '#ffc878', 2.3)
-    label(c, 'Q U A R T E R D E C K', 0, 27.5, 18, '#ffdda3', width * 0.87)
+    label(c, harbours[a.scene.layout].toUpperCase().split('').join(' '), 0, 27.5, 18, '#ffdda3', width * 0.87)
   }
   for (const sign of [-1, 1]) {
     const x = sign * (r - 9)
@@ -379,7 +418,7 @@ function planks(c: Brush, a: Camera, k: Deck, t: number) {
   if (caution) {
     for (const side of [-1, 1]) {
       const x = side * (r - 14)
-      const blink = Math.sin(t * 0.014) > 0.08
+      const blink = !t || Math.sin(t * 0.014) > 0.08
       disk(c, x, 4, 5, blink ? '#fff7be' : '#dc4752', ink, 1.6)
     }
   }
@@ -460,18 +499,22 @@ function lifeRing(c: Brush, a: Camera, t: number, x: number, y: number) {
 
 export function jet(f: Frame, a: Camera) {
   const {
-    ctx: c,
     time: t,
     event: { data: d },
   } = f
   if (d.endAt) return
   const age = t - d.jetAt
   if (age < -1810 || age > 560) return
+  for (const spout of spouts(d)) drawSpout(f, a, age, spout)
+}
+
+function drawSpout(f: Frame, a: Camera, age: number, spout: ReturnType<typeof spouts>[number]) {
+  const c = f.ctx
   const { X, Y, sx, sy, size, water } = a
-  const x = X(d.jetX),
-    w = sx * 62
+  const x = X(spout.x),
+    w = sx * spout.half
   const warning = age < 0
-  const top = warning ? Y(154) : Y(193 * clamp((age + 80) / 125) * (1 - clamp((age - 375) / 190)))
+  const top = warning ? Y(spout.top) : Y(spout.top * (1 - clamp((age - 425) / 135)))
   const y = Y(0)
   c.save()
   const pulse = f.reduced ? 0.5 : 0.5 + 0.5 * Math.sin(age * 0.021)
@@ -487,7 +530,7 @@ export function jet(f: Frame, a: Camera) {
       }
     }
     const r = Math.max(12, size * 17)
-    const ay = Y(157) + pulse * 4
+    const ay = Y(spout.top + 3) + pulse * 4
     path(
       c,
       gold,

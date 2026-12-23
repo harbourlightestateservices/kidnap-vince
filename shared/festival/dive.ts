@@ -1,8 +1,10 @@
 import type { Competition, Entrant, Match } from './index.ts'
+import { crewRoles } from '../crew-roles.ts'
 import {
   airRadius,
   clearance,
   deployment,
+  gust,
   leapBy,
   limit,
   maxWaves,
@@ -65,9 +67,12 @@ export const landingCall = (at?: number) =>
         ? 'Early flare'
         : 'Late flare'
 export const skimCredit = 820
+export const aimDuration = 2450
 export const readyAt = (p: Diver, edge: number) =>
   p.roll + recharge - 280 * edge - (p.skim !== undefined && p.skim > p.roll ? skimCredit : 0)
-const draw = (seed: number, i: number) => ((seed % 6) + (seed % 7 < 3 ? 5 : 1) * i) % 6
+// Independent tickets still give every seat equal odds when some seats
+// are empty. A rotation of six favours the seats beside an empty stretch.
+const draw = (seed: number, i: number) => sample(seed, 71, i)
 
 // Each bot looks for a nearby clear pocket, then flies into it under the
 // same turn and speed limits as everyone else. They can hesitate, misread
@@ -76,12 +81,15 @@ const draw = (seed: number, i: number) => ((seed % 6) + (seed % 7 < 3 ? 5 : 1) *
 function pilot(d: DiveState, p: Diver, a: Entrant, m: Match, w: Wave, t: number) {
   const think = (k: number) => sample(d.seed, w.index, 100 + a.i * 8 + k)
   const level = m.difficulty,
-    late = min(1, w.index / 19)
-  const delay = [0.38, 0.255, 0.167][level] + [0.38, 0.285, 0.218][level] * think(1) + a.impairment * 0.079
+    late = min(1, w.index / 19),
+    style = crewRoles[a.i]
+  const delay = [0.38, 0.255, 0.167][level] + [0.38, 0.285, 0.218][level] * think(1) +
+    a.impairment * 0.079 + (style.react - 1200) * 0.000072
   const reaction = (w.at - w.open) * delay
   const slip = [0.497, 0.292, 0.11][level] + late * 0.111 + a.impairment * 0.101
   if (t - w.open < reaction || (think(2) < slip && w.kind !== 'eye')) return [0, 0]
-  if (w.kind !== 'eye' && clearance(w, p.x, p.z) > 0.47 - a.impairment * 0.155) return [0, 0]
+  if (w.kind !== 'eye' && clearance(w, p.x, p.z) > 0.31 + 0.14 * style.caution - a.impairment * 0.155)
+    return [0, 0]
   let destX = 0,
     destZ = 0
   if (w.kind === 'eye' || w.kind === 'storm') {
@@ -98,7 +106,7 @@ function pilot(d: DiveState, p: Diver, a: Entrant, m: Match, w: Wave, t: number)
       const x = r * cos(angle),
         z = r * sin(angle)
       const distance = hypot(x - p.x, z - p.z)
-      const quality = min(1.49, clearance(w, x, z)) - distance * 0.172
+      const quality = min(1.13 + 0.31 * style.caution, clearance(w, x, z)) - distance * 0.172
       if (quality > best) {
         best = quality
         destX = x
@@ -125,8 +133,9 @@ function steer(
   edge: number,
   impairment: number,
   brake: boolean,
+  wave?: Wave,
 ) {
-  const amount = max(1, hypot(dx, dz))
+  const follow = !dx && !dz && !brake && !!p.aim
   for (let from = start; from < end;) {
     const t = min(from + 20, end),
       dt = (t - from) * 0.001
@@ -137,10 +146,27 @@ function steer(
     const braking = brake && !boosting
     if (braking) p.braking = true
     else if (p.braking) delete p.braking
-    const speed = ((5.731 - 0.68 * impairment + 0.253 * edge) * (braking ? 0.41 : 1 + boost)) / amount
+    const strength = wave?.wind ? gust(wave, t) * (braking ? 0.072 : boosting ? 0.25 : 1) : 0
+    const wx = (wave?.wind?.x ?? 0) * strength, wz = (wave?.wind?.z ?? 0) * strength
+    const top = (5.731 - 0.68 * impairment + 0.253 * edge) * (braking ? 0.41 : 1 + boost)
+    if (follow) {
+      dx = dz = 0
+      if (p.aim) {
+        const x = p.aim.x - p.x, z = p.aim.z - p.z
+        if (t >= p.aim.until || (!wave?.wind && hypot(x, z) < 0.04 && hypot(p.vx, p.vz) < 0.52)) {
+          delete p.aim
+        } else {
+          // Countersteer only with the movement budget available to a
+          // human pilot. A long tap still needs a roll to beat a late gate.
+          dx = (x - 0.078 * p.vx) / 0.81 - wx / top
+          dz = (z - 0.078 * p.vz) / 0.81 - wz / top
+        }
+      }
+    }
+    const speed = top / max(1, hypot(dx, dz))
     const wind = 0.66 * impairment
-    const x = speed * dx + sin(0.00227 * t + seat) * wind,
-      z = speed * dz + cos(0.00278 * t + seat) * wind
+    const x = speed * dx + wx + sin(0.00227 * t + seat) * wind,
+      z = speed * dz + wz + cos(0.00278 * t + seat) * wind
     const drag = (braking ? 21.5 : 12.65) - 2.3 * impairment,
       damp = 1 - exp(-dt * drag)
     p.x += x * dt + ((p.vx - x) * damp) / drag
@@ -174,10 +200,10 @@ export function projectDiver(
   impairment = 0,
   brake = false,
   seat = 0,
+  wave?: Wave,
 ) {
   const copy = { ...p }
-  const length = max(1, hypot(dx, dz))
-  steer(copy, dx / length, dz / length, t, t + min(ms, 1000), seat, edge, impairment, brake)
+  steer(copy, dx, dz, t, t + min(ms, wave ? wave.at - t : 1000), seat, edge, impairment, brake, wave)
   return copy
 }
 
@@ -195,26 +221,20 @@ function advance(d: DiveState, m: Match, w: Wave, start: number, t: number) {
     if (dt <= 0) continue
     let dx = 0,
       dz = 0
-    if (p.aim && (a.locked || a.bot || a.pad.hold || a.pad.go || a.pad.steer || p.aim.until <= t))
+    if (p.aim && (a.locked || a.bot || a.pad.hold || a.pad.go || a.pad.steer))
       delete p.aim
     if (!a.locked) {
       if (a.bot) [dx, dz] = pilot(d, p, a, m, w, t)
-      else if (p.aim) {
-        // A tap sets a destination, never a new position. Brake here so a
-        // stalled client cannot coast past it while awaiting a snapshot.
-        const x = p.aim.x - p.x,
-          z = p.aim.z - p.z
-        if (hypot(x, z) < 0.04 && hypot(p.vx, p.vz) < 0.52) delete p.aim
-        else {
-          dx = (x - 0.078 * p.vx) / 0.81
-          dz = (z - 0.078 * p.vz) / 0.81
-        }
-      } else {
+      else {
         dx = clamp(a.pad.steer)
         dz = -clamp(a.pad.go)
       }
     }
-    steer(p, dx, dz, max(start, steerAt), t, a.i, a.edge, a.impairment, !a.locked && !a.bot && !!a.pad.hold)
+    const brace = a.bot
+      ? !!w.wind && !dx && !dz && clearance(w, p.x, p.z) > 0 &&
+        sample(d.seed, w.index, 212 + a.i) < 0.16 + 0.25 * m.difficulty + 0.13 * crewRoles[a.i].caution
+      : !!a.pad.hold
+    steer(p, dx, dz, max(start, steerAt), t, a.i, a.edge, a.impairment, !a.locked && brace, w)
   }
 }
 
@@ -243,12 +263,16 @@ function finishIfAlone(d: DiveState, m: Match, t: number) {
   }
 }
 
+export function crossingMargin(w: Wave, p: Diver, edge: number) {
+  const roll = w.at >= p.roll && w.at - p.roll < rollTime ? 0.211 : 0
+  return clearance(w, p.x, p.z) + (w.kind === 'eye' ? 0 : roll + edge * 0.123)
+}
+
 function strike(d: DiveState, m: Match, w: Wave) {
   const flight = contenders(d, m)
     .map((a) => {
       const p = d.crew[a.i]
-      const roll = w.at - p.roll < rollTime ? 0.211 : 0
-      return { p, i: a.i, space: clearance(w, p.x, p.z) + (w.kind === 'eye' ? 0 : roll + a.edge * 0.123) }
+      return { p, i: a.i, space: crossingMargin(w, p, a.edge) }
     })
     .sort((a, b) => a.space - b.space || a.p.passed - b.p.passed || draw(d.seed, a.i) - draw(d.seed, b.i))
   let remaining = flight.length
@@ -329,7 +353,7 @@ const dive: Competition<DiveState> = {
       if (!point) return
       const x = Number(point[1]) * 0.01,
         z = Number(point[2]) * 0.01
-      if (hypot(x, z) <= airRadius + 0.008) p.aim = { x, z, until: round(m.elapsed) + 2450 }
+      if (hypot(x, z) <= airRadius + 0.008) p.aim = { x, z, until: round(m.elapsed) + aimDuration }
     }
   },
   tick(d, m, dt) {

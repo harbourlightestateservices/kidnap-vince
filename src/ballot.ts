@@ -1,7 +1,7 @@
 import {prizeTip,replaces} from '../shared/gear'
 import { kitIcon } from './propIcon'
 import { cfg, colors, costumes, costumeIcons, names, rides, wear, type RoomState } from '../shared/data'
-import { rideLabel } from '../shared/fleet'
+import { rideLabel,capacity } from '../shared/fleet'
 import { normalVisibility, visibilityMax, kits, outfitStats, vehicleStats } from '../shared/loadout'
 import { prizeArt } from './prizeArt'
 import './ballot.css'
@@ -46,11 +46,11 @@ const art = (round: number, id: number) =>
 const signed = (amount: number, benefit = false) =>
   `<b class="${!amount ? '' : amount > 0 === benefit ? 'quiet' : 'loud'}">${amount > 0 ? '+' + amount : amount}</b>`
 function risk(stats: { sus: number; visibility: number; delay: number }) {
-  return `<span class="risk"><span>Start Sus ${signed(stats.sus)}</span><span>Visibility ${signed(stats.visibility)}</span><span>Drink effect ${signed(stats.delay, true)}%</span></span>`
+  return `<span class="risk"><span>Start Sus ${signed(stats.sus)}</span><span>Visibility ${signed(stats.visibility)}</span><span>Drink bonus ${signed(stats.delay, true)}%</span></span>`
 }
 function performanceStats(id: number) {
   const { speed, turn, grip, brake } = vehicleStats[id]
-  return `${Math.round(speed * 3.6)} km/h · Handling ${Math.round((turn * 180) / Math.PI)}°/s<span class="roadTest">Stops in ${(speed*speed/(2*brake)).toFixed(1)} m · ${grip>10?'High grip':grip>8.3?'Balanced grip':'Loose tail'}</span>`
+  return `${Math.round(speed * 3.6)} km/h · ${capacity[id]} seat${capacity[id]===1?'':'s'} · Turn ${Math.round((turn * 180) / Math.PI)}°/s<span class="roadTest">Stops in ${(speed*speed/(2*brake)).toFixed(1)} m · ${grip>10?'High grip':grip>8.3?'Balanced grip':'Loose tail'}</span>`
 }
 export function quickRide(id: number) {
   return `<div class="quickStats">${rideIcon(id)}<span>${performanceStats(id)}</span>${risk(vehicleStats[id])}</div>`
@@ -109,8 +109,8 @@ export function ballot(s: RoomState, me: string, picked: number | undefined, sec
   const locked = watching || s.locked.includes(me) || s.votesDone
   const voters = s.players.filter((p) => p.id !== 'Vince' && p.nick).length
   const help = [
-    'Braking distance is from top speed. More grip means less slide. Drink effect slows Sus while aboard.',
-    'Drink effect and visibility apply all day. Use your ability once from the Pack.',
+    'Stops are from top speed. More grip means less slide. Drink bonus slows Group Sus while riding.',
+    'Outfit stats apply all night. Use your ability once from the Pack.',
     'One kit for everyone. Each player gets one use from the Pack, separate from pocket loot.',
   ][r]
   const footer = s.votesDone

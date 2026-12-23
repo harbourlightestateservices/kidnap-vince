@@ -6,7 +6,7 @@ import { arena, canFinish, canVault, type BrawlState } from '../shared/festival/
 import {
   canPutt,
   clock,
-  courses,
+  courseFor,
   height,
   preview,
   putt,
@@ -143,7 +143,7 @@ export function festivalControls(s: RoomState, i: number, seq: number, now: numb
     case 'golf': {
       const d = f.data as GolfState,
         q = d.balls[i],
-        c = courses[d.hole]
+        c = courseFor(d)
       if (!canPutt(d, q, t) || t - q.ready < 650 + i * 93) break
       const dx = c.cup[0] - q.x,
         dy = c.cup[1] - q.y

@@ -1,11 +1,15 @@
 import { names } from '../../shared/data'
+import { crewRoles } from '../../shared/crew-roles'
+import { publicRead } from '../../shared/festival/poker-style'
+import { keys as gameKeys } from '../bindings'
 import {
   callPrice,
   drawCards,
-  hand,
+  finalHand,
   house,
   options,
   pot,
+  raisePreview,
   ranks,
   sizedRaise,
   type PokerState,
@@ -14,6 +18,8 @@ import type { GameView } from './view'
 import { PokerRoom, type Sight } from './poker-room'
 import {
   bestFive,
+  chairOrder,
+  shownHand,
   type Reading,
   tableLayout,
   text,
@@ -73,31 +79,13 @@ function strength(d: PokerState, q: Seat) {
         ? 'Suited'
         : 'High card'
   }
-  return hand([...q.hole, ...d.board]).label
+  return shownHand(q.hole, d.board)
 }
 
 function guidance(f: Frame) {
   const d = f.event.data,
     q = d.seats[f.me],
     o = options(d, f.me)
-  if (d.phase === 'show') {
-    const winners = d.seats.flatMap((a, i) => (a.award ? [i] : []))
-    if (!winners.length) return 'No contest'
-    const winner = winners[0]
-    if (winners.length > 1)
-      return (
-        (d.pots > 1 ? 'Side pots' : 'Split pot') +
-        ' · ' +
-        winners.map((i) => name(i) + ' ' + chips(d.seats[i].award)).join('  /  ')
-      )
-    return (
-      name(winner) +
-      ' wins ' +
-      chips(d.seats[winner].award) +
-      ' · ' +
-      (d.reveal ? strength(d, d.seats[winner]) : 'Everyone else folded')
-    )
-  }
   if (d.phase === 'deal') return 'Biggest stack wins · Play chips only'
   if (d.phase === 'cards')
     return d.board.length === 0
@@ -119,6 +107,60 @@ function guidance(f: Frame) {
   return d.turn < 0
     ? 'Biggest stack wins'
     : name(d.turn) + ' is deciding · ' + (d.top ? 'Bet to match ' + chips(d.top) : 'No bet yet')
+}
+
+// Keep main and side pots separate. A player can win both, or split just
+// one. The seat labels above show each person's combined share.
+function receipts(f: Frame, l: Layout) {
+  const {
+    ctx: c,
+    event: { data: d },
+  } = f
+  const { w, h, H, mid, short, portrait } = l
+  const count = d.payouts.length
+  const refund = d.seats.findIndex((q) => q.refund)
+  const change = refund >= 0 ? '  ·  ' + chips(d.seats[refund].refund!) + ' back to ' + name(refund) : ''
+  const header = !count ? 'NO CONTEST' : d.reveal ? 'SHOWDOWN' : 'UNCONTESTED'
+  const free = h - H - (f.me < 0 ? 120 : 6)
+  // Spectators have the gallery controls below this strip. The stacks and
+  // dealer button are still visible even with five different side awards.
+  const visible = f.me < 0 && count > 1 ? 1 : count
+  const step = Math.min(31, free / (1 + visible))
+  const y = H + free * 0.5 - step * visible * 0.5
+  text(c, header + change, mid, y, Math.min(16, step * 0.81), gold, w - 18)
+  if (visible < count) {
+    text(c, count + ' pots  ·  ' + chips(d.paid) + ' chips paid', mid, y + step, 16, ivory, w - 18)
+    return
+  }
+  d.payouts.forEach(({ amount, winners }, k) => {
+    const split = winners.length > 1
+    const who = winners.length > 2 ? winners.length + ' players' : winners.map(name).join(' & ')
+    const award = chips(amount)
+    const potName = k === 0 ? 'Main' : count === 2 ? 'Side' : 'Side ' + k
+    const line =
+      count > 1
+        ? potName + ' ' + award + '  ·  ' + who + (split ? ' split' : '')
+        : who + (split ? ' split ' : ' wins ') + award
+    const value = d.reveal ? strength(d, d.seats[winners[0]]) : 'Everyone else folded'
+    const font = Math.min(short ? 19 : portrait ? 22 : 26, step * 0.84)
+    text(c, line + '  ·  ' + value, mid, y + step * (k + 1), font, ivory, w - 18)
+  })
+}
+
+function readout(f: Frame, i: number) {
+  const q = f.event.data.seats[i]
+  const { pace } = publicRead(q)
+  const role = i === house ? 'Croupier' : f.s.players[i]?.online ? '' : crewRoles[i]?.label
+  const style = role ? ' · ' + role : ''
+  if (!q.moves) return name(i) + style + ' · First move pending'
+  const raises = q.raises + (q.raises === 1 ? ' raise' : ' raises')
+  const folds = q.folds + (q.folds === 1 ? ' fold' : ' folds')
+  const latest =
+    q.action && q.action !== 'Out' && !q.action.startsWith('Auto') && !q.action.endsWith('blind')
+      ? ' · ' + pace + ' ' + q.action.split(' ')[0].toLowerCase().replace(/^all$/, 'all-in')
+      : style
+  const moves = q.moves + (q.moves === 1 ? ' move' : ' moves')
+  return name(i) + latest + ' · ' + raises + ' / ' + folds + ' in ' + moves
 }
 
 function caption(
@@ -159,7 +201,7 @@ function miniCards(c: Brush, cards: number[], x: number, top: number, width: num
   }
 }
 
-function seatLabels(f: Frame, l: Layout, sight: Sight) {
+function seatLabels(f: Frame, l: Layout, sight: Sight, studying: number) {
   const c = f.ctx,
     d = f.event.data
   const span = Math.min(l.w * 0.164, 137),
@@ -175,10 +217,11 @@ function seatLabels(f: Frame, l: Layout, sight: Sight) {
     const h = compact ? font * 2.48 : l.short ? 18 : 27
     const x = clamp(screenX, w * 0.55, l.w - w * 0.55)
     const y = screenY + (compact ? 4 : 0)
-    const accent = won ? gold : active ? mint : '#d8c69d88'
+    const accent = won || studying === i ? gold : active ? mint : '#d8c69d88'
     const fill = hidden ? '#101724ce' : won ? '#5c3616f2' : active ? '#082f38f6' : '#091525df'
     const e = x - w * 0.5
-    rect(c, e, y - h * 0.5, w, h, 7, fill, hidden ? '#858886b7' : accent, active ? 2.3 : 1.1)
+    const border = hidden && studying !== i ? '#858886b7' : accent
+    rect(c, e, y - h * 0.5, w, h, 7, fill, border, studying === i ? 3.2 : active ? 2.3 : 1.1)
     const tag = name(i).toUpperCase()
     if (compact) {
       text(c, tag, x, y - h * 0.208, font, hidden ? mist : ivory, w - 6)
@@ -226,7 +269,7 @@ function seatLabels(f: Frame, l: Layout, sight: Sight) {
     }
   }
 }
-function status(f: Frame, l: Layout, sight: Sight, drawHint: string) {
+function status(f: Frame, l: Layout, sight: Sight, drawHint: string, studying: number, offer?: number) {
   const {
     ctx: c,
     event: { data: d },
@@ -238,7 +281,8 @@ function status(f: Frame, l: Layout, sight: Sight, drawHint: string) {
   const shade = gradient(c, 0, header * 1.72, '#081022a3', '#08102200')
   c.fillStyle = shade
   c.fillRect(0, 0, w, header * 1.72)
-  const handNo = 'HAND ' + String(d.handNo).padStart(2, '0')
+  const handNo =
+    finalHand(d, f.event.duration, t) ? 'FINAL HAND' : 'HAND ' + String(d.handNo).padStart(2, '0')
   const stage =
     d.phase === 'show'
       ? d.reveal
@@ -261,15 +305,15 @@ function status(f: Frame, l: Layout, sight: Sight, drawHint: string) {
     ivory,
     w < 500 ? 95 : 130,
   )
-  seatLabels(f, l, sight)
+  seatLabels(f, l, sight, studying)
   const amount = d.phase === 'show' ? d.paid : pot(d),
     { x, y } = sight.pot
-  const pw = clamp(w * 0.205, 97, short ? 120 : 156),
+  const pw = clamp(w * 0.205, d.phase === 'show' ? 128 : 103, short ? 132 : 164),
     ph = short ? 21 : portrait ? 26 : 29
   rect(c, x - pw * 0.5, y - ph * 0.5, pw, ph, ph * 0.49, '#0b292ae6', '#d4ac62', 1.5)
   const side = d.pots > 1 ? d.pots + ' POTS' : 'POT'
-  text(c, stage, x - pw * 0.259, y, ph * 0.498, mist, pw * 0.42)
-  text(c, side + ' ' + chips(amount), x + pw * 0.188, y, ph * 0.636, gold, pw * 0.493)
+  text(c, stage, x - pw * 0.265, y, ph * 0.498, mist, pw * 0.385)
+  text(c, side + ' ' + chips(amount), x + pw * 0.204, y, ph * 0.636, gold, pw * 0.463)
   const fade = gradient(c, H - H * 0.068, h - H + H * 0.068, '#04131d00', '#04131de1', '#061426f6', '#061426')
   c.fillStyle = fade
   c.fillRect(0, H - H * 0.068, w, h - H + H * 0.068)
@@ -290,13 +334,22 @@ function status(f: Frame, l: Layout, sight: Sight, drawHint: string) {
       : turn
         ? 'YOUR TURN · ' + Math.max(0, Math.ceil((d.until - t) / 1000)) + 's'
         : 'YOUR STACK') + (d.dealer === sight.hero ? '  ·  D' : '')
-  const hero = watching ? name(sight.hero).toUpperCase() : chips(q.stack)
+  const preview = offer === undefined ? undefined : raisePreview(d, f.me, offer)
+  const hero = watching
+    ? name(sight.hero).toUpperCase()
+    : preview
+      ? chips(preview.left) + ' LEFT'
+      : chips(q.stack)
   caption(c, owned, left, at, line * 0.69, turn ? mint : ivory, extent)
   caption(c, hero, left, at + line * 1.19, line * 1.33, gold, extent)
   if (!wide)
     caption(
       c,
-      d.phase === 'show' ? 'Stack #' + place : 'In pot  ' + chips(q.total),
+      preview
+        ? 'Add ' + chips(preview.add)
+        : d.phase === 'show'
+          ? 'Stack #' + place
+          : 'In pot  ' + chips(q.total),
       left,
       at + line * 2.31,
       line * 0.684,
@@ -314,9 +367,8 @@ function status(f: Frame, l: Layout, sight: Sight, drawHint: string) {
   if (!wide)
     caption(c, watching ? 'SPECTATOR' : 'YOUR HAND', right, cy - line * 1.26, line * 0.69, ivory, extent)
   caption(c, details.toUpperCase(), right, cy, line, mint, extent)
-  const stock =
-    drawHint ||
-    (q.award ? 'Won ' + chips(q.award) : d.phase === 'show' && !wide ? 'No payout' : 'Stack #' + place)
+  const result = q.award ? 'Paid ' + chips(q.award) : d.phase === 'show' && !wide ? 'No payout' : 'Stack #' + place
+  const stock = preview ? chips(preview.risk) + ' at risk' : drawHint || result
   caption(c, stock, right, cy + line * 1.12, line * 0.658, q.award || drawHint ? gold : mist, extent, true)
   if (turn) {
     const length = clamp((d.until - t) / (d.until - d.since))
@@ -359,10 +411,20 @@ export default function create(): GameView<PokerState> {
     turn = '',
     sentUntil = -1
   let audioKey = ''
+  let studied = -1,
+    studyHand = -1
+  let chairs: Sight['seats'] = []
+  function study(f: Frame, i: number) {
+    if (f.me < 0 || f.event.data.phase === 'show') return
+    studied = i === studied ? -1 : i
+    studyHand = f.event.data.handNo
+    f.sound('tap')
+  }
   function sync(f: Frame) {
     const d = f.event.data,
       key = [d.handNo, d.serial, d.turn, f.me].join('/')
-    if (key !== turn) {
+    if (studyHand !== d.handNo || d.phase === 'show' || f.me < 0) studied = -1
+    if (key !== turn || (offer !== undefined && !raisePreview(d, f.me, offer))) {
       turn = key
       offer = undefined
       pressed = undefined
@@ -418,6 +480,7 @@ export default function create(): GameView<PokerState> {
         me,
       } = f,
       { short, portrait, w, h, H, mid, actionW, bh } = l
+    if (me < 0 && short) return
     const o = sync(f),
       q = d.seats[me]
     const gap = portrait ? 6 : 9,
@@ -496,8 +559,13 @@ export default function create(): GameView<PokerState> {
       button('send', label, 'Enter', start, base, x0 + actionW - start, all ? coral : mint)
       return
     }
-    const last = d.phase === 'show' && f.event.duration - d.until < 7000
-    const title = (last ? 'Final hand · ' : '') + guidance(f)
+    const title = guidance(f)
+    const hint = f.touch
+      ? 'Tap a rival for reads · Hold cards for best five'
+      : gameKeys.prompt('T · Read a rival      Hold H · Best five')
+    const bettor = d.raiser !== me && !d.seats[d.raiser]?.folded ? d.raiser : -1
+    const target = studied >= 0 ? studied : o ? bettor : -1
+    const note = target >= 0 ? readout(f, target) : hint
     const read = reading.holding && reading.cards.length === 5
     const best = (y: number) => {
       const width = Math.min(37, (w - 18) / 7)
@@ -509,38 +577,27 @@ export default function create(): GameView<PokerState> {
         best(H + (h - H) * 0.345)
         return
       }
-      const shown = d.phase === 'show',
-        titleY = H + (h - H) * 0.64
-      const cap = shown
-        ? d.reveal
-          ? 'SHOWDOWN'
-          : 'UNCONTESTED'
-        : d.phase === 'deal'
-          ? 'DEALING'
-          : q?.folded
-            ? 'NEXT HAND SOON'
-            : d.turn < 0
-              ? 'COMMUNITY CARDS'
-              : reading.cards.length
-                ? f.touch
-                  ? 'HOLD CARDS TO SEE YOUR BEST FIVE'
-                  : 'HOLD H TO SEE YOUR BEST FIVE'
-                : 'BEST FIVE OF SEVEN WINS'
-      text(c, cap, mid, H + (h - H) * 0.345, short ? 13 : 15, shown ? gold : mint, w - 20)
+      if (d.phase === 'show') return receipts(f, l)
+      const titleY = H + (me < 0 ? (h - H - 120) * 0.5 : (h - H) * 0.64)
+      const cap = d.phase === 'deal' ? 'DEALING' : !q?.dealt ? 'WATCHING' : note
+      if (me >= 0) text(c, cap, mid, H + (h - H) * 0.345, short ? 13 : 16, mint, w - 20)
       text(c, title, mid, titleY, short ? 19 : portrait ? 23 : 27, ivory, w - 20)
       return
     }
     if (read) best((H + base) * 0.5 - 13)
-    else text(c, title, mid, (H + base) * 0.5, short ? 13 : portrait ? 14 : 16, ivory, w - 20, true)
+    else {
+      text(c, title, mid, H + (base - H) * 0.356, short ? 13 : portrait ? 14 : 16, ivory, w - 20, true)
+      text(c, note, mid, H + (base - H) * 0.74, short ? 13 : 15, target >= 0 ? gold : mist, w - 20)
+    }
     const bw = row(4)
     const label = o?.call ? 'CALL ' + chips(o.call) : o ? 'CHECK' : 'CHECK / CALL'
-    button('fold', 'FOLD', 'F', x0, base, bw, coral, !!o)
-    button('call', label, 'E', x0 + bw + gap, base, bw, mint, !!o)
-    button('raise', d.top ? 'RAISE' : 'BET', 'R', x0 + 2 * (bw + gap), base, bw, gold, !!o?.canRaise)
+    button('fold', 'FOLD', gameKeys.label('KeyF'), x0, base, bw, coral, !!o)
+    button('call', label, gameKeys.label('KeyE'), x0 + bw + gap, base, bw, mint, !!o)
+    button('raise', d.top ? 'RAISE' : 'BET', gameKeys.label('KeyR'), x0 + 2 * (bw + gap), base, bw, gold, o.canRaise)
     button(
       'all',
       'ALL IN',
-      'A',
+      gameKeys.label('KeyA'),
       x0 + 3 * (bw + gap),
       base,
       bw,
@@ -551,8 +608,8 @@ export default function create(): GameView<PokerState> {
 
   return {
     how: [
-      'Finish with the biggest chip stack',
-      'Check, call or fold. Hold your cards to see your best five.',
+      'Biggest stack wins. Check, call, raise or fold.',
+      'Tap a rival to read their bets. Hold cards for the best five.',
     ],
     draw(f) {
       const {
@@ -562,7 +619,7 @@ export default function create(): GameView<PokerState> {
       } = f
 
       sync(f)
-      const l = tableLayout(w, h)
+      const l = tableLayout(w, h, f.me < 0)
       const soundKey = [d.handNo, d.phase, d.serial].join('/')
       if (soundKey !== audioKey) {
         if (f.time > 0) {
@@ -577,7 +634,8 @@ export default function create(): GameView<PokerState> {
       room ??= new PokerRoom(f)
       inspect(f)
       const sight = room.draw(l, f, reading)
-      status(f, l, sight, reading.holding && !d.seats[f.me]?.folded ? drawHint : '')
+      chairs = sight.seats
+      status(f, l, sight, reading.holding && !d.seats[f.me]?.folded ? drawHint : '', studied, offer)
       controls(f, l)
     },
     pointer(f, p) {
@@ -593,6 +651,14 @@ export default function create(): GameView<PokerState> {
           holdId = p.id
           f.sound('tap')
           return
+        }
+        if (p.y >= 0 && offer === undefined) {
+          const chair = chairs.find((a) => Math.abs(p.x - a.x) < Math.min(85, l.w * 0.093) &&
+            p.y > Math.min(a.y - 30, l.H * 0.06) && p.y < a.y + 19)
+          if (chair) {
+            study(f, chair.i)
+            return
+          }
         }
       }
       if (!sync(f)) return
@@ -615,6 +681,12 @@ export default function create(): GameView<PokerState> {
         return
       }
       if (!down) return
+      if (code === 'KeyT' && offer === undefined) {
+        const { rivals } = chairOrder(f.event.data, f.me)
+        study(f, rivals[rivals.indexOf(studied) + 1] ?? -1)
+        return
+      }
+      if (code === 'Escape' && offer === undefined) studied = -1
       const id: Record<string, string> = {
         KeyF: 'fold',
         KeyE: 'call',
@@ -638,6 +710,8 @@ export default function create(): GameView<PokerState> {
       pressed = undefined
       holdId = undefined
       keyboardHold = reading.holding = false
+      studied = -1
+      chairs = []
       reading.lift = 0
     },
     dispose() {

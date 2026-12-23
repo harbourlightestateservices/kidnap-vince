@@ -1,8 +1,10 @@
 import { active, colors, names } from '../../shared/data'
+import { keys as gameKeys } from '../bindings'
 import { intox } from '../../shared/buzz'
 import {
   airRadius,
-  clearance,
+  courseDistance,
+  gust,
   leapBy,
   recharge,
   safeInside,
@@ -17,12 +19,11 @@ import {
   flareTarget,
   flareTolerance,
   landingCall,
-  projectDiver,
   readyAt,
   skimCredit,
-  type Diver,
 } from '../../shared/festival/dive'
-import { escapeRoute } from './dive-flight'
+import { escapeRoute, sightLine, type Steering } from './dive-flight'
+export type { Steering } from './dive-flight'
 import type { Box, Flight, FlightScene } from './dive-scene'
 
 const { sin, cos, PI, min, max, hypot } = Math
@@ -33,7 +34,13 @@ const ink = '#102539',
   red = '#ff745d'
 const clamp = (x: number, a = 0, b = 1) => max(a, min(b, x))
 type Brush = CanvasRenderingContext2D
-export type Steering = { x: number; z: number; goal?: { x: number; z: number }; braking?: boolean }
+type Forecast = ReturnType<typeof sightLine>
+const formation = {
+  split: 'SPLIT WINGS',
+  convoy: 'BALLOON CONVOY',
+  diamond: 'GIFT DIAMOND',
+  wedge: 'GULL WEDGE',
+}
 const titles = {
   plane: 'STUNT PLANES',
   balloon: 'BALLOONS',
@@ -145,7 +152,7 @@ function badge(c: Brush, x: number, y: number, r: number, color: string) {
   c.fillRect(x - r * 0.184, y - r * 0.647, r * 0.314, r * 0.96)
 }
 
-function radar(f: Flight, scene: FlightScene, w: Wave | undefined, aim: Steering) {
+function radar(f: Flight, scene: FlightScene, w: Wave | undefined, aim: Steering, forecast?: Forecast) {
   const {
     ctx: c,
     time: t,
@@ -183,7 +190,10 @@ function radar(f: Flight, scene: FlightScene, w: Wave | undefined, aim: Steering
     }
     c.beginPath()
     if (inverse) c.arc(cx, cy, r, 0, tau)
-    for (const q of w.zones) path(q)
+    for (const q of w.zones) {
+      if (forecast?.targetRadius !== undefined) path({ ...q, radius: forecast.targetRadius })
+      else path(q)
+    }
     c.fillStyle = inverse ? '#c9393f92' : '#fa4e3d97'
     c.fill(inverse ? 'evenodd' : 'nonzero')
     c.strokeStyle = inverse ? mint : '#ff9583'
@@ -192,7 +202,7 @@ function radar(f: Flight, scene: FlightScene, w: Wave | undefined, aim: Steering
     if (inverse) {
       const q = w.zones[0],
         v = plot(q.x, q.z)
-      disc(c, v.x, v.y, q.radius * px, '#50f5ce44')
+      disc(c, v.x, v.y, (forecast?.targetRadius ?? q.radius) * px, '#50f5ce44')
       disc(c, v.x, v.y, 2.2, mint, ink, 1)
     }
   }
@@ -204,25 +214,12 @@ function radar(f: Flight, scene: FlightScene, w: Wave | undefined, aim: Steering
     disc(c, v.x, v.y, size * 0.56, colors[i], ink, 1.1)
   }
   const p = plot(player.x, player.z)
-  if (!aim.goal && f.me === scene.actor && w && t >= w.open && hypot(aim.x, aim.z) > 0.08) {
-    // The dotted line extrapolates held steering for half a second, or to
-    // the actual crossing if closer. Tapped destinations use a solid line.
-    const guest = f.s.world?.people[f.me]
-    const next = projectDiver(
-      player,
-      aim.x,
-      aim.z,
-      t,
-      min(504, w.at - t),
-      f.event.edges[f.me] || 0,
-      guest ? intox(guest) : 0,
-      !!aim.braking,
-      f.me,
-    )
+  if (forecast && f.me === scene.actor) {
+    const next = forecast.crossing
     const q = plot(next.x, next.z)
-    const color = clearance(w, next.x, next.z) < 0 ? red : mint
+    const color = forecast.clear ? mint : red
     c.save()
-    c.setLineDash([2, 3])
+    if (!aim.goal) c.setLineDash([2, 3])
     c.strokeStyle = cream
     c.lineWidth = 1.7
     c.beginPath()
@@ -230,23 +227,39 @@ function radar(f: Flight, scene: FlightScene, w: Wave | undefined, aim: Steering
     c.lineTo(q.x, q.y)
     c.stroke()
     c.restore()
-    disc(c, q.x, q.y, 3.7, color, ink, 1.4)
+    disc(c, q.x, q.y, 4.2, color, ink, 1.4)
+    if (!forecast.clear) {
+      c.beginPath()
+      c.moveTo(q.x - 2, q.y - 2)
+      c.lineTo(q.x + 2, q.y + 2)
+      c.moveTo(q.x - 2, q.y + 2)
+      c.lineTo(q.x + 2, q.y - 2)
+      c.strokeStyle = ink
+      c.lineWidth = 1.45
+      c.stroke()
+    }
   }
   if (aim.goal) {
     const q = plot(aim.goal.x, aim.goal.z)
-    c.strokeStyle = cream
-    c.lineWidth = 1.5
-    c.beginPath()
-    c.moveTo(p.x, p.y)
-    c.lineTo(q.x, q.y)
-    c.stroke()
-    disc(c, q.x, q.y, 3, '#0000', cream, 1.6)
+    disc(c, q.x, q.y, 5.1, '#0000', cream, 1.6)
   }
   disc(c, p.x, p.y, size + 1, gold, ink, 1.7)
   disc(c, p.x, p.y, size * 0.41, ink)
   if (hypot(player.vx, player.vz) > 0.32) {
     const a = Math.atan2(player.vx, -player.vz)
     mark(c, p.x + sin(a) * (size + 3.4), p.y - cos(a) * (size + 3.4), 4.6, a, cream)
+  }
+  if (w?.wind && t >= w.open) {
+    const bh = scene.frame.short ? 21 : 26, top = cy + r + 5
+    const brake = brakeAt(scene.frame)
+    if (top + bh < brake.y - brake.r - 1) {
+      const force = gust(w, t) * hypot(w.wind.x, w.wind.z)
+      const a = Math.atan2(w.wind.x, -w.wind.z)
+      const edge = player.braking ? mint : gold
+      plate(c, cx - r, top, radar, bh, 8, '#10263ff2', ink, 1.2)
+      mark(c, cx - r + 14, top + bh / 2, 8, a, edge)
+      text(c, 'WIND ' + force.toFixed(1) + ' m/s', cx + 10, top + bh / 2, bh * 0.535, edge, radar - 32)
+    }
   }
 }
 
@@ -286,7 +299,7 @@ function crew(f: Flight, l: Box) {
   })
 }
 
-function guidance(f: Flight, scene: FlightScene, w: Wave | undefined) {
+function guidance(f: Flight, scene: FlightScene, w: Wave | undefined, forecast?: Forecast) {
   const {
     ctx: c,
     time: t,
@@ -299,29 +312,24 @@ function guidance(f: Flight, scene: FlightScene, w: Wave | undefined) {
   const eye = w?.kind === 'eye',
     inside = w && safeInside(w.kind)
   const hit = p.hit > 0 && t - p.hit < 807
-  const danger = !!w && !wait && clearance(w, p.x, p.z) < 0.026
+  const danger = !!forecast && !forecast.clear
+  const drifting = danger && forecast?.inside
   const color = hit ? gold : danger ? red : mint
   const { gap, bannerH: h, bannerX: x, bannerW: width } = l
   const left = x - width * 0.5,
     r = min(h * 0.353, 23)
   const y = gap + h * 0.5
   const center = x - r - 6
-  const title = wait ? 'FREE FALL' : hit ? 'VEST SAVED YOU' : skim ? 'CLOSE ROLL!' : titles[w.kind]
-  const detail = wait
-    ? 'Stay clear of red'
-    : hit
-      ? 'Next hit knocks you out'
-      : skim
-        ? 'Roll ready ' + (skimCredit / 1000).toFixed(2) + ' s sooner'
-        : eye
-          ? 'Get closest to centre'
-          : danger
-            ? inside
-              ? 'Fly into the ring'
-              : 'Follow the arrow'
-            : inside
-              ? 'Hold inside the ring'
-              : 'Path clear'
+  const title = wait ? 'FREE FALL' : hit ? 'VEST USED' : skim ? 'CLOSE ROLL!' :
+    w.pattern ? formation[w.pattern] : titles[w.kind]
+  let detail = inside ? 'Hold inside the ring' : 'Path clear'
+  if (wait) detail = 'Stay clear of red'
+  else if (hit) detail = 'Next hit knocks you out'
+  else if (skim) detail = 'Roll ready ' + (skimCredit / 1000).toFixed(2) + ' s sooner'
+  else if (eye) detail = danger ? 'Last place · aim for centre' : 'Farthest from centre is out'
+  else if (drifting) detail = w.wind ? 'Wind drift · hold brake' : 'Ease off or brake'
+  else if (danger) detail = inside ? 'Fly into the ring' : 'Follow the arrow'
+  else if (forecast && !forecast.inside) detail = 'Hold this line'
   const labelW = width - 2 * r - 23
   plate(c, left, gap, width, h, 12, '#0a2239ec', ink, 1.4)
   text(c, title, center, gap + h * 0.302, min(26, h * 0.453), color, labelW)
@@ -358,6 +366,10 @@ function guidance(f: Flight, scene: FlightScene, w: Wave | undefined) {
     }
   }
   disc(c, 0, 0, 2.4, danger ? gold : mint, ink, 1.2)
+  if (w && !wait) {
+    const left = max(0, w.at - t)
+    arc(c, 0, 0, radius + 4, left / (w.at - w.open), danger ? gold : mint, 2.3)
+  }
   if (w && !wait && (danger || eye)) {
     const to = escapeRoute(w, p.x, p.z)
     const a = Math.atan2(to.x - p.x, p.z - to.z)
@@ -368,6 +380,28 @@ function guidance(f: Flight, scene: FlightScene, w: Wave | undefined) {
     }
   }
   c.restore()
+  if (w && !wait) {
+    const distance = Math.max(0, courseDistance(w.at) - courseDistance(t))
+    const lower = v + radius + (danger || eye ? 41 : 23)
+    if (lower < f.h - 67) {
+      plate(c, u - 26, lower - 9, 52, 19, 7, '#102539d9')
+      text(c, Math.ceil(distance) + ' m', u, lower + 1, 12, danger ? gold : cream, 48, true)
+    }
+    // Frame the predicted crossing in the moving plane of the obstacle.
+    // Keep it out of the centre reticle and off the controls at the edges.
+    if (forecast && scene.actor === f.me && !l.short) {
+      const { x: tx, z: tz } = forecast.crossing
+      const at = scene.gatePoint(tx, tz)
+      if (at && hypot(at.x - u, at.y - v) > radius + 37 && at.y > f.h * 0.21 &&
+          at.y < f.h * 0.79 && at.x > f.w * 0.12 && at.x < f.w * 0.88) {
+        c.save()
+        c.translate(at.x, at.y)
+        c.rotate(PI / 4)
+        plate(c, -6, -6, 12, 12, 2, ink, forecast.clear ? mint : red, 2)
+        c.restore()
+      }
+    }
+  }
   if (hit && !f.reduced) {
     const pulse = (1 - clamp((t - p.hit) / 807)) * 0.46
     const shade = c.createRadialGradient(u, v, 0.226 * min(f.w, f.h), u, v, 0.54 * max(f.w, f.h))
@@ -426,7 +460,7 @@ function controls(f: Flight, scene: FlightScene, aim: Steering) {
     text(c, 'BRAKE', slow.x, slow.y - slow.r * 0.18, slow.r * 0.49, held ? ink : cream, slow.r * 1.72)
     text(
       c,
-      touch ? 'Hold' : 'Hold E',
+      touch ? 'Hold' : gameKeys.prompt('Hold E'),
       slow.x,
       slow.y + slow.r * 0.36,
       slow.r * 0.36,
@@ -441,7 +475,7 @@ function controls(f: Flight, scene: FlightScene, aim: Steering) {
     if (wait) arc(c, x, y, r - 2, fraction, mint, 3)
     const color = wait ? cream : ink
     text(c, wait ? (wait * 0.001).toFixed(1) : 'ROLL', x, y - r * 0.162, r * 0.624, color, r * 1.515)
-    text(c, touch ? 'Boost' : 'Space', x, y + r * 0.394, r * 0.327, color, r * 1.603, true)
+    text(c, touch ? 'Boost' : gameKeys.label('Space'), x, y + r * 0.394, r * 0.327, color, r * 1.603, true)
   }
   const current = Math.round(scene.view.altitude)
   const width = min(275, f.w * 0.412, f.w - 4 * r - 2 * l.gap - 25)
@@ -472,7 +506,7 @@ function controls(f: Flight, scene: FlightScene, aim: Steering) {
     )
     text(
       c,
-      p.braking ? 'Braking · fine steering' : touch ? 'Drag or tap radar' : 'WASD or click to steer',
+      p.braking ? 'Braking · fine steering' : touch ? 'Drag or tap radar' : gameKeys.prompt('WASD or click to steer'),
       mid,
       cy + bh * 0.227,
       bh * 0.288,
@@ -540,7 +574,7 @@ export function overlay(f: Flight, scene: FlightScene, wave: Wave | undefined, a
         y = h - l.gap - height - 4
       const value = (ms: number) => x + 14 + clamp((ms - 1460) / (flareClose - 1460)) * (width - 28)
       const now = Math.abs(age - flareTarget) <= flareTolerance
-      const action = f.touch ? 'Tap' : 'Space'
+      const action = f.touch ? 'Tap' : gameKeys.label('Space')
       const prompt = now
         ? action + ' to flare!'
         : age > flareTarget
@@ -561,7 +595,7 @@ export function overlay(f: Flight, scene: FlightScene, wave: Wave | undefined, a
   if (t < steerAt) {
     const j = jumpAt(f)
     if (p && p.jump < 0 && t <= leapBy) {
-      strip(c, j.x, j.y, j.w, 'JUMP!', f.touch ? 'Tap to leave the plane' : 'Press Space or click', gold, j.h)
+      strip(c, j.x, j.y, j.w, 'JUMP!', f.touch ? 'Tap to leave the plane' : gameKeys.prompt('Press Space or click'), gold, j.h)
       const u = clamp(1 - t / leapBy)
       plate(c, j.x - 0.381 * j.w, j.y + 0.463 * j.h, 0.762 * j.w * u, 3, 1.5, ink)
     } else if (t > 1870) {
@@ -579,8 +613,26 @@ export function overlay(f: Flight, scene: FlightScene, wave: Wave | undefined, a
     return
   }
   tags(f, scene)
-  guidance(f, scene, wave)
-  radar(f, scene, wave, aim)
+  const pilot = d.crew[scene.actor]
+  const diver = f.s.world?.people[scene.actor]
+  const rivals = wave?.kind === 'eye'
+    ? d.crew.filter((p, i) => i !== scene.actor && !p.out && active(f.s.players[i]))
+    : undefined
+  const forecast =
+    wave && t >= wave.open
+      ? sightLine(
+          wave,
+          pilot,
+          f.event.elapsed,
+          f.event.edges[scene.actor] ?? 0,
+          diver ? intox(diver) : 0,
+          scene.actor,
+          scene.actor === me ? aim : { x: 0, z: 0, braking: pilot.braking },
+          rivals,
+        )
+      : undefined
+  guidance(f, scene, wave, forecast)
+  radar(f, scene, wave, aim, forecast)
   crew(f, l)
   controls(f, scene, aim)
 }

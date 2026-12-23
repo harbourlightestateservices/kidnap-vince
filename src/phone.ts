@@ -1,7 +1,10 @@
+import {keys,refreshKeyLabels} from './bindings'
 import { names } from '../shared/data'
 import { phoneTaps } from '../shared/buzz'
 import {
   phonePaused,
+  replyEffect,
+  checkInBonus,
   wifeOf,
   inboxOwners,
   messages,
@@ -19,6 +22,31 @@ import { playLine, stopLine, warmCalls, phoneSound } from './audio'
 import './phone.css'
 
 const byId = (id: string) => document.getElementById(id)!
+// Pointer down and up can occur on different network ticks. Replacing the
+// same text under the finger on every tick cancels clicks in WebKit.
+function caption(el: Element, value: string) {
+  if (el.textContent !== value) el.textContent = value
+}
+function phoneCaption(button: HTMLElement, title: string, detail: string) {
+  caption(button.querySelector('strong')!, title)
+  caption(button.querySelector('span')!, detail)
+  const label = title + ' · ' + keys.label('KeyP')
+  if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label)
+}
+// A reply can take several deliberate taps. Network updates rebuild the
+// buttons between taps, so restore the same action rather than its row index.
+function renderContacts(cell:HTMLElement, first:boolean, markup:string) {
+  const active = document.activeElement as HTMLElement | null
+  const focused = cell.contains(active)
+  const keep = focused ? active?.dataset.phone : undefined
+  cell.innerHTML = markup
+  if ((!focused && (!first || byId('fp')?.classList.contains('touch'))) ||
+      byId('overlay')?.textContent || byId('screenRecovery')) return
+  const options = [...cell.querySelectorAll<HTMLButtonElement>('button[data-phone]:enabled')]
+  const next = options.find(b=>b.dataset.phone===keep) ??
+    options.find(b=>b.dataset.phone==='answer') ?? options[0]
+  next?.focus()
+}
 export class PhoneView {
   private cue = ''
   private heard: string[] = []
@@ -31,18 +59,32 @@ export class PhoneView {
   constructor(private send: (id: string) => void) {}
   answer() {
     this.send('answer')
+    byId('checkin')?.blur()
+    byId('incoming')?.blur()
     this.open = false
     this.mutedUntil = this.clock + 500
     byId('cell').hidden = true
     byId('checkin').setAttribute('aria-expanded', 'false')
   }
+  dismiss() {
+    if(!this.open)return
+    this.open=false
+    const box=byId('cell')
+    if(box)box.hidden=true
+    byId('checkin')?.setAttribute('aria-expanded','false')
+  }
   toggle() {
     const key = byId('checkin')
     if (!key || key.hidden) return
     this.open = !this.open
+    if(this.open)document.dispatchEvent(new CustomEvent('game-panel',{detail:'phone'}))
     if (this.open && document.pointerLockElement) document.exitPointerLock()
     this.last = ''
-    byId('cell').hidden = !this.open
+    // Render fresh recipient, timing and choices before accepting another tap.
+    const panel = byId('cell')
+    const returnKey = !this.open && panel.contains(document.activeElement) && !byId('fp')?.classList.contains('touch')
+    panel.hidden = true
+    if (returnKey) key.focus({preventScroll:true})
     key.setAttribute('aria-expanded', String(this.open))
   }
   private relay(w: World, now: number, owner: number) {
@@ -60,9 +102,8 @@ export class PhoneView {
     meter.setAttribute('aria-label', 'Crew concern')
     meter.setAttribute('aria-valuenow', String(percent))
     btn.dataset.state = first ? 'text' : 'quiet'
-    btn.querySelector('strong')!.textContent = 'Inbox'
+    phoneCaption(btn, 'Inbox', first ? left(first.deadline) : 'Inbox')
     alert.dataset.state = first?.phone.state === 'call' ? 'urgent' : 'text'
-    btn.querySelector('span')!.textContent = first ? left(first.deadline) : 'Inbox'
     alert.hidden = !first || this.open
     if (first) {
       const n = names[first.i]
@@ -76,8 +117,9 @@ export class PhoneView {
         .map((q) => [q.i, q.phone.alerted, q.phone.forwarded, this.remaining('warn' + q.i)].join('/'))
         .join()
     if (signature !== this.last) {
+      const firstOpen = !this.last
       this.last = signature
-      cell.innerHTML = `<div class="contact"><i>✉</i><div><strong>${names[owner]}’s inbox</strong><small>${first ? 'Check-in warnings' : 'No new messages'}</small></div><button data-phone="close" aria-label="Close phone">×</button></div>
+      renderContacts(cell,firstOpen,`<div class="contact"><i>✉</i><div><strong>${names[owner]}’s inbox</strong><small>${first ? 'Check-in warnings' : 'No new messages'}</small></div><button data-phone="close" aria-label="Close phone">×</button></div>
      <div class="conversation">${
        first
          ? queue
@@ -89,15 +131,15 @@ export class PhoneView {
              )
              .join('')
          : '<p>The guys’ wives will text you before they head out to look for the guys. Warn the right friend so he can call home.</p>'
-     }</div>`
+     }</div>`)
     }
     for (const q of queue)
-      cell.querySelector('[data-clock="' + q.i + '"]')!.textContent = left(q.deadline) + ' to call'
+      caption(cell.querySelector('[data-clock="' + q.i + '"]')!, left(q.deadline) + ' to call')
   }
   private count(act: string) {
     return this.remaining(act) > 1 ? ' ×' + this.remaining(act) : ''
   }
-  update(w: World, i: number, now: number, live: boolean) {
+  update(w: World, i: number, now: number, live: boolean, silent = false) {
     this.clock = now
     const fp = byId('fp')
     if (!byId('checkin')) {
@@ -111,6 +153,7 @@ export class PhoneView {
         'beforeend',
         `<div id="visit" hidden role="status"><div><strong></strong><time></time></div><span></span><progress max="1"></progress></div><button id="checkin" aria-label="Phone · P" aria-keyshortcuts="P" aria-controls="cell" title="Press P to open your phone or answer a call" aria-expanded="false"><svg width="17" height="20" viewBox="0 0 17 22" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="1" width="13" height="20" rx="3"/><path d="M7 17h3M6 4h5"/></svg><strong>Phone</strong><kbd>P</kbd><span>Phone</span><b role="meter" aria-label="Wife’s concern" aria-valuemin="0" aria-valuemax="100">★★★★</b></button><button id="incoming" hidden aria-live="polite"></button><div id="cell" role="dialog" aria-label="Phone" hidden></div>`,
       )
+      refreshKeyLabels()
       for (const id of ['checkin', 'incoming'])
         byId(id).onclick = () => {
           if (byId('checkin').dataset.state === 'call') {
@@ -131,6 +174,9 @@ export class PhoneView {
           if (this.remaining(id) > 1) return
         }
         this.toggle()
+        // A sent message returns control to the road or the timed challenge.
+        // Space must not reopen the phone when used for the next action.
+        if (id !== 'close') byId('checkin')?.blur()
       }
     }
     const p = w.people[i],
@@ -218,7 +264,7 @@ export class PhoneView {
               ? !c.arrived
                 ? dialogue.found
                 : p.gift
-                  ? (fp.classList.contains('touch') ? 'Tap Give' : 'Press E to give') + ' ' + p.gift
+                  ? (fp.classList.contains('touch') ? 'Tap Give' : keys.prompt('Press E to give')) + ' ' + p.gift
                   : 'No gift · she’ll take you home'
               : p.gift
                 ? '✓ ' + p.gift + ' ready · give when she arrives'
@@ -267,8 +313,7 @@ export class PhoneView {
     stars.setAttribute('aria-valuenow', String(value))
     btn.style.setProperty('--worry', value + '%')
     btn.dataset.state = alert.dataset.state = c.state
-    btn.querySelector('strong')!.textContent = ring ? 'Answer' : 'Phone'
-    btn.querySelector('span')!.textContent = ring || message ? seconds + 's' : 'Phone'
+    phoneCaption(btn, ring ? 'Answer' : 'Phone', ring || message ? seconds + 's' : 'Phone')
     const key = c.state + '-' + c.message
     if (c.sound !== undefined && this.flash !== c.sound) {
       this.flash = c.sound
@@ -283,23 +328,29 @@ export class PhoneView {
       ? '☎ ' +
         wife +
         ' · ' +
-        (fp.classList.contains('touch') ? 'Answer' : 'P to answer') +
+        (fp.classList.contains('touch') ? 'Answer' : keys.label('KeyP')+' to answer') +
         this.count('answer') +
         ' · ' +
         seconds +
         's'
       : c.forwarded !== undefined
         ? names[c.recipient!] + ' · Call ' + wife + '! ' + seconds + 's'
-        : 'Text from ' + wife + (fp.classList.contains('touch') ? ' · ' : ' · P to reply · ') + seconds + 's'
+        : 'Text from ' + wife + (fp.classList.contains('touch') ? ' · ' : ' · '+keys.label('KeyP')+' to reply · ') + seconds + 's'
     if (alert.textContent !== text) alert.textContent = text
     if (!this.open) return
     const trust=p.trust??0
+    const effects = (index:number) => {
+      const effect = replyEffect(index,c,trust)
+      const time = effect.seconds ? (effect.seconds>0?'+':'−')+Math.abs(effect.seconds)+'s until next text' : 'Normal timing'
+      const hearts = w.city && trust < 5 ? '+'+effect.trust+' trust · ' : ''
+      return '<small>'+hearts+time+(effect.repeated && w.city && trust < 5?' · repeat':'')+'</small>'
+    }
     const funds = !w.city||ring||!p.phone||message?'':(p.loans??0)>=2?'<p>Both transfers used tonight</p>':
       trust<trustNeeded?'<p>Trust '+trust+'/'+trustNeeded+' · Check in early to ask for cash.</p>':
       now<(p.moneyAt??0)?'<p>Try asking again later.</p>':
       '<button data-phone="funds" '+(cooldown?'disabled':'')+'>☎ Ask for $'+allowance+' · timing ring</button>'
     const id =
-      key +funds+
+      [key,funds,trust,silent,w.sign,w.raid?.pursuit?.kind,!!w.raid,c.reply].join('/') +
       !!cooldown +
       w.step +
       p.gift +
@@ -307,12 +358,13 @@ export class PhoneView {
       !!c.forwarded +
       ['answer', 'callback', 'text0', 'text1', 'text2'].map((act) => this.remaining(act)).join()
     if (id !== this.last) {
+      const firstOpen = !this.last
       this.last = id
-      cell.innerHTML = `<div class="contact"><i>♥</i><div><strong>${wife}</strong><small id="phoneTime"></small></div><button data-phone="close" aria-label="Close phone">×</button></div>
+      renderContacts(cell,firstOpen,`<div class="contact"><i>♥</i><div><strong>${wife}${w.city ? ' <em>♥ '+trust+'/5</em>':''}</strong><small id="phoneTime"></small></div><button data-phone="close" aria-label="Close phone">×</button></div>
      <div class="conversation">
      <div class="bubble">${ring ? 'Incoming call…' : message ? questions[c.message] : cooldown ? 'Thanks for checking in ❤️' : 'Let me know how it’s going ❤️'}</div>
-     <p>${ring ? 'SWAT can hear your ringtone.' : message ? 'Reply before she calls. You’ll have 3 seconds to answer.' : 'Send a text or call. Two slip-ups and she’ll come looking.'}</p>
-     ${!ring && !cooldown ? '<button data-phone="callback">☎ ' + (urgent ? 'Call home now' : 'Call ' + wife) + ' · timing ring</button>' : ''}
+     <p>${ring ? (silent ? 'Silent mode · SWAT can’t hear your ringtone.' : 'SWAT can hear your ringtone.') : message ? 'Reply before she calls. You’ll have 3 seconds to answer.' : 'Send a text or call. Two slip-ups and she’ll come looking.'}</p>
+     ${!ring && !cooldown ? '<button data-phone="callback">☎ ' + (urgent ? 'Call home now' : 'Call ' + wife) + ' · timing ring<small>Reassure her for +'+checkInBonus+'s until next text</small></button>' : ''}
      ${
        ring
          ? '<button data-phone="answer">☎ Answer call' + this.count('answer') + '</button>'
@@ -325,19 +377,19 @@ export class PhoneView {
                  (cooldown ? 'disabled' : '') +
                  '>' +
                  r +
-                 this.count('text' + j) +
+                 this.count('text' + j) + effects(j) +
                  '</button>',
              )
              .join('')
      }
-     ${funds}<p>${p.gift ? 'Packed · ' + p.gift : 'Flowers $'+giftPrice.flowers+' · Chocolate $'+giftPrice.chocolate+' at street shops'}</p></div>`
+     ${funds}<p>${p.gift ? 'Packed · ' + p.gift : 'Flowers $'+giftPrice.flowers+' · Chocolate $'+giftPrice.chocolate+' at street shops'}</p></div>`)
     }
-    byId('phoneTime').textContent = ring
+    caption(byId('phoneTime'), ring
       ? 'Pick up · ' + seconds + 's'
       : message
         ? 'Reply · ' + seconds + 's'
         : cooldown
           ? 'Sent · wait ' + cooldown + 's'
-          : 'Next check-in · ' + seconds + 's'
+          : 'Next check-in · ' + seconds + 's')
   }
 }

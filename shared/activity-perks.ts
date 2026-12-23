@@ -69,6 +69,6 @@ export function rewardsFor(k: number, record?: ScoreCard, held = false) {
   const short = record?.perfect ? (maxed ? brief : 'Personal best only') : boost + '\n' + add
   const risk = 'Under 30 risks +3 Group Sus.'
   const team =
-    'Each new gold cuts more Sus. If everyone earns their first gold together (3+ players), Group Sus clears.'
+    'First clear or gold refunds this round’s clock increase once. Gold cuts more Sus. All first golds together (3+ players) clear Group Sus.'
   return { boost, add, short, brief, risk, team, goal, perk }
 }

@@ -99,9 +99,12 @@ export class Rings {
       r = p.ring
     if (!r) return
     r.helpers = clamp(helpers, 0, 5)
-    const extra = r.kind === 'vince' ? r.helpers * 0.15 : r.kind === 'wrestle' ? -r.helpers * 0.07 : 0
+    const supported = r.kind === 'swat' && r.helpers > 0
+    const extra =
+      r.kind === 'vince' ? r.helpers * 0.15 : r.kind === 'wrestle' ? -r.helpers * 0.07 : supported ? -0.3 : 0
+    // Distraction helps even at the timing floor after repeated arrests.
     r.half = Math.max(
-      68,
+      supported ? 90 : 68,
       Math.round(
         252 * Math.exp(-1.16 * Math.max(0, r.difficulty + extra + 0.065 * r.hits) - 0.55 * intox(p)),
       ),

@@ -1,8 +1,8 @@
 import { clerkAt } from './job-kiosks'
-import { artist, demoLength, metLocal, sample, question } from '../shared/streetActs'
-import { pluck, stopStreetLine, streetLine } from './audio'
+import { artist, demoLength, metLocal, sample, question, triedPocket } from '../shared/streetActs'
+import { pluck, prefs, stopStreetLine, streetLine } from './audio'
 import { chapter,sceneAnswer,sceneFor } from '../shared/stories'
-import { conversation, localOffer, locals, profession, storyFor } from '../shared/locals'
+import { conversation, localOffer, locals, profession, storyFor, memory, wary } from '../shared/locals'
 import { active, names, type RoomState } from '../shared/data'
 import {
   assignments,
@@ -20,6 +20,8 @@ import {
   ribbon,
 } from '../shared/commerce'
 import { place } from '../shared/city'
+import { detour, paradeGoal, paradeCue, parades } from '../shared/fair'
+import { choiceFor, pendingExtra, requestFor, weddingExtras } from '../shared/weddingExtras'
 import { pickupIcon } from './propIcon'
 import type { Controls } from './drive'
 import './shops.css'
@@ -59,6 +61,7 @@ export class ShopView {
   private token = ''
   private guest = -1
   private since = 0
+  private openedAt = 0
   private tips = ''
   private playing = false
   private storyOpen=false
@@ -74,7 +77,7 @@ export class ShopView {
       const edge=panel?(bottom?panel.top/innerHeight:panel.left/innerWidth):.43
       this.frameArea={width:innerWidth,height:innerHeight,edge,bottom}
     }
-    return {...this.frameArea,story:this.storyOpen}
+    return {...this.frameArea,story:this.storyOpen,openedMs:performance.now() - this.openedAt}
   }
   lookingAt() {
     if (this.current === 'local:job') {
@@ -106,7 +109,7 @@ export class ShopView {
   }
   key(code: string) {
     if (code === 'Escape' || code === 'KeyX') this.close()
-    const n = code.match(/^(?:Digit|Numpad)([1-6])$/)?.[1]
+    const n = code.match(/^(?:Digit|Numpad)([1-9])$/)?.[1]
     if (n)
       (
         $('streetDesk')?.querySelectorAll('button[data-buy]')[Number(n) - 1] as HTMLButtonElement | undefined
@@ -127,6 +130,7 @@ export class ShopView {
     this.anchor=document.activeElement instanceof HTMLElement? document.activeElement : undefined
     this.storyOpen=false
     this.current = command
+    this.openedAt = performance.now()
     this.since = c.clock()
     this.guest = target?.id ?? -1
     this.tips = ''
@@ -180,6 +184,7 @@ export class ShopView {
       }
       if (key.startsWith('job:finish:') && w.city?.job?.kind === 4) pluck(Number(key.split(':')[2]) - 1)
       c.act(key)
+      if (key.startsWith('job:parade:')) return
       if (artist(this.guest) && /^social:(help|play|again)/.test(key)) {
         if (key.startsWith('social:play') && this.guest === 7101) pluck(Number(key[11]))
         return
@@ -221,15 +226,17 @@ export class ShopView {
             : j.kind === 2
               ? ' · ' + (3 - j.damage) + ' tiers'
               : ''
-        const nearby = p && j.target && Math.hypot(p.x - j.target.x, p.z - j.target.z) < 35
+        const extra = pendingExtra(j)
+        const nearby = !extra && p && j.target && Math.hypot(p.x - j.target.x, p.z - j.target.z) < 35
+        const run = extra ? weddingExtras[extra.kind].title : j.kind === 7 && w?.city?.fair ? paradeGoal(w.city.fair, j) : ''
         const text =
-          (nearby ? 'Search gold bin' : (j.kind===6?locals[Math.floor(j.code/3)].name:place(j.from).name) + ' → ' + place(j.to).name) +
+          (nearby ? 'Search gold bin' : (run || (j.kind===6?locals[Math.floor(j.code/3)].name:place(j.from).name)) + ' → ' + place(j.to).name) +
           ' · ' +
           Math.ceil(j.ms / 1000) +
           's' +
           hint
         if (hud.textContent !== text) hud.textContent = text
-        hud.title = (j.kind===6?sceneFor(j.code).clues[sceneAnswer(j.code)]:jobs[j.kind].goal) + ' · ' + place(j.to).name
+        hud.title = (run || (j.kind===6?sceneFor(j.code).clues[sceneAnswer(j.code)]:jobs[j.kind].goal)) + ' · ' + place(j.to).name
       }
     }
     if (!shopOpen()) return
@@ -269,6 +276,17 @@ export class ShopView {
     }
     if (this.current==='local:finish' && j)
       $('deskTag').textContent = place(j.to).name + '   /   ' + Math.ceil(j.ms / 1000) + 's'
+    if (j?.kind === 7 && j.progress >= 2 && $('paradeMeter')) {
+      const cue = paradeCue(j)
+      const meter = $('paradeMeter')
+      if (meter.hidden !== prefs.motion) meter.hidden = prefs.motion
+      if (!prefs.motion) meter.style.setProperty('--pointer', (cue.pointer * 100) + '%')
+      const prompt = cue.ready ? 'Now!' : 'Wait'
+      if ($('paradeCue').textContent !== prompt) {
+        $('paradeCue').textContent = prompt
+        $('paradeCue').classList.toggle('ready', cue.ready)
+      }
+    }
     const signature = [
       act?.step,
       act?.misses,
@@ -283,8 +301,16 @@ export class ShopView {
       a.slippers,
       p.gift,
       w.city.met,
+      person && triedPocket(w.city, person.id),
+      w.city.localVisits?.[i],
+      person && memory(w, i, person.id)?.last,
+      person && Math.round(risk(s, i, person) * 100),
       person && localOffer(s, i, person).why,
       j?.progress,
+      j?.damage,
+      j?.code,
+      j?.request?.filled,
+      this.current === 'local:job' && assignments(w.city).find(a => a.from === q?.id)?.owner,
       j?.source,
       j?.kind,
       person && assignments(w.city).find(a=>a.source===person.id)?.owner,
@@ -322,7 +348,7 @@ export class ShopView {
           'shop:' + q.id + ':' + item.key,
           symbol,
           item.name,
-          item.desc,
+          (item.key === 'flowers' || item.key === 'chocolate') && !w.people[i].phone ? 'Carry to a friend and offer it through Pack → Trade.' : item.desc,
           why || '$' + item.price,
           !!why || item.price > (a.cash ?? 0),
         )
@@ -335,7 +361,8 @@ export class ShopView {
       const request=special ? undefined : storyFor(w,person)
       const teamJob=assignments(w.city).find(a=>a.source===person.id)
       const known=!!w.city.contacts?.[i]?.[profession(w,person.id)]
-      const canAsk=!!request && !known && !j && (!visited||!!teamJob)
+      const past = memory(w, i, person.id)
+      const canAsk=!!request && !known && !j && !wary(past) && (!visited||!!teamJob)
       $('streetDesk').classList.add('localHero')
       $('streetDesk').classList.toggle('perform', !!act)
       title = local.name
@@ -434,6 +461,7 @@ export class ShopView {
         )
         note = 'Play or give once per person. Your friends can join in too.'
       } else if (!visited) {
+        const spent = triedPocket(w.city, person.id)
         menu = option(
           0,
           'social:dance:' + person.id,
@@ -447,8 +475,9 @@ export class ShopView {
           'social:pick:' + person.id,
           '$',
           'Pickpocket',
-          'Take cash · +4 Sus. Caught? +15 Sus and SWAT.',
-          'Risk ' + Math.round(risk(s, i, person) * 100) + '%',
+          spent ? 'Someone already tried this pocket.' : 'Take cash · +4 Sus. Caught? +15 Sus and SWAT.',
+          spent ? 'Tried' : 'Risk ' + Math.round(risk(s, i, person) * 100) + '%',
+          spent,
         )
         menu += option(
           2,
@@ -471,7 +500,8 @@ export class ShopView {
             !!f.why,
           )
         }
-        note = 'Choose one favour, dance or pickpocket. Directions are always free.'
+        note = spent ? 'You can still dance or ask a favour. Directions are free.'
+          : 'Choose one favour, dance or pickpocket. Directions are always free.'
       } else {
         menu = option(
           0,
@@ -481,7 +511,8 @@ export class ShopView {
           'Find your next event.',
           'Free',
         )
-        note = special ? 'You already met ' + local.name + ' tonight.' : 'Your crew already met this local.'
+        note = special ? 'You already met ' + local.name + ' tonight.'
+          : 'You already made a choice here. Directions are always free.'
       }
       if(request&&canAsk&&!this.storyOpen){
         const offer=option(0,'story',request.story.icon,teamJob?'Help '+names[teamJob.owner]:request.story.title,
@@ -489,6 +520,15 @@ export class ShopView {
         menu=offer+menu
         note = 'One choice per local · ' + (teamJob ? 'Help a friend' : 'Story pays $18') + ' · Directions are free.'
       } else if(known)note='You’ve met '+local.name+' before. Ask for directions any time.'
+      if (wary(past) && !this.storyOpen) {
+        const owed = past?.owed ?? 0
+        const short = owed > (a.cash ?? 0)
+        menu = option(0, 'social:return:' + person.id, '↺', owed ? 'Return the cash' : 'Apologize',
+          owed ? 'Rebuild trust and lose 4 Group Sus.' : 'Get back on speaking terms.',
+          owed ? (short ? 'Need $' : '$') + owed : 'Free', short) + menu
+        note = short ? 'Earn tips or take a side job to pay them back.'
+          : 'They remember you. Favours are on hold and they’re watching their pockets.'
+      }
     } else if (this.current === 'local:job' && q) {
       const live = assignments(w.city).find((j) => j.from === q.id)
       const a = w.city.offers?.find((o) => o.from === q.id) ?? live
@@ -513,8 +553,13 @@ export class ShopView {
         '→',
         (live ? 'Join ' + names[live.owner] + ' · ' : 'Accept job · ') + place(a.to).name,
         clue,
-        '+$' + g.pay,
+        '+$' + (g.pay + (live?.request?.filled ? 10 : 0)),
       )
+      if (!live) {
+        const r = requestFor(a, detour(w.city))
+        menu += option(1, 'job:' + q.id + ':extra', '+', weddingExtras[r.kind].title,
+          'Extra stop at ' + place(r.stop).name + '. Pick the right item for $10 more, then finish the job.', 'Up to $' + (g.pay + 10))
+      }
       note =
         'Run solo or have friends join here. Helpers earn $12 and the rest get $6. The clock stops during raids.'
       if (a.kind === 4 && this.riff !== 'request') {
@@ -533,7 +578,33 @@ export class ShopView {
       title = place(j.from).name
       tag = place(j.to).name + '   /   ' + Math.ceil(j.ms / 1000) + 's'
       pitch = jobs[j.kind].goal
-      if(j.kind===6){
+      const extra = pendingExtra(j)
+      if (extra) {
+        const request = weddingExtras[extra.kind]
+        title = request.title
+        pitch = '“' + request.ask + '”'
+        for (const k of [0, 1]) menu += option(k, 'job:extra:' + k, '◈',
+          k === choiceFor(j.code, extra) ? request.right : request.wrong, 'Pack with the order', 'Pick')
+        note = 'Right item adds $10 on delivery. Next stop · ' + place(extra.destination).name
+      } else if (j.kind === 7 && w.city.fair) {
+        const fair = w.city.fair
+        const story = parades[fair.season]
+        const step = j.progress
+        title = story.title
+        pitch = step ? j.code ? 'Hit three cues for the wedding party. Three misses end the show.' :
+          'Return the ' + story.parcel + ' and get everyone home quietly.' :
+          'The ' + story.parcel + ' are ready. Take them back to ' + place(fair.site).name + '.'
+        if (step >= 2) {
+          const { target, margin } = paradeCue(j)
+          menu += '<div class="paradeTiming"><b>' + story.part[step - 2] + ' · ' + (step - 1) +
+            '/3</b><b id="paradeCue" role="status">Wait</b></div><div id="paradeMeter" aria-hidden="true">' +
+            '<div style="left:' + ((target - margin) * 100) + '%;width:' + (2 * margin * 100) + '%"></div></div>'
+          note = 'Misses ' + j.damage + '/3 · −$4 each · +2 Group Sus on success'
+        }
+        menu += option(0, 'job:parade:' + step + ':' + j.damage, story.mark, paradeGoal(fair, j),
+          step >= 2 ? 'Press when you see “Now!”' : !step ? 'Load the supplies' :
+            j.code ? 'Start the first cue' : '−8 Group Sus', step ? '$' + (j.code ? 36 - 4 * j.damage : 20) : 'GPS')
+      } else if(j.kind===6){
         const scene=sceneFor(j.code)
         title=scene.title
         pitch=scene.question
@@ -564,9 +635,9 @@ export class ShopView {
     $('deskMenu').querySelectorAll<HTMLButtonElement>('button[data-buy]').forEach((b, k) => {
       const digit=b.querySelector('kbd')
       if (digit) digit.textContent=String(k+1)
-      if (focused && b.dataset.buy===focused && !b.disabled) b.focus({preventScroll:true})
+      if (focused && (b.dataset.buy===focused || (focused.startsWith('job:parade:') && b.dataset.buy?.startsWith('job:parade:'))) && !b.disabled) b.focus({preventScroll:true})
     })
-    if (this.current === 'local:finish' && j?.kind === 1) {
+    if (this.current === 'local:finish' && j?.kind === 1 && !pendingExtra(j)) {
       $('deskMenu')
         .querySelectorAll<HTMLElement>('button i')
         .forEach((n, i) => {

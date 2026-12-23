@@ -99,6 +99,8 @@ try {
       await snap('message')
       await tap('[data-phone="text0"]')
       await page(8)
+      assert.equal(await p.evaluate(()=>document.activeElement?.id === 'checkin'), false,
+        'After texting, Space must go back to the game and leave the phone closed')
       if (touch) await tap('#searchSpot')
       else await p.keyboard.press('r')
       await page(9)

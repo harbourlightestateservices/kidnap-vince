@@ -1,10 +1,12 @@
+import { pickupSites } from '../shared/hunt.ts'
 import {places,place} from '../shared/city.ts'
 import { visibility } from '../shared/loadout.ts'
 import { vehicleOf } from '../shared/fleet.ts'
 import type { Street } from './street.ts'
 import { active } from '../shared/data.ts'
 import { angle, clamp, dist, stopX, type Point } from '../shared/sim.ts'
-import { pedestrianPath, type Watch, type Witness } from '../shared/sidewalk.ts'
+import { callerCode, callerBlock, callerSlot, pedestrianPath, type Watch, type Witness } from '../shared/sidewalk.ts'
+import { asLocal, citizen } from '../shared/commerce.ts'
 
 // Only a temporary crew scan reveals which active calls are genuine reports.
 export class Witnesses {
@@ -47,11 +49,24 @@ export class Witnesses {
   private get watch() {
     return this.w.watch!
   }
+  private get quay() {
+    return pickupSites[this.street.s.scene]?.z ?? -5
+  }
   private populate(block: number) {
     const opening = block < 0
     const old = this.w.watch
-    const total = (opening ? 4 : block === 6 || block === 9 ? 2 : 3) + this.pick(4)
+    let total = (opening ? 4 : block === 6 || block === 9 ? 2 : 3) + this.pick(4)
     const start = this.pick(6)
+    // The camera follows the lead vehicle. A friend still talking to a
+    // witness gets to finish even when that vehicle changes districts.
+    if (old && this.w.city && (this.w.step === 'road' || this.w.step === 'hunt')) {
+      for (const q of old.crowd) {
+        if (q.call || q.dropped || (q.pause ?? 0) <= this.now) continue
+        ;(this.w.crossings ??= []).push({ ...asLocal(this.w, q), witnessWalk: q.walk })
+      }
+    }
+    const waiting = this.w.crossings?.filter(a => a.witnessWalk !== undefined && callerBlock(a.id) === block)
+    for (const a of waiting ?? []) total = Math.max(total, callerSlot(a.id) + 1)
     const state: Watch = {
       block,
       crowd: [],
@@ -59,15 +74,19 @@ export class Witnesses {
       dispatch: old?.dispatch || false,
       warning: old?.warning || '',
       until: old?.until || 0,
-      lens: opening ? { x: 5.75, z: -5.93, yaw: -0.93 } : { x: stopX(block) + 4.6, z: block>=10?place(block).road-8.9:-25.25, yaw: -2.49 },
+      lens: opening ? { x: 6.21, z: this.quay - 1.85, yaw: -0.93 } : { x: stopX(block) + 4.6, z: block>=10?place(block).road-8.9:-25.25, yaw: -2.49 },
     }
     for (let i = 0; i < total; i++) {
-      const walk = this.pick(460) * 0.05
+      const id = callerCode(block, i)
+      const held = waiting?.find(a => a.id === id)
+      const initial = held?.witnessWalk ?? this.pick(460) * 0.05
+      const walk = !held && opening && i === 0 ? initial % .85 : initial
       state.crowd.push({
         id: i,
-        style: (i + start) % 6,
+        style: this.w.city ? citizen(this.w, { id }).style : (i + start) % 6,
         walk,
-        ...pedestrianPath(i, walk, block, opening),
+        ...(held ? { x: held.x, z: held.z, yaw: Math.PI - held.yaw, pause: held.pause }
+          : pedestrianPath(i, walk, block, opening, this.quay)),
         call: 0,
         until: 0,
         look: 0,
@@ -153,6 +172,7 @@ export class Witnesses {
     const genuine = this.reports.delete(n)
     q.by = i
     q.dropped = Math.max(1, this.now)
+    p.gesture = { kind: 'deflect', at: q.dropped, x: q.x, z: q.z }
     q.call = q.until = 0
     q.react = this.now + 3100
     this.glances.delete(n)
@@ -251,7 +271,7 @@ export class Witnesses {
         delete q.pause
         q.look = 0
         q.walk += dt
-        const dest = pedestrianPath(q.id, q.walk, block, this.opening)
+        const dest = pedestrianPath(q.id, q.walk, block, this.opening, this.quay)
         q.x = dest.x
         q.z = dest.z
         q.yaw += clamp(angle(dest.yaw - q.yaw), -4 * dt, 4 * dt)

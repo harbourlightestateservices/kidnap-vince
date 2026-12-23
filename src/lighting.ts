@@ -77,7 +77,7 @@ export function updateLighting(
       ? T.MathUtils.smoothstep(p.z, -26.4, -21.5)
       : 0
   const mix = (a: number, b: number) => T.MathUtils.lerp(a, b, interior)
-  light.update(daylightProgress(w), season, time)
+  light.update(daylightProgress(w), season, time, w.city?.clock)
   rig.dome(camera, season, time)
   const outdoors = !!w.city && interior < 0.12 && !w.jail && !p.inside && w.raid?.pursuit?.kind !== 'sea'
   rig.ocean(camera, season, time, interior < 0.99, outdoors, low)

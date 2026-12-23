@@ -1,21 +1,16 @@
 import type { Competition, Match } from './index.ts'
+import { choose } from './tabletop-opponents.ts'
 import {
   boardNames,
   boardRating,
   choices,
-  columns,
   deal,
   drop,
   gain,
-  gaps,
-  sailing,
+  lanePlan,
   seats,
   shuffle,
-  stackPlan,
-  touching,
   unit,
-  type Pairs,
-  type Stack,
   type Tabletop,
 } from './tabletop-rules.ts'
 
@@ -32,7 +27,14 @@ function close(d: Tabletop, m: Match) {
 
 function next(d: Tabletop, m: Match) {
   const b = d.board!
-  if (b.kind === 'Match Catch') b.first = b.second = -1
+  if (b.kind === 'Match Catch' && b.first >= 0) {
+    // Keep the whole recall window while picking the second tile. File
+    // the public flips only when they turn back over, including on timeout.
+    const seen = [b.first, b.second].filter((k) => k >= 0)
+    const remembered = b.memory.filter((k) => !seen.includes(k))
+    b.memory = [...remembered, ...seen.filter((k) => b.claimed[k] < 0)].slice(-(4 + m.difficulty * 3))
+    b.first = b.second = -1
+  }
   const fewest = Math.min(...d.order.map((i) => d.plays[i]))
   const idle = d.order.every((i) => i === d.house || d.missed[i] >= 2)
   if (idle || (d.rounds && fewest >= d.rounds)) return close(d, m)
@@ -98,15 +100,13 @@ function play(d: Tabletop, m: Match, k: number) {
         b.slots[drop(b, k)] = i
         break
       case 'Lantern Lane':
-        cells = touching(b, k).filter((lot) => gaps(b, lot) === 1)
+        cells = lanePlan(b, k).closed
         cells.forEach((lot) => (b.lots[lot] = i))
         b.edges[k] = i
         points = cells.length
         hold = points ? 780 : 430
         break
       case 'Match Catch': {
-        // Remember only positions that have been publicly turned over.
-        b.memory = [...b.memory.filter((old) => old !== k), k].slice(-(4 + m.difficulty * 3))
         if (b.first === -1) {
           b.first = k
           d.last = { i, move: k, from, cells, points, at: t }
@@ -120,7 +120,6 @@ function play(d: Tabletop, m: Match, k: number) {
         cells = [from, k]
         if (b.faces[from] === b.faces[k]) {
           b.claimed[from] = b.claimed[k] = i
-          b.memory = b.memory.filter((old) => !cells.includes(old))
           points = 1
         }
         hold = points ? 940 : 1360
@@ -135,86 +134,6 @@ function play(d: Tabletop, m: Match, k: number) {
   d.phase = 'show'
   d.since = t
   d.until = t + hold
-}
-
-function recall(b: Pairs, options: number[], m: Match) {
-  const known = b.memory.filter((k) => options.includes(k))
-  // Neither unknown faces nor future outcomes influence a guess.
-  const first = b.first
-  const matches = known.filter((k) =>
-    first >= 0 ? b.faces[k] === b.faces[first] : known.some((j) => k !== j && b.faces[k] === b.faces[j]),
-  )
-  if (matches.length && m.random() < 0.73 + 0.12 * m.difficulty) return pick(matches, m)
-  const hidden = options.filter((k) => !known.includes(k))
-  return pick(hidden.length ? hidden : options, m)
-}
-
-// Look one turn ahead across all six columns, including the opportunity
-// to interrupt a tower. Bound the search to at most 36 replies per move.
-function stackValue(b: Stack, k: number, i: number, rival: number, reply: boolean, skill: number) {
-  const plan = stackPlan(b, k, i, rival)
-  const weight = [0.33, 0.41, 0.44][skill]
-  const value = plan.points + (plan.block - plan.feed) * weight - Math.abs(k - 2.5) * 0.045
-  if (!reply) return value
-  // Cap a growing vertical run before the same column pays out again.
-  // A diagonal, a higher-value finish or a missed read can still beat it.
-  const slot = plan.cells[0]
-  const tower = b.slots[slot + columns] === rival && b.slots[slot + columns * 2] === rival
-  const danger = tower ? [1.25, 3.25, 3.55][skill] : 0
-  let best = 0
-  for (let j = 0; j < columns; j++) {
-    if (drop(plan.after, j) >= 0) best = Math.max(best, stackValue(plan.after, j, rival, i, false, skill))
-  }
-  return value + danger - [0.74, 0.84, 0.86][skill] * best
-}
-
-function choose(d: Tabletop, m: Match) {
-  const i = d.turn,
-    b = d.board!,
-    options = choices(d)
-  if (b.kind === 'Match Catch') return recall(b, options, m)
-  const skill = m.difficulty
-  const stack = b.kind === 'Star Stack'
-  // Even expert Reese can miss a diagonal. Vary close calls so a
-  // memorised opening doesn't decide the entire match.
-  const miss = (stack ? [0.36, 0.19, 0.12] : [0.43, 0.19, 0.035])[skill]
-  const spread = (stack ? [2.2, 1.02, 0.66] : [2.4, 1.15, 0.23])[skill]
-  const rival = d.order[(d.order.indexOf(i) + 1) % d.order.length]
-  const threat = b.kind === 'Star Stack' && options.some((k) => gain(b, k, rival).lines > 0)
-  if (m.random() < miss * (threat ? [0.79, 0.31, 0.16][skill] : 1)) return pick(options, m)
-  function evaluate(k: number) {
-    switch (b.kind) {
-      case 'Pearl Cove': {
-        const after = { ...b, pearls: b.pearls.slice() }
-        after.pearls[k] = 0
-        const future = sailing(after, k)
-        const path = Math.max(0, ...future.map((j) => b.pearls[j]))
-        const cutoff = sailing(b, b.pawns[rival]).includes(k)
-        return b.pearls[k] + path * 0.34 + future.length * 0.1 + Number(cutoff) * 0.29
-      }
-      case 'Star Stack': {
-        if (d.plays[rival] >= d.rounds) return gain(b, k, i).points
-        return stackValue(b, k, i, rival, true, skill)
-      }
-      case 'Lantern Lane':
-        return touching(b, k).reduce((score, lot) => {
-          const free = gaps(b, lot)
-          return score + (free === 1 ? 4 : free === 2 ? -1.2 : 0)
-        }, 0)
-      default:
-        return 0
-    }
-  }
-  let best = -Infinity,
-    move = options[0]
-  for (const k of options) {
-    const value = evaluate(k) + m.random() * spread
-    if (value > best) {
-      best = value
-      move = k
-    }
-  }
-  return move
 }
 
 function leave(d: Tabletop, m: Match) {

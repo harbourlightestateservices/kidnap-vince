@@ -175,5 +175,5 @@ export function susRate(s: RoomState) {
   // Stack the first nine bonus seconds in full. Every further drink still helps,
   // but even a whole crew at six beers stays under eighteen seconds per point.
   if (extra > 3) extra = 3 + (2 * (extra - 3)) / (2 + (extra - 3))
-  return playing ? 1 / (3 * (1 + extra)) : 0
+  return playing ? 1 / ((s.rules?.clock ?? 3) * (1 + extra)) : 0
 }

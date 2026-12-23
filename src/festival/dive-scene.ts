@@ -1,12 +1,14 @@
 import * as T from 'three'
 import { active } from '../../shared/data'
-import { distanceFallen, maxWaves, rollTime, tau, waveAt, type Wave } from '../../shared/festival/dive-course'
+import {
+  courseDistance, gust as gustAt, maxWaves, rollTime, tau, waveAt, type Wave,
+} from '../../shared/festival/dive-course'
 import { group } from '../art'
 import { bake, cloud, coast, own, release, transport } from './dive-art'
 import { canopy, Obstacle, speedStreaks } from './dive-hazards'
 import { FlyingCast } from './dive-rig'
 import { FlightHands } from './dive-hands'
-import { landingStrip, landingConfetti } from './dive-landing'
+import { landingStrip, landingConfetti, landingSalute } from './dive-landing'
 import {
   courseAngle,
   flightPose,
@@ -92,6 +94,7 @@ export class FlightScene {
   private sky = firmament(this.scene)
   private scenery = coast(this.scene)
   private confetti = landingConfetti(this.scene)
+  private salute = landingSalute(this.scenery.root)
   private lane = group(this.scene)
   private track = group(this.lane)
   private air = speedStreaks(this.lane)
@@ -130,10 +133,13 @@ export class FlightScene {
     return { x: (p.x + 1) * this.width * 0.5, y: (1 - p.y) * this.height * 0.5 }
   }
   // Radar taps are absolute. Taps through the visor aim a ray at the
-  // oncoming gate, even as steering banks the camera. A minimum aim distance
-  // leaves room to make an evasive move just before a gate is crossed.
+  // oncoming gate, even as steering banks the camera.
   ground(x: number, y: number) {
     return steerTo(this.camera, this.frame, this.position, this.depth, x, y, this.point)
+  }
+  gatePoint(x: number, z: number) {
+    const p = this.track.localToWorld(this.point.set(x, -this.depth, z))
+    return this.project(p.x, p.y, p.z)
   }
   private course(f: Flight, wave: Wave | undefined) {
     if (wave && f.time >= wave.open - 140 && !this.obstacles.has(wave.index))
@@ -144,7 +150,7 @@ export class FlightScene {
         this.obstacles.delete(id)
       } else m.move(f.time, f.reduced)
     }
-    this.depth = wave ? clamp(-(this.obstacles.get(wave.index)?.root.position.y ?? -9), 6, 21) : 9
+    this.depth = wave ? max(0.23, -(this.obstacles.get(wave.index)?.root.position.y ?? -9)) : 9
   }
   render(f: Flight) {
     const {
@@ -209,12 +215,14 @@ export class FlightScene {
       this.parachute = d.winner < 0 ? undefined : canopy(this.scene, this.rigs[next].color)
     }
     this.parachute?.show(this.canopyBase, v.age, reduced, this.hands.grips)
-    const dist = distanceFallen((d.winner >= 0 ? d.won : t) - 817) + v.age * 0.0037
+    const dist = courseDistance(d.winner >= 0 ? d.won : t) + v.age * 0.0037
     this.sky.layer.position.y = min(16, dist * 0.216) - 3 + v.open * 9
     this.sky.layer.rotation.y = reduced ? 0 : t * 0.000022
     this.scenery.update(reduced ? 0 : t, dist, v, x * v.fly, z * v.fly)
     this.confetti(v.age, reduced)
-    this.air.update(dist, gust * (0.72 + 0.47 * roll))
+    this.salute(v.age, reduced)
+    const cross = gate?.wind ? gustAt(gate, t) : 0
+    this.air.update(dist, gust * (0.72 + 0.47 * roll), (gate?.wind?.x ?? 0) * cross, (gate?.wind?.z ?? 0) * cross)
     const auto = gl.autoClear
     try {
       gl.setViewport(0, 0, w, h)

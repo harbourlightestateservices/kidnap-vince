@@ -1,6 +1,8 @@
 import type { Outing } from './outing.ts'
 import type { Bedroom, Chore, Hazard } from '../shared/bedrooms.ts'
 import { archZ, doorZ, frontZ, homePoint, homes } from '../shared/homes.ts'
+import { intox } from '../shared/buzz.ts'
+import { wifeOf } from '../shared/phone.ts'
 import { clamp, toward } from '../shared/sim.ts'
 
 export function dropOff(o: Outing, i: number, card: number): Bedroom {
@@ -62,6 +64,10 @@ export function dropOff(o: Outing, i: number, card: number): Bedroom {
     tasks,
     hazards,
     home: {
+      screen: flank,
+      pet: { ears: 0, stay: 0 },
+      impairment: intox(p),
+      hushTime: 1.35 - (wifeOf(i) ? Math.min(5, p.trust || 0) * 0.06 : 0),
       frontOpen: 0,
       bedroomOpen: 0,
       steps: 0,

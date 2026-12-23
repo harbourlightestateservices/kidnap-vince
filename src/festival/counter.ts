@@ -1,3 +1,4 @@
+import {keys as gameKeys} from '../bindings'
 import { batch, counterHelp, orders, pastry, type CounterState } from '../../shared/festival/counter'
 import { intox } from '../../shared/buzz'
 import { brush } from './break'
@@ -221,7 +222,7 @@ export default function counter(k: number): GameView<CounterState> {
                   ? 'Season'
                   : 'Lift basket'
                 : 'Drop scoop'
-        const key = f.touch ? '' : choices > 1 ? j + 1 + '  ' : 'SPACE   '
+        const key = f.touch ? '' : choices > 1 ? j + 1 + '  ' : gameKeys.prompt('SPACE   ')
         const color = wait || finished ? '#bcb8ab' : held ? aqua : gold
         box(x, y + 4, bw, bh - 2, 12, '#644426')
         box(x, y, bw, bh - 3, 12, color)

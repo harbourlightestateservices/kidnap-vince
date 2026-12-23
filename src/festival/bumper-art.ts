@@ -343,6 +343,7 @@ export class Basin {
   private sign = new T.Group()
   private crowd = new T.Group()
   private posts: T.Group[] = []
+  private routes: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>[] = []
   private refills: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>[] = []
   private water: T.ShaderMaterial
   private sun = new T.DirectionalLight(0xffdeba, 2.46)
@@ -412,6 +413,12 @@ export class Basin {
     this.bulbs = kit.hoop(this.band, 10.976, 0.015, 0.06, cyan)
     this.beacon = kit.decal(scene, kit.paint(512, 512, safeMark), 1, 0.047)
     const charger = kit.paint(256, 256, chargeMark)
+    const route = kit.paint(128, 128, (c) => {
+      for (const y of [8, 60]) {
+        polygon(c, [[5, y + 32], [64, y], [123, y + 32], [123, y + 56], [64, y + 26], [5, y + 56]], '#ff8766')
+        polygon(c, [[5, y + 32], [64, y], [123, y + 32], [123, y + 39], [64, y + 8], [5, y + 39]], '#fff1c7')
+      }
+    })
     for (let i = 0; i < 3; i++) {
       const bumper = new T.Group()
       scene.add(bumper)
@@ -424,6 +431,7 @@ export class Basin {
       tube(bumper, midnight, 0, 1.131, 0, 0.485, 0.106)
       ball(bumper, red, 0, 1.19, 0, 0.314, 0.22, 0.314)
       kit.pack(bumper)
+      this.routes.push(kit.decal(scene, route, 0.64, 0.023))
       this.refills.push(kit.decal(scene, charger, 1.295, 0.027))
     }
     // Painted fairground at the edge of the dock.
@@ -527,6 +535,21 @@ export class Basin {
       bump.visible = b.r > 0
       bump.position.set(b.x, 0, b.z)
       bump.scale.setScalar(b.r / 0.783)
+      // Mark the next metre of travel before a post sweeps across a lane.
+      const route = this.routes[i]
+      route.visible = false
+      if (d.layout && b.r && !d.finish) {
+        const ahead = post(d, i, t + 1050)
+        const dx = ahead.x - b.x, dz = ahead.z - b.z
+        const travel = Math.hypot(dx, dz)
+        if (travel > 0.08) {
+          const offset = (b.r + 0.66) / travel
+          route.visible = true
+          route.position.set(b.x + offset * dx, 0.023, b.z + offset * dz)
+          route.rotation.z = -Math.atan2(dx, -dz)
+          route.material.opacity = clamp(travel * 2.5) * b.r
+        }
+      }
       pick.position.x = p.x
       pick.position.z = p.z
       pick.material.opacity = d.pads[i] > t ? 0.193 : f.reduced ? 1 : 0.86 + 0.14 * Math.sin(t * 0.005 + i)

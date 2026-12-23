@@ -2,7 +2,11 @@ import { active, names, type RoomState } from '../shared/data.ts'
 import { credit } from './rewards.ts'
 import { finishDetour } from './city.ts'
 import { streetFare } from '../shared/services.ts'
-import { restrooms, place, available, taxi } from '../shared/city.ts'
+import { restrooms, place, available, taxi, surf, wake } from '../shared/city.ts'
+import { jobFor } from '../shared/commerce.ts'
+import { optionalRound } from '../shared/activity-perks.ts'
+import { pendingExtra } from '../shared/weddingExtras.ts'
+import { impaired } from '../shared/buzz.ts'
 import { angle, clamp, dist, type World } from '../shared/sim.ts'
 import {
   nearestStall,
@@ -30,13 +34,43 @@ import type { Street } from './street.ts'
 // continues in the original World, including raids, driving and phone calls.
 export class SideTrips {
   private rounds = new Map<number, Festival>()
+  // One entry per real point added by the pressure clock (at most 100).
+  // A shared point belongs to the first qualifying group to finish. Store
+  // serials only, so an abandoned game cannot keep a whole scene alive.
+  private readonly roundIds = new WeakMap<Festival, number>()
+  private clockPoints: number[][] = []
+  trimClock(balance: number) {
+    if (this.clockPoints.length > balance) this.clockPoints.length = Math.max(0, Math.floor(balance))
+  }
+  recordClock(points: number, before: number) {
+    this.trimClock(before)
+    if (!this.rounds.size) {
+      this.clockPoints.length = 0
+      return
+    }
+    const w = this.t.w
+    if (points < 1 || w.step !== 'road' || w.raid || w.incident || w.jail) return
+    const ids = this.c.sessions?.filter(a => a.stage === 'playing' && optionalRound(place(a.place))).map(a => a.id)
+    if (ids?.length) for (let j = 0; j < Math.floor(points); j++) this.clockPoints.push(ids)
+  }
+  claimClock(f: Festival) {
+    const id = this.roundIds.get(f)
+    if (id === undefined) return 0
+    this.roundIds.delete(f)
+    this.trimClock(this.t.s.sus)
+    const total = this.clockPoints.length
+    this.clockPoints = this.clockPoints.filter(ids => !ids.includes(id))
+    return total - this.clockPoints.length
+  }
   // A reload on a phone closes the socket before the models finish loading.
-  // Keep this spot for up to 15s, with neutral controls and the clock running.
+  // Allow a slower reload during play. Invitations and unoccupied desks
+  // yield sooner, so other players need not wait on a missing organizer.
   private returningUntil = new Map<number, number>()
   disconnected(i: number) {
     const v = this.t.w.city?.guests?.[i]
     if (v && v.session !== -1) {
-      this.returningUntil.set(i, this.now + 15000)
+      const playing = sessionFor(this.t.w.city!, i)?.stage === 'playing'
+      this.returningUntil.set(i, this.now + (playing ? 45_000 : 15_000))
       this.reset(i)
     }
   }
@@ -67,7 +101,7 @@ export class SideTrips {
     pad.hold = pad.brake = pad.sprint = false
     this.t.w.people[i].speed = 0
   }
-  open(i: number) {
+  open(i: number, walking = false) {
     const { t } = this,
       { w, s } = t,
       q = atDoor(w, i)
@@ -90,7 +124,7 @@ export class SideTrips {
       stance: undefined,
     })
     const seats = Object.values(this.c.guests).filter((p) => p.place === q.id)
-    const start = restrooms.includes(q.id) ? 4.35 : 0.95
+    const start = walking || restrooms.includes(q.id) ? 4.35 : 0.95
     const x =
       [0, -1.15, 1.15, -2.27, 2.27, 0].find((x) =>
         seats.every((p) => (Math.abs(p.x - x) > 0.67 && p.z > -4) || Math.abs(p.z - start) > 1),
@@ -106,6 +140,22 @@ export class SideTrips {
     }
     this.t.pads[i].yaw = 0
     this.t.pads[i].pitch = -0.05
+  }
+  // Only a deliberate step through the centre of the doorway counts.
+  // Leave the two piers open for walking down to the water and keep
+  // curbside hand-offs accessible in front of the shop.
+  private approach(i: number) {
+    const { w, pads, now } = this.t, p = w.people[i], u = pads[i]
+    if (p.seat >= 0 || p.stamp > now || p.ring || p.swimming || p.phone?.state === 'call' || p.phone?.talk ||
+        (p.stumble ?? 0) > now || impaired(p, now) || this.c.acts?.[i] || this.c.gather ||
+        now - u.time > 410 || u.go < 0.42 || Math.abs(u.steer) > 0.62) return
+    const door = atDoor(w, i)
+    if (!door || door.id === surf || door.id === wake || Math.abs(p.x - door.x) > 1.04) return
+    const dir = Math.sign(door.z - door.road)
+    if (-Math.cos(u.yaw) * dir < 0.72 || (p.z - door.z) * dir < -0.08) return
+    const job = jobFor(this.c, i)
+    if (job && (job.kind !== 0 || pendingExtra(job)) && job.to === door.id) return
+    this.open(i, true)
   }
   private invite(i: number, v: Visit, alone: boolean) {
     if (!hasRound(place(v.place)) || v.session !== undefined || !games[stageName(v.place)]) return
@@ -139,6 +189,7 @@ export class SideTrips {
     for (const i of a.members) this.reset(i)
     f.data = game.init(context(t, f, a.place, a.members))
     this.rounds.set(a.id, f)
+    this.roundIds.set(f, a.id)
   }
   private dissolve(a: Session) {
     this.c.sessions = this.c.sessions?.filter((q) => q !== a)
@@ -165,7 +216,8 @@ export class SideTrips {
     const v = this.t.w.city?.guests?.[i]
     if (!v || (v.ride && !force)) return
     this.quit(i)
-    finishDetour(this.t, i, v.place)
+    // An active delivery at this address still needs its outside handoff.
+    if (jobFor(this.c, i)?.to !== v.place) finishDetour(this.t, i, v.place)
     delete this.c.guests![i]
     this.reset(i)
     const a = this.t.w.people[i],
@@ -376,6 +428,10 @@ export class SideTrips {
       scale = (dt * 3.25 * speedFactor(p, t.now, u.sprint && !u.brake)) / Math.max(1, Math.hypot(u.go, right))
     const dx = (Math.sin(v.yaw) * u.go + Math.cos(v.yaw) * right) * scale
     const dz = (-Math.cos(v.yaw) * u.go + Math.sin(v.yaw) * right) * scale
+    if (v.z + dz >= 5.38 && Math.abs(v.x + dx) < 1.14 && u.go > 0.42 && Math.cos(v.yaw) < -0.72) {
+      this.leave(i)
+      return
+    }
     if (canStep(x + dx, z, v.place)) v.x += dx
     if (canStep(v.x, z + dz, v.place)) v.z += dz
     v.speed = dt > 0 ? Math.hypot(x - v.x, z - v.z) / dt : 0
@@ -384,10 +440,14 @@ export class SideTrips {
     const t = this.t,
       { w, s } = t,
       c = w.city
-    if (!c?.guests || w.step !== 'road' || w.raid || w.incident || w.jail) return
+    if (!c || w.step !== 'road' || w.raid || w.incident || w.jail) return
     for (const [i, p] of s.players.entries()) {
-      const v = c.guests[i]
-      if (!v || v.session === -1) continue
+      const v = c.guests?.[i]
+      if (!v) {
+        if (p.online && active(p)) this.approach(i)
+        continue
+      }
+      if (v.session === -1) continue
       if (!active(p) || (!p.online && !this.returning(i))) {
         this.leave(i, true)
         continue

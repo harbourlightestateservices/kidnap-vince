@@ -1,12 +1,22 @@
+import {crewRoles} from '../shared/crew-roles'
+import { editKeys, editorMarkup, keyboardEditor } from './key-editor'
+import { handleDialogs } from './dialogs'
+import { CrewPanel, roomButton } from './crew-room'
+import { graphicsHelp, loadingMeter, screenRecovery } from './screen-recovery'
 import { preference, remember } from './preferences'
 import {practiceList,practiceReport} from './quick-activity'
 import './practice-picker.css'
+import {guideSheet} from './field-guide'
+import './field-guide.css'
 import {lessonOverlay} from './lessonHud'
-import {downloadSheet,connectDownload} from './download'
-import {portable} from './assets'
-import {finishRun,latest,resumeButton,storeRun} from './nightSave'
+import {downloadSheet,connectDownload,checkRevision,updateLabel} from './download'
+import {asset,portable} from './assets'
+import { finishRun, latest, previousHosted, recoveredHosted, resumeButton, storeRun } from './nightSave'
 import type {LocalRoom} from './localRoom'
 import { RoomClock } from './room-clock'
+import { checkpointRejected, roomExit } from '../shared/connection'
+import { SceneReader, type ScenePacket } from '../shared/scene-stream'
+import { voice as partyVoice } from './voice'
 import {readingGuide} from './festival'
 import { openStylist, restoreStyle } from './stylist'
 import { controlRing } from '../shared/struggle'
@@ -18,11 +28,20 @@ import '@fontsource/barlow-condensed/latin-900-italic.css'
 import '@fontsource/nunito-sans/latin-700.css'
 import '@fontsource/nunito-sans/latin-900.css'
 import './style.css'
+import {roomRules,houseSheet,selectRule} from './house-rules'
+import './briefing.css'
+import { moreOptions } from './lobby-scroll'
+import './readability.css'
 import { resetFilm } from './field-camera'
+import {driveReel, switchReel} from './last-night'
+import {clearReel} from './reel'
+import {poses,photoAt,morningLine,ceremonyLine} from '../shared/ceremony'
+import {keepCareer} from './career'
+import {crest, displayPatch, launcher, syncPatch, handleShelf} from './career-panel'
 import { nightSheet, saveCard, showReport } from './recap'
 import { ballot, decisionClock, draft, quickRide, tickDecision } from './ballot'
 import { preparePrizes } from './prizeArt'
-import { Client, type Room } from '@colyseus/sdk'
+import { Client, ErrorCode, MatchMakeError, ServerError, type Room } from '@colyseus/sdk'
 import {
   centre,
   beatHint,
@@ -122,10 +141,28 @@ function notify(msg: string) {
   clearTimeout(errTimer)
   errTimer = window.setTimeout(() => ($('toast').textContent = ''), 3300)
 }
+function applyReadability() {
+  document.documentElement.classList.toggle('highContrast',prefs.contrast)
+  document.documentElement.classList.toggle('stillHud',prefs.motion)
+}
+applyReadability()
+void checkRevision()
 const controls = new Controls(send, clock, portraits)
+const crewPanel = new CrewPanel(overlay,send,esc,portraits)
 let stage!: Stage
 try {
-  stage = new Stage($('world') as HTMLCanvasElement, () => render())
+  stage = new Stage($('world') as HTMLCanvasElement, () => {
+    // Preserve the actual launch buttons if the last model arrives between
+    // pointer down and up. Replacing the whole menu cancels a slow tap.
+    const loading = ui.querySelector('.home #load')
+    if (view === 'menu' && !s && loading && stage?.ready) loading.remove()
+    else render()
+  }, (ready) => {
+    if (!ready) controls.release()
+    if (room && 'setScreenReady' in room) room.setScreenReady(ready)
+    screenRecovery(ready,!!s?.solo,!stage?.ready)
+  })
+  stage.highlights = prefs.highlights
   stage.low = prefs.low
   stage.reduced = prefs.motion
   stage.resize()
@@ -133,7 +170,7 @@ try {
   stage.controls = controls
 } catch (e) {
   console.error(e)
-  $('reconnect').textContent = '3D unavailable. Enable WebGL 2 or try another browser.'
+  graphicsHelp(ui, linkCode)
 }
 function send(type: string, value?: any) {
   room?.send('act', {
@@ -148,6 +185,7 @@ function home() {
   return `<section class="home">
  <div class="logo"><div class="ribbon">${icon('anchor')} BACHELOR PARTY</div>
  <h1><span>Kidnap</span> <strong>Vince</strong> <em>Simulator</em></h1></div>
+ ${stage&&!stage.ready?'<div id="load"><img src="'+asset('/crew/before.webp')+'" alt="" />'+loadingMeter()+'</div>':''}
  <p>Catch Vince, choose your events and dodge SWAT on the way to the wedding.</p>
  <div class="actions">${[
    ['host', 'Host game'],
@@ -159,9 +197,9 @@ function home() {
        `<button class="action ${a}" data-go="${a}">${icon(a)}<span>${t}${a === 'solo' ? '' : '<small>' + (a === 'host' ? 'Private or public' : 'Browse or use a code') + '</small>'}</span>${icon('next')}</button>`,
    )
    .join('')}
- <div class="footer"><button class="flat learn" data-act="learn">${icon('learn')} How to play</button>${btn('settings', icon('settings') + ' Settings', 'flat')}${portable?'<small>SOLO · OFFLINE</small>':btn('download',icon('download')+' Download','flat')}</div></div></section>
- <div class="postmark"><b>STAG DAY</b><span>${icon('anchor')} 08:00 AM</span></div>
- <div class="load" id="load">${stage?.ready ? '' : 'Getting the crew together…'}</div>`
+ <div class="footer"><button class="flat learn" data-act="learn">${icon('learn')} How to play</button>${btn('settings', icon('settings') + ' Settings', 'flat')}${portable?'<small>SOLO · OFFLINE</small>':btn('download',icon('download')+' <span id="offlineLabel">'+updateLabel()+'</span>','flat')}</div></div></section>
+ ${launcher()}
+ <div class="postmark"><b>STAG DAY</b><span>${icon('anchor')} 08:00 AM</span></div>`
 }
 type Listing = {
   code: string
@@ -219,11 +257,24 @@ function entry() {
  ${join ? rooms : '<p>' + (host ? 'Friends can join later and take over a free NPC on the street.' : 'Play on this device. Return here to continue from the last safe street.') + '</p>'}</section>`
 }
 let practiceStart = 0
+handleDialogs(overlay,ui)
+function backToSettings() {
+  overlay.innerHTML = settings()
+  overlay.querySelector<HTMLButtonElement>('[data-act=bindings]')?.focus()
+}
+keyboardEditor(overlay,backToSettings)
 function settings() {
-  return `<div class="dimmer"><section class="sheet modal settings">${banner('Make it yours', 'Settings')}<div class="preferences">
-<label class="row">Mute all audio<input type="checkbox" data-setting="muted" ${prefs.muted ? 'checked' : ''}></label>
-${(['music', 'ambience', 'effects', 'voices'] as const).map((k) => `<label class="row">${k}<input type="range" data-setting="${k}" value="${prefs[k]}" min="0" max="100"></label>`).join('')}
+  return `<div class="dimmer"><section class="sheet modal settings">${banner('Make it yours', 'Settings')}<div class="preferences">${s ? roomButton(s) : ''}
+${s?.phase==='WORLD'?btn('guide','Help with this objective','blue wide'):''}
+${btn('bindings','Keyboard controls','blue wide')}
+<h3>Display</h3>
+<label class="row">High contrast<input type="checkbox" data-setting="contrast" ${prefs.contrast ? 'checked' : ''}></label>
 ${(['low', 'motion'] as const).map((k) => `<label class="row">${k === 'low' ? 'Reduced graphics' : 'Reduced motion'}<input type="checkbox" data-setting="${k}" ${prefs[k] ? 'checked' : ''}></label>`).join('')}
+<label class="row">Keep highlights until the next night<input type="checkbox" data-setting="highlights" ${prefs.highlights?'checked':''}></label>
+<h3>Sound</h3>
+<label class="row">Mute all audio<input type="checkbox" data-setting="muted" ${prefs.muted ? 'checked' : ''}></label>
+${(['music', 'ambience', 'effects', 'voices'] as const).map((k) => `<label class="row">${k[0].toUpperCase()+k.slice(1)}<span class="slider"><output>${prefs[k]}%</output><input type="range" data-setting="${k}" aria-label="${k}" value="${prefs[k]}" min="0" max="100"></span></label>`).join('')}
+<h3>Controls</h3>
 <label class="row">Look sensitivity<input id="sensitivity" type="range" min="0.35" max="2.2" step=".05" value="${controls.sensitivity}"></label>
 ${
   navigator.maxTouchPoints || matchMedia('(pointer: coarse)').matches
@@ -246,28 +297,46 @@ function lobby(a: RoomState) {
     host = a.host === me,
     online = a.players.filter((p) => p.online),
     ready = online.every((p) => p.ready)
-  return `<section class="sheet lobby"><div class="space"><div><small>${a.solo ? 'SOLO RUN' : a.listed ? 'PUBLIC ROOM' : 'PRIVATE ROOM'}${roomEnd ? ' · <span data-room-time>' + roomTime() + '</span>' : ''}</small><h2 id="roomcode">${a.solo?'Your crew':code}</h2></div>${a.solo ? '' : btn('copy', icon('copy') + ' Invite', 'blue')}${btn('settings', icon('settings') + '<span class="sr">Settings</span>', 'square')}</div>
- <div class="space"><h3>Choose your character</h3>${btn('style', 'Customize', 'blue tailor', !mine || !stage?.ready)}<small>${online.length} / 6</small></div>
- <div class="crew">${a.players
-   .map(
-     (
-       p,
-       i,
-     ) => `<button data-claim="${p.id}" class="card ${me === p.id ? 'selected' : ''}" style="--t:${colors[i]}" ${p.nick && p.id !== me ? 'disabled' : ''}>
- <div class="picture">${profile(p.id)}</div><b>${tag(p.id)}</b><small>${p.nick ? (p.ready ? '✓ ' : p.online ? '● ' : '○ ') + (p.id === me ? 'You' : esc(p.nick)) : a.resume?.locked?.[i]?'Busted':'Open · NPC'}</small></button>`,
-   )
-   .join('')}</div>
- ${a.resume?`<div class="resumeBrief"><strong>Continue · ${a.resume.events}/${a.resume.total} events</strong><span>${rideLabel(a.ride)} · ${costumes[a.outfit]}</span></div>`:` <div class="nightModes" role="group" aria-label="Night length">
- ${([3,6,11] as const).map((size,j)=>`<button data-night="${size}" aria-pressed="${(a.night??6)===size}" ${host?'':'disabled'}><b>${['Quick','Medium','Long'][j]}</b><small>${['3 events','6 events','11 events'][j]}</small></button>`).join('')}
- </div><div class="options"><label>NPC skill<select id="skill" ${host ? '' : 'disabled'}>${hostOptions.map((v, i) => `<option ${a.skill === i ? 'selected' : ''} value="${i}">${v}</option>`).join('')}</select></label>
- <label>${btn('quick', 'Quick start ' + (a.quick ? '✓' : '○'), a.quick ? 'blue' : '', !host)}</label>
- ${a.quick ? `<label>Ride<select id="quickride" ${host ? '' : 'disabled'}>${rides.map((v, i) => `<option value="${i}" ${a.ride === i ? 'selected' : ''}>${rideLabel(i)}</option>`).join('')}</select></label>` : '<small>Any order · Finish at home</small>'}</div>
- ${a.quick ? quickRide(a.ride) : ''}
-`}
- ${a.solo&&!a.resume&&room&&'quickActivity' in room?btn('activities','Try an activity','blue wide',!mine):''}
- <div class="row">${btn('ready', mine?.ready ? '✓ Ready' : 'Ready up', mine?.ready ? 'blue' : 'yellow', !mine)}
- ${host ? btn('start', 'Start game ' + icon('next'), 'yellow', !ready) : '<small>Waiting for host</small>'}</div>
- <small>${a.resume?'Wallets, prizes and progress stay with each character.':a.quick ? 'Skip voting · Random outfit and kit · All 11 events on the map.' : 'Vote on gear, then choose any '+(a.night??6)+' of 11 events. Breaks are optional.'}</small></section>
+  const short=a.night??6
+  const readyCount=online.filter(p=>p.ready).length
+  const setupInfo=a.resume?'Everyone keeps their wallet and prizes.':a.quick ?
+    'Skip the vote. Random outfit and kit.' :
+    'Vote on a ride, outfit and kit.'
+  return `<section class="sheet lobby briefing${a.quick?' quickSetup':''}" aria-labelledby="roomcode">
+ <div class="space roomHeader">
+   <div><small>${a.solo ? 'Solo run' : a.listed ? 'Public room' : 'Private room'}${roomEnd ? ' · <span data-room-time>' + roomTime() + '</span>' : ''}</small><h2 id="roomcode">${a.solo?'Your crew':code}</h2></div>
+   ${a.solo ? '' : btn('copy', icon('copy') + ' Invite', 'blue')}${roomButton(a,true)}${btn('settings', icon('settings') + '<span class="sr">Settings</span>', 'square')}
+ </div>
+ <div class="lobbyScroll">
+  <div class="space crewIntro"><h3>Pick your character</h3><small>${online.length}/6</small>${btn('style','Customize','blue tailor',!mine || !stage?.ready)}</div>
+  <div class="crew" role="group" aria-label="Characters">${a.players.map((p,i)=>{
+    const picked=me===p.id
+    const unavailable=!!(p.nick&&!picked)||a.resume?.locked?.[i]
+    const status=p.nick?(p.away?'Away · ':p.ready?'✓ ':p.online?'':'Offline · ')+(picked?'You':esc(p.nick)):a.resume?.locked?.[i]?'Busted':'NPC<span class="crewRoleName"> · '+crewRoles[i].label+'</span>'
+    return `<button data-claim="${p.id}" title="${!p.nick&&!a.resume?.locked?.[i]?crewRoles[i].label+' · '+crewRoles[i].help:''}" class="card${picked?' selected':''}" aria-pressed="${picked}" style="--t:${colors[i]}" ${unavailable?'disabled':''}>
+     <span class="picture" title="${displayPatch(p.patch).trim()}">${profile(p.id)}${crest(p.patch)}</span><b>${tag(p.id)}</b><small>${status}</small>
+    </button>`
+  }).join('')}</div>
+  ${a.resume?`<div class="resumeBrief"><strong>Continue · ${a.resume.events}/${a.resume.total} events</strong><span>${rideLabel(a.ride)} · ${costumes[a.outfit]}</span></div>`:`
+  <div class="nightModes" role="group" aria-label="Night length">
+   ${([3,6,11] as const).map((size,j)=>`<button data-night="${size}" aria-pressed="${short===size}" ${host?'':'disabled'}><b>${['Quick','Medium','Long'][j]}</b><small>${size} events</small></button>`).join('')}
+  </div>
+  <div class="startOptions">
+   <label>NPC skill<select id="skill" ${host?'':'disabled'}>${hostOptions.map((v,i)=>`<option ${a.skill===i?'selected':''} value="${i}">${v}</option>`).join('')}</select></label>
+   <button data-act="quick" class="${a.quick?'blue':''}" aria-pressed="${!!a.quick}" ${host?'':'disabled'}>Quick start ${a.quick?'✓':'○'}</button>
+   ${a.quick?`<label>Ride<select id="quickride" ${host?'':'disabled'}>${rides.map((_,i)=>`<option value="${i}" ${a.ride===i?'selected':''}>${rideLabel(i)}</option>`).join('')}</select></label>`:roomRules(a)}
+  </div>
+  ${a.quick ? quickRide(a.ride) : ''}
+  `}
+  <div class="roomExtras">
+   ${a.quick || a.resume ? roomRules(a):''}
+   ${a.solo&&!a.resume&&room&&'quickActivity' in room?btn('activities','Try an activity','blue',!mine):''}
+  </div>
+  <p class="nightDetail">${setupInfo} ${a.resume?'':(short===11?'Play all 11 events':'Play any '+short+' of 11 events')+' in any order, then head home.'}</p>
+ </div>
+ <div class="row startNight"><button type="button" data-act="jumpOptions" hidden>Setup ↓</button>${btn('ready', mine?.ready ? '✓ Ready' : 'Ready up', mine?.ready ? 'blue' : 'yellow', !mine)}
+ ${host ? btn('start','Start game '+icon('next'),'yellow',!ready) : '<small>'+(ready?'Waiting for host':readyCount+' / '+online.length+' ready')+'</small>'}</div>
+ </section>
  <div class="nameplate">${me ? tag(me) : 'Spectating'}${missing.includes(me) ? ' · stand-in' : ''}</div>`
 }
 function vote(a: RoomState) {
@@ -314,12 +383,15 @@ function body(a: RoomState) {
     const city=a.world?.city
     const events=city?city.done.length+'/'+city.target+' events':a.full?'Full night':'Short run'
     const line=married?'Party passed!':p?.passed?'Made it home':'Morning after'
-    const text=married?'Vince got married. The dress code barely survived.':'7:00 AM. Somehow still dressed.'
+    const text=married?ceremonyLine(a):morningLine(a,me)
+    const takingPhoto=married&&p?.passed&&clock()<photoAt(a)
+    const poseRow=takingPhoto ? '<div class="photoPoses" role="group" aria-label="Choose your wedding pose"><span>Pose · <b id="shutter">'+Math.max(1,Math.ceil((photoAt(a)-clock())/1000))+'</b>s</span>'+
+      poses.map((label,i)=>'<button id="pose-'+i+'" data-pose="'+i+'" aria-pressed="'+((p.pose||0)===i)+'">'+label+'</button>').join('')+'</div>':''
     const skip=!p?.caught ? btn('skip',a.skip.includes(me)?'Vote sent':'Skip ›','',a.skip.includes(me)):''
     return `<section class="finaleTitle">
       <div><small>${events} · ${passed}/6 home</small><b>${line}</b></div>
       ${skip}${btn('settings',icon('settings')+'<span class="sr">Settings</span>','square')}
-    </section><div class="bottom"><div class="caption" role="status">${text}</div></div>`+
+    </section><div class="bottom finalCaption">${poseRow}<div class="caption" role="status">${esc(text)}</div></div>`+
       (!married&&elapsed<.85&&!prefs.motion?'<div class="fade"></div>':'')
   }
   if (ph === 'RECAP') {
@@ -416,13 +488,14 @@ function body(a: RoomState) {
   )
 }
 function render() {
-  if (stage) {
-    stage.s = s
-    stage.me = me
-    stage.panel = view
-    stage.focus = me || 'Vince'
-  }
+  if (!stage) return
+  stage.s = s
+  stage.me = me
+  stage.panel = view
+  stage.focus = me || 'Vince'
   const page = s?.phase || view
+  if (stage && !stage.ready && s && !['LOBBY','VOTE'].includes(page))
+    screenRecovery(false,!!s.solo,true)
   document.body.dataset.screen = page
   ui.dataset.phase = page
   ui.dataset.me = me
@@ -440,7 +513,9 @@ function render() {
     if (stage && s.world?.step === 'places') preparePrizes(stage.gl, s.hand)
     return
   }
-  const scroll = ui.querySelector('.gallery, .crew')?.scrollTop,
+  const previous=document.activeElement as HTMLElement
+  const selected=ui.contains(previous) && s?.phase==='LOBBY' ? ['claim','night','act'].find(k=>previous.dataset[k]) : undefined
+  const scroll = ui.querySelector('.gallery, .lobbyScroll')?.scrollTop,
     focus = (document.activeElement as HTMLElement)?.id
   if (view === 'menu' && !s) ui.innerHTML = home()
   else if (!s) {
@@ -450,8 +525,9 @@ function render() {
       if (view === 'join') browse()
     }
   } else ui.innerHTML = s.phase === 'LOBBY' ? lobby(s) : s.phase === 'VOTE' ? vote(s) : body(s)
-  const list = ui.querySelector('.gallery, .crew')
+  const list = ui.querySelector('.gallery, .lobbyScroll')
   if (scroll && list) list.scrollTop = scroll
+  moreOptions(ui)
   if (groomState && $('scene')) {
     ;($('scene') as HTMLSelectElement).value = groomState.scene
     ;($('season') as HTMLSelectElement).value = groomState.season
@@ -460,6 +536,7 @@ function render() {
       .forEach((el) => (el.checked = groomState!.pool.includes(el.dataset.powerPick!)))
   }
   if (focus && $(focus)) $(focus).focus({ preventScroll: true })
+  else if(selected)ui.querySelector<HTMLElement>('[data-'+selected+'="'+previous.dataset[selected]+'"]')?.focus({preventScroll:true})
 }
 let interval = 0,
   attempt = 0,
@@ -543,6 +620,7 @@ async function connect(retry = false,resume=false) {
     if(resume&&!save)throw new SessionError('Could not read the saved night.')
     const opt = {
       receipts: 1,
+      compact: 1,
       nick,
       token,
       seed,
@@ -562,28 +640,44 @@ async function connect(retry = false,resume=false) {
       remainingMs=service.remainingMs
       policy=service.renewal || ''
       const api=new Client(service.origin)
-      r=code ? await api.joinById(code, opt) : await api.create('crew', opt)
+      try {
+        r = code ? await api.joinById(code, opt) : await api.create('crew', opt)
+      } catch (error) {
+        if (mine !== version || code || !save || !(error instanceof MatchMakeError) ||
+            error.code !== checkpointRejected) throw error
+        const backup = previousHosted(save)
+        if (!backup) throw error
+        r = await api.create('crew', { ...opt, resume: backup.data })
+        if (mine === version) {
+          recoveredHosted(save, backup)
+          notify('The latest save could not open. Loaded the previous safe street.')
+        }
+      }
     }
     if (mine !== version) {
       r.leave()
       return
     }
     room = r
+    if ('setScreenReady' in r) r.setScreenReady(!!stage?.available)
     roomClock = new RoomClock(local)
     roomEnd = remainingMs ? Date.now() + remainingMs : 0
     renewal=policy
     roomPass=''
     renewAfter=roomWarning=0
     r.reconnection.enabled = false
+    r.onMessage('signal', ({ from, data }) => {
+      if (!local && mine === version) void partyVoice.receive(from, data)
+    })
     r.onMessage('roomPass',(m:string)=>{if(mine===version)roomPass=m})
     code = r.roomId
     let failedSave=false
     r.onMessage('checkpoint',(m:any)=>{
-      if(mine!==version||failedSave||!m?.data)return
-      if(!storeRun(m,r.roomId)){
-        failedSave=true
-        notify('Storage full. This night will only last while you play.')
-      }
+      if (mine !== version || !m?.data) return
+      const saved = storeRun(m, r.roomId)
+      if (!saved && !failedSave) notify('Could not save. Check storage space on this device.')
+      if (saved && failedSave) notify('Autosave is working again.')
+      failedSave = !saved
     })
     r.onMessage('welcome', (m: any) => {
       if (mine!==version)return
@@ -597,21 +691,35 @@ async function connect(retry = false,resume=false) {
       if(mine!==version)return
       roomClock.ping(performance.now() - m.echo)
     })
-    r.onMessage('state', (m: { frame?:number; me: string; now: number; s: RoomState; speed: number }) => {
+    const scenes = new SceneReader()
+    let lastScene = performance.now()
+    r.onMessage('state', (m: ScenePacket & { me: string; now: number; speed: number }) => {
       if (mine !== version) return
-      // Release a slot only once this browser is actually consuming a scene.
-      if (!local && m.frame) r.send('seen',m.frame)
-      if(m.s.phase==='RECAP'&&s?.phase!=='RECAP')finishRun(local,code)
-      s = m.s
+      const next = scenes.read(m)
+      if (!local && m.frame) r.send('seen', next ? m.frame : { frame: m.frame, sync: true })
+      if (!next) return
+      lastScene = performance.now()
+      if(next.phase==='RECAP'&&s?.phase!=='RECAP')finishRun(local,code)
+      s = next
       me = m.me
+      if (!local) {
+        partyVoice.update(s, me, (to, data) => r.send('signal', {to, data}), prefs.muted)
+        crewPanel.update(s,me)
+      }
+      keepCareer(s,me,'training' in r && r.training!==undefined)
+      syncPatch(s,me,code,send)
       restoreStyle(s, me, code, send)
       roomClock.sync(m.now, m.speed, performance.now())
       attempt = 0
       $('reconnect').textContent = ''
+      if (overlay.querySelector('.ruleSheet') && (s.phase!=='LOBBY' ||
+        !!overlay.querySelector('[data-act=applyRules]')!==(s.host===me&&!s.resume)))overlay.replaceChildren()
       if (s.epoch !== lastEpoch) {
         if (overlay.querySelector('[data-call]')) overlay.innerHTML = ''
         if (s.phase === 'LOBBY') {
           groomState = undefined
+          switchReel(false)
+          clearReel()
           resetFilm()
           delete photos.after
         }
@@ -655,35 +763,58 @@ async function connect(retry = false,resume=false) {
           ? [4000, 7000, 11000, 12900, 14000, 18000].filter((v) => elapsed > v).length
           : s.phase === 'MORNING'
             ? +(elapsed > 850)
-            : 0)
+            : s.phase==='WEDDING' ? +(clock()>=photoAt(s)) : 0)
       if (k !== signature) {
         signature = k
         render()
       }
     })
-    clearInterval(interval)
-    r.send('ping',performance.now())
-    interval = window.setInterval(() => {
-      r.send('ping', performance.now())
-      updateRoomTime()
-    }, 2600)
-    r.onLeave((status: number) => {
+    const disconnected = (status: number) => {
       if (mine !== version || closed) return
+      // Invalidate queued messages before attempting a replacement join.
+      version++
+      room = undefined
+      roomClock.freeze(performance.now())
+      partyVoice.disconnect()
       controls.disconnected()
       clearInterval(interval)
-      if (status === 4001) {
+      if (status === roomExit.moved || status === roomExit.removed ||
+          status === roomExit.inactive || status === roomExit.closed) {
         leave(false)
-        notify('Seat opened in a different tab.')
+        notify(status === roomExit.moved ? 'Seat opened in a different tab.'
+          : status === roomExit.removed ? 'The host removed you from the room.'
+          : status === roomExit.inactive ? 'Your public seat was released after inactivity.'
+          : 'Room closed after inactivity.')
         return
       }
       reconnect()
-    })
+    }
+    r.onLeave(disconnected)
+    clearInterval(interval)
+    r.send('ping',performance.now())
+    interval = window.setInterval(() => {
+      if (mine !== version) return
+      // An open socket can stop delivering messages after a network switch.
+      // Even a stationary lobby sends a heartbeat snapshot every 700 ms.
+      if (!('local' in r) && !document.hidden && performance.now() - lastScene > 8_000) {
+        disconnected(0)
+        void r.leave(false)
+        return
+      }
+      r.send('ping', performance.now())
+      updateRoomTime()
+    }, 2600)
   } catch (e) {
     if (mine !== version) return
     console.warn(e)
-    if (retry && e instanceof RoomClosed) {
+    const failure = e instanceof MatchMakeError || e instanceof ServerError ? e.code : 0
+    if (failure === ErrorCode.AUTH_FAILED) {
       leave(false)
-      notify(latest(false)?'Room closed. Open Host game to continue this night.':'Room closed. Ask the host for a new code.')
+      notify('That room is locked or full. Ask the host to reopen it.')
+    } else if (retry && (e instanceof RoomClosed || failure === ErrorCode.MATCHMAKE_INVALID_ROOM_ID)) {
+      const canResume = latest(false)?.room === code
+      leave(false)
+      notify(canResume?'Room closed. Open Host game to continue this night.':'Room closed. Ask the host for a new code.')
     } else if (retry) reconnect()
     else {
       notify(
@@ -705,8 +836,9 @@ function reconnect() {
   if (closed) return
   attempt++
   $('reconnect').innerHTML =
-    'Reconnecting • your seat is saved ' + btn('retry', 'Retry') + btn('abandon', 'Leave')
+    (navigator.onLine ? 'Reconnecting… ' : 'Offline · waiting for connection ') + btn('retry', 'Retry') + btn('abandon', 'Leave')
   const request = version
+  if (!navigator.onLine) return
   setTimeout(
     () => {
       if (version === request) connect(true)
@@ -718,6 +850,9 @@ window.addEventListener('online', () => {
   if (attempt && !closed && !trying) connect(true)
 })
 function leave(exit = true) {
+  switchReel(false)
+  clearReel()
+  partyVoice.disconnect()
   // Finish the final street save while its own listener is still current.
   if (exit && room && 'local' in room) room.leave()
   version++
@@ -797,6 +932,25 @@ document.addEventListener('click', async (e) => {
     return
   }
   sound('click')
+  if (a==='jumpOptions') return
+  if (editKeys(b)) return
+  if (handleShelf(b,overlay,!s,render)) return
+  if (s?.phase==='LOBBY' && a==='houseRules') {
+    overlay.innerHTML=houseSheet(s,me)
+    return
+  }
+  if(s && selectRule(b,s,me,rules=>{
+    send('option',{rules})
+    overlay.replaceChildren()
+  }))return
+  if (a==='bindings') { overlay.innerHTML=editorMarkup(); return }
+  if (a==='backSettings') return backToSettings()
+  if (a==='crewRoom' && s && !s.solo) {
+    controls.release()
+    crewPanel.open()
+    return
+  }
+  if (crewPanel.handle(b)) return
   if (d.go) {
     if (trying) version++
     view = d.go
@@ -882,12 +1036,20 @@ document.addEventListener('click', async (e) => {
     connectDownload()
     return
   }
+  if(a==='guide'){
+    if(document.pointerLockElement)document.exitPointerLock()
+    controls.release()
+    if(room&&'setPaused' in room)room.setPaused(true)
+    overlay.innerHTML=guideSheet(s,controls.me,!!$('fp')?.classList.contains('touch'))
+    return
+  }
   if (a === 'settings') {
     controls.release()
     if(room&&'setPaused' in room)room.setPaused(true)
     overlay.innerHTML = settings()
     return
   }
+  if (d.reel && s?.phase === 'RECAP') { driveReel(d.reel); return }
   if (d.report && s?.phase === 'RECAP') {
     showReport(d.report)
     return
@@ -903,10 +1065,11 @@ document.addEventListener('click', async (e) => {
     const view=overlay.firstElementChild!
     view.setAttribute('aria-label',src.alt)
     view.prepend(src.cloneNode(false))
-    if(/^data:image\/(jpeg|png|webp);/.test(src.src)){
+    const starter = new URL(src.src).origin === location.origin && new URL(src.src).pathname === '/crew/before.webp'
+    if(starter || /^data:image\/(jpeg|png|webp);/.test(src.src)){
       const link=document.createElement('a')
       link.href=src.src
-      link.download='Bachelor-Party-'+src.alt.replace(/[^a-z0-9]+/gi,'-')+'.'+src.src.split(';')[0].slice(11)
+      link.download='Bachelor-Party-'+src.alt.replace(/[^a-z0-9]+/gi,'-')+'.'+(starter?'webp':src.src.split(';')[0].slice(11))
       link.textContent='Save photo'
       view.querySelector('.photoControls')!.prepend(link)
     }
@@ -943,6 +1106,15 @@ document.addEventListener('click', async (e) => {
       ;($('link') as HTMLInputElement).select()
     }
   }
+  if (s?.phase==='WORLD' && !controls.active()) {
+    if (d.watch) {
+      controls.gallery.cycle(s,controls.me,Number(d.watch))
+      controls.display()
+      return
+    }
+    if (d.cheer) {send('cheer',d.cheer);return}
+  }
+  if (d.pose!=null && s?.phase==='WEDDING') return send('photoPose', Number(d.pose))
   if (d.standin) send('standin', d.standin)
   if (d.claim) send('claim', d.claim)
   if (a === 'style' && stage && s?.phase === 'LOBBY') return openStylist(stage, send, notify)
@@ -977,6 +1149,8 @@ document.addEventListener('input', e=>{
   const el=e.target as HTMLInputElement, k=el.dataset.setting
   if(k==='music'||k==='ambience'||k==='effects'||k==='voices'){
     prefs[k]=Number(el.value)
+    const meter=el.closest('.slider')?.querySelector('output')
+    if(meter) meter.value=el.value+'%'
     refreshVolume()
   }
 })
@@ -990,14 +1164,18 @@ document.addEventListener('change', (e) => {
   })
   refreshVolume()
   remember('kvs.settings', JSON.stringify(prefs))
+  applyReadability()
   if (stage) {
+    stage.highlights = prefs.highlights
+    if (!stage.highlights) clearReel()
     stage.low = prefs.low
     stage.reduced = prefs.motion
     stage.resize()
   }
 })
 window.addEventListener('keydown', (e) => {
-  if (e.repeat || /INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName)) return
+  const escapeSheet = e.key === 'Escape' && overlay.querySelector('.settings')
+  if (e.repeat || (!escapeSheet && /INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName))) return
   if (e.code === 'Space' && $('train')) {
     e.preventDefault()
     document.querySelector<HTMLButtonElement>('[data-act=tap]')?.click()
@@ -1013,6 +1191,13 @@ window.addEventListener('keydown', (e) => {
     overlay.innerHTML = ''
     return
   }
+  if(s?.phase==='WEDDING' && !overlay.textContent && /^[123]$/.test(e.key) && !e.repeat && $('shutter')){
+    e.preventDefault()
+    const pose=$('pose-'+(Number(e.key)-1))
+    pose?.focus({preventScroll:true})
+    pose?.click()
+    return
+  }
   if (!s?.cue || overlay.textContent) return
   let i = ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].indexOf(e.key)
   if (e.code === 'Space' && s.cue.choices.length === 1) i = 0
@@ -1026,11 +1211,15 @@ window.addEventListener('keydown', (e) => {
 let pinged = 0
 function timing() {
   requestAnimationFrame(timing)
-  listen(s,controls.me)
+  listen(s, s?.phase === 'WORLD' && s.world ? controls.gallery.subject(s,controls.me) : controls.me, s ? clock() : 0)
   if ($('train')) $('train').style.left = ((performance.now() - practiceStart) % 4000) / 40 + '%'
   if (!s) return
   const check=s.phase==='WORLD' && controlRing(s.world,controls.me)
   if(check)tickCheck(check,clock())
+  if (s.phase==='WEDDING' && $('shutter')) {
+    const left=Math.max(0, Math.ceil((photoAt(s)-clock())/1000))
+    if ($('shutter').textContent!==String(left)) $('shutter').textContent = String(left)
+  }
   if ($('timer')) {
     const seconds = String(countdown())
     if ($('timer').textContent !== seconds) $('timer').textContent = seconds
@@ -1058,7 +1247,7 @@ function timing() {
     }
   }
 }
-requestAnimationFrame(timing)
+if (stage) requestAnimationFrame(timing)
 function lastSeat(){
   try {
     const seat=JSON.parse(sessionStorage.getItem('kvs.join') || 'null')
@@ -1067,7 +1256,7 @@ function lastSeat(){
   } catch {}
 }
 const again = lastSeat()
-if (!portable && again && (!linkCode || again.code === linkCode)) {
+if (stage && !portable && again && (!linkCode || again.code === linkCode)) {
   code = again.code
   token = again.token
   nick = again.nick

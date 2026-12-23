@@ -4,6 +4,7 @@ import workout from '../../shared/festival/workout.ts'
 import tabletop from '../../shared/festival/tabletop.ts'
 import { pinFor } from '../../shared/city.ts'
 import { assignments, jobFor } from '../../shared/commerce.ts'
+import { tradeFor } from '../../shared/exchange.ts'
 import counter from '../../shared/festival/counter.ts'
 import vault from '../../shared/festival/vault.ts'
 import flight from '../../shared/festival/flight.ts'
@@ -141,15 +142,17 @@ export function advanceFestival(t: Street, dt: number) {
   return true
 }
 export function stateFor(s: RoomState, seat: string, t?: Street) {
-  if (t) {
+  if (t || s.world?.city) {
     const i = names.indexOf(seat)
-    s = t.side.view(t.jail.view(s, i), i)
+    if (t) s = t.side.view(t.jail.view(s, i), i)
     const w = s.world,
       c = w?.city
-    const navigating = w?.step === 'road' && !w.raid && !w.jail && !w.incident
+    const navigating = (w?.step === 'road' || w?.step === 'return' || w?.step === 'meet') &&
+      !w.raid && !w.jail && !w.incident
+    const privateReplies = w?.people.some((p, k) => k !== i && p.flair !== undefined)
     // Preserve the jail scene reference when the city view needs no changes.
     const filterVisitors =
-      c?.acts ||
+      privateReplies || c?.trades || c?.personalPins || c?.acts || c?.memories || c?.contacts || c?.localVisits || c?.grants ||
       Object.entries(c?.guests ?? {}).some(
         ([k, v]) => +k !== i && (v.menu || v.errand || v.note || v.until || v.result),
       )
@@ -164,9 +167,21 @@ export function stateFor(s: RoomState, seat: string, t?: Street) {
           }),
         )
       const acts = c.acts?.[i] ? { [i]: c.acts[i] } : undefined
+      const trade = tradeFor(s, i)
       // Side venues, raids and jail scenes also include a city snapshot.
       // Preserve who is present, but keep another player's menus private.
-      const city = { ...c, guests, acts }
+      const mine = <T>(rows?: Record<number, T>) => rows?.[i] !== undefined ? { [i]: rows[i] } : undefined
+      const city = {
+        ...c, guests, acts,
+        trades: trade ? [trade] : undefined,
+        contacts: mine(c.contacts),
+        memories: mine(c.memories),
+        localVisits: mine(c.localVisits),
+        grants: mine(c.grants),
+        personalPins: mine(c.personalPins),
+        photoPins: mine(c.photoPins),
+        streetPins: mine(c.streetPins),
+      }
       if (navigating) {
         const job = jobFor(c, i)
         Object.assign(city, {
@@ -176,7 +191,14 @@ export function stateFor(s: RoomState, seat: string, t?: Street) {
           otherJobs: assignments(c).filter((j) => j !== job),
         })
       }
-      s = { ...s, world: { ...w, city } }
+      // Emotes are visible in the street. Receipts and the actual words
+      // exchanged with an NPC only belong to the intended player.
+      const people = privateReplies ? w.people.map((p, k) => {
+        if (i === k || p.flair === undefined) return p
+        const { flair, flairUntil, ...publicPose } = p
+        return publicPose
+      }) : w.people
+      s = { ...s, world: { ...w, city, people } }
     }
   }
   const w = s.world,

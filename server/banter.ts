@@ -1,3 +1,5 @@
+import { RoadTalk } from './road-talk.ts'
+import { pickupSites } from '../shared/hunt.ts'
 import { boarder } from '../shared/sim.ts'
 import { capacity } from '../shared/fleet.ts'
 import { names } from '../shared/data.ts'
@@ -5,6 +7,7 @@ import type { Street } from './street.ts'
 
 export class Banter {
   constructor(private t: Street) {}
+  private drive = new RoadTalk()
   private seen = new Set<string>()
   private check?: { at: number; k: number }
   private line(key: string, name: string, line: string, alert = false) {
@@ -16,6 +19,7 @@ export class Banter {
   tick() {
     const { w, now, s } = this.t
     if (w.voice && w.voice.until <= now) delete w.voice
+    this.drive.tick(this.t)
     if (w.step === 'squad') {
       delete w.voice
       this.check = undefined
@@ -50,7 +54,7 @@ export class Banter {
       }
       if (w.van.x < 29 && w.van.z < -25) this.line('turn', 'Local', 'Take the left at the lights!')
       else if (w.van.x > 80 && now - w.since > 2800)
-        this.line('lead', 'Local', 'Saw Vince down by the plaza.')
+        this.line('lead', pickupSites[s.scene].neighbour, pickupSites[s.scene].line)
     }
     if (w.step === 'road' || w.step === 'hunt') {
       if (w.fleet!.some((v) => v.bumpAt !== undefined && now - v.bumpAt < 850))

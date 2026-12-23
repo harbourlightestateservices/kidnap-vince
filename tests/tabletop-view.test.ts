@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { practice } from '../shared/festival/index.ts'
 import game from '../shared/festival/tabletop.ts'
 import { boardNames, gain, roads, toMove } from '../shared/festival/tabletop-rules.ts'
-import { focusAlong, goalLine, guideMove, readFace } from '../src/festival/tabletop-guide'
+import { focusAlong, goalLine, guideMove, publicMove, readFace } from '../src/festival/tabletop-guide'
 import type { Frame, Spot } from '../src/festival/tabletop-room'
 import { TableCursor } from '../src/festival/tabletop-input'
 import { layout, tableMessage } from '../src/festival/tabletop-hud'
+import { keys } from '../src/bindings'
 
 function fixture(id: number) {
   const m = practice(62, game.duration)
@@ -20,6 +21,41 @@ function fixture(id: number) {
 }
 
 describe('Public board previews', () => {
+  it('announces only revealed pictures with their exact locations while showing either turn', () => {
+    const { d, m } = fixture(3)
+    const b = d.board!
+    if (b.kind !== 'Match Catch') throw Error()
+    expect(publicMove(d)).toBeUndefined()
+    game.act(d, m, 0, toMove(d, 1))
+    const first = readFace(b, 1) + ', row 1, column 2'
+    expect(publicMove(d)).toEqual(first)
+    expect(publicMove(game.view!(d, 0))).toEqual(first)
+    game.act(d, m, 0, toMove(d, 6))
+    const both = first + '. ' + readFace(b, 6) + ', row 2, column 3'
+    expect(publicMove(d)).toEqual(both)
+    expect(publicMove(game.view!(d, 0))).toEqual(both)
+    m.elapsed = d.until
+    game.tick(d, m, 0.04)
+    expect(publicMove(d)).toBeUndefined()
+  })
+  it('reports the last chip position during the handoff and clears it for the next move', () => {
+    const { d, m } = fixture(1)
+    game.act(d, m, 0, toMove(d, 2))
+    expect(publicMove(d)).toEqual('Column 3')
+    m.elapsed = d.until
+    game.tick(d, m, 0.04)
+    expect(publicMove(d)).toBeUndefined()
+  })
+  it('names the exact target for nonvisual browsing, including perpendicular roads', () => {
+    const sea = fixture(0).d
+    expect(guideMove(sea, 17)).toMatchObject({ location: expect.stringMatching(/row 4.*column 3/i) })
+    const town = fixture(2).d
+    const b = town.board!
+    if (b.kind !== 'Lantern Lane') throw Error()
+    b.edges.fill(-1)
+    expect(guideMove(town, 0)).toMatchObject({ location: expect.stringMatching(/horizontal.*row 1.*column 1/i) })
+    expect(guideMove(town, 12)).toMatchObject({ location: expect.stringMatching(/vertical.*row 1.*column 1/i) })
+  })
   it('previews reachable pearls and possible exits without spending a raft', () => {
     const { d } = fixture(0)
     const b = d.board!
@@ -131,6 +167,136 @@ function playBoard() {
 }
 
 describe('Board controls', () => {
+  it('clears a keyboard preview so the shelf can confirm a vote while waiting for other players', () => {
+    const { f, cursor, spots, sent } = playBoard()
+    const m = practice(62, game.duration)
+    m.people.forEach((a, i) => {
+      a.active = i < 2
+      a.bot = false
+    })
+    f.event.data = game.init(m)
+    cursor.prepare(f)
+    const boxes = spots.slice(0, 4)
+    cursor.key(f, boxes, 'KeyQ')
+    expect(cursor.selected).toBe(3)
+    cursor.key(f, boxes, 'Enter')
+    expect(sent).toEqual(['vote:3'])
+    expect(cursor.selected).toBe(-1)
+    cursor.key(f, boxes, 'Digit1')
+    expect(sent).toEqual(['vote:3', 'vote:0'])
+  })
+  it('uses the Flip button label when a touch player previews a tile', () => {
+    const { f } = playBoard()
+    f.event.data = fixture(3).d
+    f.touch = true
+    expect(tableMessage(f, 2, false, false).sub).toMatch(/tap Flip/i)
+  })
+  it('explains that a defensive rival capped a live tower during the handoff', () => {
+    const { d, f } = playBoard()
+    const b = d.board!
+    if (b.kind !== 'Star Stack') throw Error()
+    d.phase = 'show'
+    d.turn = d.house
+    d.plays[0] = d.plays[6] = 2
+    b.slots[24] = b.slots[18] = 0
+    b.slots[12] = 6
+    d.last = { i: 6, at: 510, move: 0, from: -1, points: 0, cells: [12] }
+    const before = structuredClone(d)
+    expect(tableMessage(f, -1, false, false).sub).toMatch(/block.*4/i)
+    expect(d).toEqual(before)
+  })
+  it('shows what the librarian can take after a risky road without promising a future move', () => {
+    const { d } = fixture(2)
+    const { f } = playBoard()
+    f.event.data = d
+    const b = d.board!
+    if (b.kind !== 'Lantern Lane') throw Error()
+    d.turn = d.house
+    b.edges.fill(-1)
+    for (const index of [0, 3, 12, 1, 4, 14]) b.edges[index] = 0
+    expect(tableMessage(f, -1, false, false).tip).toMatch(/two|double/i)
+  })
+  it.each([
+    [320, 520],
+    [390, 796],
+    [480, 272],
+    [568, 272],
+    [844, 342],
+    [1366, 720],
+  ])('fits three 44px alternatives beside the playable board on %ix%i', (w, h) => {
+    const { f } = playBoard()
+    Object.assign(f, { w, h, touch: true })
+    for (const board of [undefined, ...[0, 1, 2, 3].map((id) => fixture(id).d.board)]) {
+      f.event.data.board = board
+      const { area, buttons } = layout(f)
+      expect(buttons).toBeDefined()
+      expect(buttons.w).toBeGreaterThanOrEqual(142)
+      expect(buttons.h).toBeGreaterThanOrEqual(44)
+      expect(buttons.x - buttons.w / 2).toBeGreaterThanOrEqual(0)
+      expect(buttons.y - buttons.h / 2).toBeGreaterThanOrEqual(0)
+      expect(buttons.x + buttons.w / 2).toBeLessThanOrEqual(w)
+      expect(buttons.y + buttons.h / 2).toBeLessThanOrEqual(h)
+      expect(
+        buttons.x + buttons.w / 2 < area.x - area.w / 2 ||
+        buttons.y - buttons.h / 2 > area.y + area.h / 2,
+      ).toBe(true)
+    }
+  })
+  it('shows the actual browse keys and offers touch confirmation without a keyboard', () => {
+    const { f } = playBoard()
+    const previous = keys.label('KeyQ')
+    try {
+      keys.rebind('KeyQ', 'KeyL')
+      expect(tableMessage(f, 2, false, false).sub).toMatch(/L.*E/)
+      f.touch = true
+      expect(tableMessage(f, 2, false, false).sub).toMatch(/play/i)
+      expect(tableMessage(f, 2, false, false).sub).not.toMatch(/Enter/)
+    } finally {
+      keys.rebind('KeyQ', 'Key' + previous)
+    }
+  })
+  it('browses the visible rows of roads in order and can confirm by keypad', () => {
+    const { f, cursor, sent } = playBoard()
+    const { d } = fixture(2)
+    f.event.data = d
+    cursor.prepare(f)
+    const spots = [
+      { k: 0, x: 42, y: 22, w: 42, h: 31 },
+      { k: 3, x: 42, y: 86, w: 42, h: 31 },
+      { k: 12, x: 19, y: 54, w: 31, h: 42 },
+    ]
+    const b = d.board!
+    if (b.kind !== 'Lantern Lane') throw Error()
+    b.edges.fill(-1)
+    cursor.key(f, spots, 'KeyE')
+    cursor.key(f, spots, 'KeyE')
+    expect(cursor.selected).toBe(12)
+    cursor.key(f, spots, 'NumpadEnter')
+    expect(sent).toEqual([toMove(d, 12)])
+  })
+  it('warns about a last move that needs a specific score to catch the leader', () => {
+    const { d, f } = playBoard()
+    d.plays[0] = d.rounds - 1
+    d.plays[6] = d.rounds
+    d.points[0] = 15
+    d.points[6] = 19
+    expect(tableMessage(f, -1, false, false).sub).toMatch(/4.*tie.*Reese/i)
+  })
+  it('treats a gallery subject as a view only, including during the final tally', () => {
+    const { d, f, sent, tap, key, cursor } = playBoard()
+    f.me = -1
+    f.follow = 0
+    cursor.prepare(f)
+    tap('down', 1)
+    tap('up', 1)
+    key('Digit3')
+    expect(sent).toEqual([])
+    expect(tableMessage(f, -1, false, false).title).not.toMatch(/your/i)
+    d.points[0] = d.gold
+    d.phase = 'end'
+    d.turn = -1
+    expect(tableMessage(f, -1, false, false).sub).toContain('90/100')
+  })
   it.each([
     [480, 276],
     [568, 272],

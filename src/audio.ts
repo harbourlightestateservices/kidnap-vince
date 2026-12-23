@@ -1,3 +1,6 @@
+import { pendingChat, type RideChat } from '../shared/car-talk'
+import { chairAt, vehicleIndex } from '../shared/fleet'
+import { graphicsDefaults } from './stage-performance'
 import {speechLevel} from './dialogue'
 import {HarbourMix} from './mixer'
 import type {RoomState} from '../shared/data'
@@ -6,16 +9,19 @@ import { streetScripts, phoneTrack } from '../shared/voiceClips'
 import { phoneRate, type Line } from '../shared/dialogue'
 let context: AudioContext | undefined
 let mixer:HarbourMix|undefined
-let current:RoomState|null=null, listener=-1
+let current:RoomState|null=null, listener=-1, listenerTime=0
 let interval:number|undefined
 let paused=false
 export function effectsContext(){return prefs.muted?undefined:context}
 // Vehicle and activity engines already scale with the effects preference.
 export function effectsOutput(ctx:AudioContext){return mixer?.ctx===ctx?mixer.scaledEffects:ctx.destination}
-export function listen(s:RoomState|null,i:number){
+export function listen(s:RoomState|null,i:number,now=0){
   if(current?.phase==='WORLD'&&s?.phase!=='WORLD')stopLine()
-  if(s?.world?.raid && channel==='street') stopStreetLine()
-  current=s;listener=i
+  const w = s?.world, p = w?.people[i]
+  if (channel === 'street' && (w?.raid || (carTurn !== undefined && (!w || w.voice?.id !== carTurn ||
+      w.step !== 'road' || w.incident || w.jail || w.city?.guests?.[i] || !p || p.seat < 0 ||
+      p.phone?.state === 'call' || p.phone?.talk || now >= w.voice.until)))) stopStreetLine()
+  current=s;listener=i;listenerTime=now
 }
 function savedSettings(){
   try{return JSON.parse(globalThis.localStorage?.getItem('kvs.settings')||'{}')}
@@ -31,7 +37,9 @@ export const prefs = Object.assign(
     steering: 1,
     recentre: true,
     bigButtons: false,
-    low: globalThis.matchMedia?.('(max-width:680px)').matches??false,
+    contrast: globalThis.matchMedia?.('(prefers-contrast: more)').matches??false,
+    highlights: true,
+    low: graphicsDefaults().low,
     motion: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches??false,
   },
   savedSettings(),
@@ -42,10 +50,12 @@ export const prefs = Object.assign(
   effects: number
   voices: number
   low: boolean
+  highlights: boolean
   motion: boolean
   steering: number
   recentre: boolean
   bigButtons: boolean
+  contrast: boolean
 }
 function tone(
   n: number,
@@ -81,10 +91,21 @@ export function pluck(note:number,volume=1,street=false){
  tone(hz*2,.191,channel,.006,hz*1.996,volume*.49)
  tone(hz*3,.112,channel,.014,hz*3,volume*.22)
 }
+let queuedChat: RideChat | undefined
 function fill(){
   if (!context || !mixer || document.hidden || paused || context.state!=='running') return
   const panel=!!document.querySelector('.settings,#streetDesk,#atlas,[aria-modal="true"]')
-  mixer.tick(current,listener,panel)
+  mixer.tick(current,listener,panel,listenerTime)
+  const w=current?.phase==='WORLD' ? current.world : undefined
+  const expected = w && !prefs.muted && prefs.voices && w.people[listener]?.seat >= 0 &&
+    !w.raid && !w.incident && !w.jail && !w.city?.guests?.[listener] ? pendingChat(w) : undefined
+  if(expected !== queuedChat){
+    queuedChat=expected
+    if(expected)for(const line of [expected.x,expected.y]) {
+      const id=streetScripts.get(line)
+      if(id)void recording(context,id)
+    }
+  }
 }
 export function refreshVolume(){
   mixer?.refresh(document.hidden || paused)
@@ -125,7 +146,12 @@ export function sound(type: string) {
       tone(hz*2,.3,'effects',start,hz*2,.14)
     }
     tone(146.83,1.24,'effects',.566,146.83,.61)
-  }else if (type==='tag-fire'||type==='tag-hit') {
+  } else if (type === 'tag-rapid') {
+    for (let i = 0; i < 3; i++) tone(525 + i * 146, 0.073, 'effects', i * 0.062, 745 + i * 146, 0.37)
+  } else if (type === 'tag-focus') {
+    tone(440, 0.28, 'effects', 0, 660, 0.39)
+    tone(660, 0.21, 'effects', 0.126, 990, 0.36)
+  } else if (type==='tag-fire'||type==='tag-hit') {
     tone(793,.127,'effects',0,132,.53)
     tone(1010,.079,'effects',.017,250,.34)
     if(type==='tag-hit') {
@@ -135,6 +161,17 @@ export function sound(type: string) {
   } else if(type==='tagged') {
     tone(460,.31,'effects',0,186,.87)
     tone(520,.34,'effects',.07,211,.47)
+  } else if (type === 'buck-forward' || type === 'buck-back') {
+    const up = type === 'buck-forward'
+    // A latch, then two chimes in the direction of the arrow.
+    tone(192, 0.071, 'effects', 0, 68, 0.46)
+    tone(up ? 370 : 554, 0.138, 'effects', 0.012, up ? 367 : 550, 0.39)
+    tone(up ? 554 : 370, 0.217, 'effects', 0.116, up ? 550 : 367, 0.43)
+  } else if (type === 'fish-run') {
+    // Four accelerating ratchet clicks as the fish rolls over.
+    for (let j = 0; j < 4; j++)
+      tone(904 - j * 73, 0.061, 'effects', (0.089 - j * 0.009) * j, 174, 0.48)
+    tone(587, 0.246, 'effects', 0.172, 142, 0.35)
   } else if(type==='cast') {
     tone(346,.23,'effects',0,947,.34)
     tone(837,.139,'effects',.19,195,.41)
@@ -166,6 +203,15 @@ export function sound(type: string) {
   } else if (type === 'watch') {
     tone(710, 0.08)
     tone(1120, 0.12, 'effects', 0.095)
+  } else if (type === 'woof') {
+    for(const t of [0,.24]){
+      tone(228,.13,'effects',t,83,.63)
+      tone(384,.115,'effects',t,150,.47)
+    }
+  } else if (type === 'mew') {
+    tone(462,.13,'effects',0,737,.5)
+    tone(737,.29,'effects',.103,431,.54)
+    tone(1002,.21,'effects',.1,884,.17)
   } else if (type === 'clatter') {
     tone(520, 0.11, 'effects', 0, 180)
     tone(133, 0.08, 'effects', 0.57, 63)
@@ -217,6 +263,10 @@ function recording(ctx: AudioContext, line: string) {
 let channel:'street'|'phone'|undefined
 let browserLine:SpeechSynthesisUtterance|undefined
 let speakingId:number|undefined, onset=0
+let carTurn: number | undefined
+export function roadSpeech(i:number) {
+  return streetSpeech(-100 - i)
+}
 export function streetSpeech(id:number){
   if(channel!=='street' || speakingId!==id || !context || prefs.muted || !prefs.voices || context.state!=='running')return 0
   if(browserLine) return .32+.23*Math.sin(context.currentTime*34)
@@ -230,6 +280,7 @@ export function warmCalls(i:number,seed:number) {
       void recording(context, phoneTrack(line,i,seed))
 }
 export function stopLine() {
+  carTurn=undefined
   speakingId=undefined
   cue++
   if (browserLine)window.speechSynthesis?.cancel()
@@ -248,12 +299,14 @@ function ended(turn:number){
 }
 // Fixed dialogue travels with the download. Only dynamic phrases (a driver's
 // name in a warning, for example) need an installed, local speech voice.
-export async function streetLine(text:string,name:string,seed=0,personId?:number){
+export async function streetLine(text:string,name:string,seed=0,personId?:number,drive?:{id:number;speaker:number}){
   const ctx=context
   if(!ctx || !mixer || !prefs.voices || prefs.muted || document.hidden || channel==='phone')return
   stopLine()
   channel='street'
-  speakingId=personId
+  carTurn=drive?.id
+  const driving = !!drive
+  speakingId=driving ? -100 - drive.speaker : personId
   const turn=cue, key=streetScripts.get(text)
   const signature=Array.from(name).reduce((a,ch)=>a+ch.charCodeAt(0),Math.abs(seed))
   if(key){
@@ -262,12 +315,21 @@ export async function streetLine(text:string,name:string,seed=0,personId?:number
       if(cue!==turn || !prefs.voices || prefs.muted || document.hidden)return
       const node=ctx.createBufferSource(), eq=ctx.createBiquadFilter(), gain=ctx.createGain()
       node.buffer=sample
-      node.playbackRate.value=.944+(signature%7)*.018
+      node.playbackRate.value=driving ? 1 : .944+(signature%7)*.018
       eq.type='peaking'
       eq.frequency.value=190+(signature%5)*63
       eq.gain.value=2.5
-      gain.gain.value=1.62
-      node.connect(eq).connect(gain).connect(mixer.bus.voices)
+      gain.gain.value=driving ? 1.19 : 1.62
+      node.connect(eq).connect(gain)
+      const w = current?.world
+      if (driving && w && w.people[listener]) {
+        const theirs = w.people[drive.speaker].seat, ours = w.people[listener].seat
+        const stereo = ctx.createStereoPanner(), ride = w.ride ?? 0
+        if (vehicleIndex(w,theirs) === vehicleIndex(w,ours)) {
+          stereo.pan.value = Math.max(-0.52, Math.min(0.52, (chairAt(ride,theirs).x - chairAt(ride,ours).x) * 0.42))
+        }
+        gain.connect(stereo).connect(mixer.bus.voices)
+      } else gain.connect(mixer.bus.voices)
       node.onended=()=>ended(turn)
       mixer.duck(sample.duration/node.playbackRate.value+.1)
       playing=node

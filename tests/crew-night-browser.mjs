@@ -1,3 +1,4 @@
+import { install } from './crew-pilot.mjs'
 // The browser version of the shared-night scenario. Run against a loopback
 // dev server at 1x, never against customer rooms. Each browser sees just its
 // own room snapshots. The only automated part of play is the input device.
@@ -19,6 +20,14 @@ assert(/^[a-z0-9-]+$/.test(label))
 const dir = '.tmp/' + label
 await mkdir(dir, { recursive: true })
 const browser = await launch()
+// When the host itself is overloaded, distinguish it from an isolated tab stall.
+let hostLast = performance.now()
+const heartbeat=setInterval(()=>{
+  const t=performance.now()
+  if(t-hostLast>500) console.log('Runner pause',Math.round(t-hostLast))
+  hostLast=t
+},100)
+heartbeat.unref()
 const names = ['Brandon', 'Dominic', 'Brody', 'Cameron', 'Grant', 'Vince']
 const sizes = [
   [900, 540],
@@ -33,251 +42,6 @@ const pages = [],
   log = []
 const seed = Number(process.env.SEED || 217)
 let code = ''
-async function install(route) {
-  const assets = performance.getEntriesByType('resource')
-  const lib = (file) => assets.find((a) => a.name.includes(file))?.name ?? file
-  const { Controls } = await import(lib('/src/drive.ts'))
-  const { Stage } = await import(lib('/src/stage.ts'))
-  const { cityControls, routeWatch } = await import('/tests/city-controls.ts')
-  const { WalkBack } = await import('/shared/walkBack.ts')
-  const { rideOption } = await import('/shared/fleet.ts')
-  const { pizzaRound, slicePrice } = await import('/shared/commerce.ts')
-  const { active } = await import('/shared/data.ts')
-
-  const walk = new WalkBack()
-  let control,
-    stage,
-    watch,
-    step = '',
-    last = performance.now(),
-    frames = 0,
-    sent = 0,
-    stalls = 0,
-    seen = 0,
-    skipped = 0,
-    measured = -1,
-    stamped = 0,
-    lastSent = 0,
-    maxWait = 0
-  let lastClock = 0,
-    rewind = 0
-  const pursuit = [],
-    heavy = []
-  let mirror = 0,
-    gap = 0
-  const { Mirror } = await import(lib('/src/mirror.ts'))
-  const rear = Mirror.prototype.draw
-  Mirror.prototype.draw = function (...args) {
-    const start = performance.now()
-    const result = rear.apply(this, args)
-    mirror += performance.now() - start
-    return result
-  }
-  const previous = Controls.prototype.set,
-    draw = Stage.prototype.draw
-  Controls.prototype.set = function (state, id) {
-    if (state?.world) seen++
-    control = this
-    return previous.call(this, state, id)
-  }
-  Stage.prototype.draw = function (ts) {
-    stage = this
-    const start = performance.now()
-    mirror = 0
-    const result = draw.call(this, ts)
-    frames++
-    const then = performance.now(),
-      delta = then - last
-    if (control?.state?.world && control.state.world.raid) {
-      gap = Math.max(gap, Math.round(delta))
-      if (delta > 375) {
-        heavy.push([
-          Math.round(control.clock()),
-          Math.round(delta),
-          Math.round(then - start),
-          Math.round(mirror),
-          control.state.world.step,
-          control.state.world.zone,
-        ])
-      }
-    }
-    last = then
-    return result
-  }
-  // Use the same send method, clock and input cadence as a held button.
-  Controls.prototype.flush = function () {
-    const s = this.state
-    if (!this.active() || !s?.world) return
-    const i = this.me,
-      w = s.world,
-      p = w.people[i],
-      now = this.clock()
-    if (w.raid && measured === s.epoch) rewind = Math.max(rewind, lastClock - now)
-    lastClock = now
-    let pad = cityControls({ s, now }, i, ++this.seq, route)
-    if (
-      (w.step === 'meet' || w.step === 'return') &&
-      !w.chase &&
-      !w.raid &&
-      !w.incident &&
-      p.seat < 0 &&
-      !p.ring
-    ) {
-      const seat = rideOption(w, i)
-      if (seat) pad = { seq: this.seq, go: 0, steer: 0, yaw: p.yaw, pitch: 0, use: seat.id }
-    }
-    if (
-      w.step === 'return' &&
-      !w.raid &&
-      !w.incident &&
-      p.kart < 0 &&
-      p.seat < 0 &&
-      !p.ring &&
-      !p.phone?.talk &&
-      !['text0', 'answer'].includes(pad.use)
-    ) {
-      if (!walk.running) walk.start(w, i)
-      const u = { seq: this.seq, go: 0, steer: 0, yaw: p.yaw, pitch: p.pitch }
-      walk.drive(w, i, u, now)
-      if (walk.running) pad = u
-    } else walk.cancel()
-    if (i === 5 && w.chase && p.ring) pad.use = ''
-    const offer = pizzaRound(s, i)
-    if (
-      offer &&
-      !offer.bought &&
-      s.sus >= 45 &&
-      (s.players[i].cash ?? 0) >= slicePrice &&
-      this.seq % 24 === i &&
-      (!pad.use || pad.use === 'guide')
-    )
-      pad.use = offer.id
-    watch = routeWatch(w, i, pad, now, watch)
-    if (watch && now - watch.at > 24000) {
-      console.log('Stall', JSON.stringify(watch))
-      stalls++
-      watch = undefined
-      pad.use = 'reset'
-      pad.hold = false
-    }
-    if (p.seat < 0 && p.kart < 0) {
-      this.yaw = pad.yaw
-      this.pitch = pad.pitch
-    }
-    if (!pad.use && (this.seq * 13 + i) % 71 === 0) {
-      skipped++
-      return
-    }
-    const wall = performance.now()
-    if (lastSent && measured === s.epoch) maxWait = Math.max(maxWait, Math.round(wall - lastSent))
-    lastSent = wall
-    measured = s.epoch
-    if (w.raid && (wall - stamped > 450 || pad.use?.startsWith('ring:'))) {
-      stamped = wall
-      const r = w.raid
-      pursuit.push([
-        Math.round(now),
-        Math.round(wall),
-        pad.use,
-        Math.round(w.van.x),
-        Math.round(w.van.z),
-        Math.round(w.van.speed),
-        r.pursuit?.gap[i],
-        Math.round(r.exposure[i]),
-        p.ring && [p.ring.turn, p.ring.hits, p.ring.misses, Math.round(p.ring.center - now)],
-      ])
-    }
-    this.send('control', pad)
-    sent++
-  }
-
-  const tiny = document.createElement('canvas')
-  tiny.width = 24
-  tiny.height = 17
-  const ctx = tiny.getContext('2d', { willReadFrequently: true })
-  const count = (canvas) => {
-    if (!canvas?.width || !canvas?.height) return -1
-    ctx.clearRect(0, 0, 24, 17)
-    ctx.drawImage(canvas, 0, 0, 24, 17)
-    return new Set(new Uint32Array(ctx.getImageData(0, 0, 24, 17).data.buffer)).size
-  }
-  const classes = new Set(),
-    trace = []
-  let choice = -1
-  setInterval(() => {
-    const s = control?.state
-    if (!s) return
-    const w = s.world
-    step = s.phase === 'WORLD' ? w?.step : s.phase
-    if (step === 'DRAFT' && choice !== s.epoch) {
-      const pick = document.querySelector('.draft.myPick button[data-wear]:not([disabled])')
-      if (pick) {
-        pick.click()
-        choice = s.epoch
-      }
-    }
-    if (w && s.phase === 'WORLD') {
-      const key = [w.step, w.stop, w.raid?.mode || '', w.raid?.pursuit?.kind || ''].join('/')
-      if (!classes.has(key)) {
-        classes.add(key)
-        trace.push([Math.round(control.clock()), key, frames, sent])
-      }
-    }
-  }, 130)
-  window.reportCrew = () => {
-    const s = control?.state
-    const w = s?.world
-    const i = control?.me,
-      q = w?.people[i]
-    const cam = stage?.cam
-    const main = document.querySelector('#world')
-    const overlay = document.querySelector('#festival canvas')
-    const n = stage?.gl?.info?.render
-    const now = control?.clock() ?? 0
-    if (!s) return { step: 'Loading', done: [], reconnect: !!document.querySelector('#reconnect button') }
-    return {
-      step,
-      me: document.getElementById('ui').dataset.me,
-      now: Math.round(now),
-      stop: w?.stop,
-      done: w?.city?.done ?? [],
-      raid: w?.raid?.mode ?? '',
-      kind: w?.raid?.pursuit?.kind ?? '',
-      incident: w?.incident?.kind ?? (w?.incident ? 'active' : ''),
-      van: w?.van && [w.van.x, w.van.z, w.van.speed, w.van.yaw].map((v) => Math.round(v * 100) / 100),
-      arrived: w?.hunt?.parked,
-      left: Math.round((w?.limit - now) / 1000),
-      active: i >= 0 && active(s.players[i]),
-      score: s.players.map((a) => a.total),
-      home: s.players.map((a) => a.passed),
-      caught: s.players.map((a) => a.caught),
-      seat: q?.seat,
-      x: Math.round(q?.x ?? 0),
-      z: Math.round(q?.z ?? 0),
-      frames,
-      sent,
-      seen,
-      skipped,
-      stalls,
-      age: Math.round(performance.now() - last),
-      alive: !stage?.gl.getContext().isContextLost(),
-      cam: cam?.position.toArray().map((x) => Math.round(x * 10) / 10),
-      colors: count(main),
-      overlay: count(overlay),
-      calls: n?.calls,
-      tri: n?.triangles,
-      trace: trace.splice(0),
-      pursuit: pursuit.splice(0),
-      maxWait,
-      rewind,
-      heavy: heavy.splice(0),
-      gap,
-      title: document.querySelector('#task')?.textContent,
-      notices: document.getElementById('notice')?.textContent?.slice(0, 50),
-      recapped: !!document.querySelector('.recap'),
-    }
-  }
-}
 const click = (i, selector) => ([0, 3].includes(i) ? pages[i].click(selector) : pages[i].tap(selector))
 const snap = async (i, key) =>
   pages[i].screenshot({ path: dir + '/' + key + '-' + i + '.jpg', quality: 86, timeout: 30000 })
@@ -292,25 +56,38 @@ async function enter(i) {
   })
   p.on('crash', () => errors.push([i, 'Page crashed']))
   p.on('console', (m) => {
-    if (/^(Stall|City warm-up|THREE.WebGLProgram|WebGL: INVALID)/.test(m.text()))
+    if (/^(THREE.WebGLProgram: Shader Error|WebGL: INVALID)/.test(m.text())) errors.push([i,m.text().slice(0,250)])
+    if (/^(Stall|Input pause|First city|City warm-up|THREE.WebGLProgram|WebGL: INVALID)/.test(m.text()))
       console.log(i, m.text().slice(0, 300))
   })
+  if (process.env.TRACE_CITY === '1') {
+    p.on('console',m=>{ if(m.text().startsWith('Budget:')) console.log(i,m.text()) })
+    await p.addInitScript(()=>{ window.cityProfiler=true })
+  }
   if (process.env.TRACE_GL === '1') {
     p.on('console', (m) => {
       if (m.text().startsWith('Budget:')) console.log(i, m.text())
     })
     await p.addInitScript(() => {
+      window.glProfiler=true
       const C = WebGL2RenderingContext.prototype,
         log = (...x) => console.debug('Budget:', Math.round(performance.now()), ...x)
       const tags = new WeakMap()
       const shader = C.shaderSource
       C.shaderSource = function (obj, source) {
-        tags.set(obj, source.match(/#define SHADER_TYPE (\w+)/)?.[1] || '?')
+        const type = source.match(/#define SHADER_TYPE (\w+)/)?.[1] || '?'
+        const variant = [...source.matchAll(/^#define (USE_\w+|DOUBLE_SIDED|FLAT_SHADED|OPAQUE)\b/gm)]
+          .map(m=>m[1].replace('USE_','')).join('.')
+        tags.set(obj, type + '/' + variant + '/' + source.length)
+        if (!window.extLogged) {
+          log('Parallel compile', !!this.getExtension('KHR_parallel_shader_compile'))
+          window.extLogged = true
+        }
         return shader.call(this, obj, source)
       }
       const attach = C.attachShader
       C.attachShader = function (program, shader) {
-        tags.set(program, tags.get(shader))
+        tags.set(program, (tags.get(program) || '') + tags.get(shader) + ' ')
         return attach.call(this, program, shader)
       }
       for (const op of [
@@ -324,7 +101,24 @@ async function enter(i) {
         'getActiveAttrib',
         'useProgram',
         'texImage2D',
+        'texSubImage2D',
+        'getParameter',
+        'getExtension',
+        'getActiveUniforms',
+        'drawElementsInstanced',
+        'drawArraysInstanced',
+        'getAttribLocation',
+        'shaderSource',
+        'uniformMatrix4fv',
         'texStorage2D',
+        'copyTexSubImage2D',
+        'copyTexImage2D',
+        'pixelStorei',
+        'generateMipmap',
+        'clear',
+        'clearColor',
+        'viewport',
+        'scissor',
         'bindFramebuffer',
         'bindBuffer',
         'drawElements',
@@ -343,7 +137,7 @@ async function enter(i) {
           const start = performance.now()
           const r = method.apply(this, args)
           const dt = Math.round(performance.now() - start)
-          if (dt > 60) log(op, tags.get(args[0]), dt)
+          if (dt > 60) log(op, op==='getParameter'?args[0]:tags.get(args[0]), dt)
           return r
         }
       }
@@ -362,9 +156,11 @@ async function enter(i) {
       }).observe({ type: 'longtask' })
     })
   }
-  await p.addInitScript(() => {
+  await p.addInitScript(([slot, asyncRead]) => {
+    window.asyncRead = asyncRead
+    if(slot>=0) window.imageSlot=slot
     localStorage.setItem('kvs.settings', JSON.stringify({ low: true, music: 0, voices: 0, effects: 0 }))
-  })
+  },[process.env.STAGGER==='1' || process.env.ASYNC_SAMPLE==='1' ? i : -1, process.env.ASYNC_SAMPLE === '1'])
   await p.goto(origin + '/?seed=' + seed + (code ? '&room=' + code : ''), { waitUntil: 'domcontentloaded' })
   await p.waitForFunction(() => document.body.dataset.models === '6')
   await p.evaluate(install, route)
@@ -455,7 +251,7 @@ try {
     )
     for (const [i, r] of rows.entries()) {
       const problem =
-        !r.alive || !r.cam?.every(Number.isFinite) || Math.max(r.colors, r.overlay) <= 7 || r.age > 9500
+        !r.alive || !r.cam?.every(Number.isFinite) || Math.max(r.colors, r.overlay) <= 7 || r.age > 9500 || r.pictureAge > 4000
       const w = warnings[i]
       if (!problem) {
         w.count = 0
@@ -478,7 +274,15 @@ try {
           gap,
           'inputs',
           rows.map((x) => x.maxWait),
+          'slowest test read (ms)', Math.max(...log.flat().map(r=>r.readback||0)),
         )
+        console.log('First ride position error (metres)', rows.map(r=>r.firstSeatError))
+        assert(rows.every(r=>r.firstSeatError < .001), 'First frame should start in the actual van')
+        assert(rows.every(r=>r.hall === 0), 'A cold start 700 m from the hall must not construct its indoor karts')
+        if (process.env.ASYNC_SAMPLE === '1') {
+          console.log('Completed picture checks', rows.map(r => r.probes))
+          assert(rows.every(r => r.probes >= 5 && r.pictureAge < 4000 && Math.max(r.colors,r.overlay)>7))
+        }
         assert(
           rows.every((r) => r.gap < 2600 && r.maxWait < 2000),
           'Interrupted driver input',
@@ -511,7 +315,9 @@ try {
             'A player could not attempt all three sweeps',
           )
           assert(
-            rows.every((x) => x.active && !x.caught.some(Boolean)),
+            // A one-browser profiling run still has five AI opponents. Only
+            // the seats driving this timed input trace have guaranteed taps.
+            rows.every((x) => x.active && !x.caught.slice(0, pages.length).some(Boolean)),
             'An escape failed during simultaneous checks',
           )
         }
@@ -586,6 +392,7 @@ try {
   await Promise.allSettled(pages.map((_, i) => snap(i, 'issue')))
   throw e
 } finally {
+  clearInterval(heartbeat)
   await writeFile(dir + '/run.json', JSON.stringify({ route, errors, log }))
   await browser.close()
 }

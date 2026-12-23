@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { practice } from '../shared/festival'
 import create from '../src/festival/pottery'
-import { layout } from '../src/festival/pottery-ui'
+import { fireButton, layout } from '../src/festival/pottery-ui'
 import { bands, Clay, radius, sculpt } from '../src/festival/pottery-models'
 import { horizon } from '../src/festival/pottery-art'
 import type { ViewFrame } from '../src/festival/view'
@@ -9,6 +9,7 @@ import type { PotteryState } from '../shared/festival/pottery'
 import { Mesh } from 'three'
 import pottery, {
   currentPiece,
+  canFire,
   leaders,
   pieceAt,
   pressTime,
@@ -52,6 +53,68 @@ function studio(seed = 7) {
 }
 
 describe('Kiln It • the wheel', () => {
+  it('earns a quick fire with two centred bands and trades away the star and stamp points', () => {
+    const { p, shape, command, tick } = studio()
+    expect(canFire(p)).toBe(false)
+    shape()
+    const pts = p.quality
+    expect(canFire(p)).toBe(true)
+    command('fire:1')
+    expect(p.made).toBe(0)
+    for (let i = 0; i < 30; i++) command('fire:0')
+    command('stamp:0')
+    expect(p).toMatchObject({ made: 1, stars: 0, quality: pts, band: 4, rushed: true })
+    tick(showTime + 100)
+    expect(p.rushed).toBeUndefined()
+    shape()
+    command('fire:0')
+    expect(p.made).toBe(1)
+    command('fire:1')
+    expect(p.made).toBe(2)
+  })
+  it('does not let rough work, a missed stamp or a frozen seat cash in a quick fire', () => {
+    const { m, a, p, shape, command, onMark } = studio()
+    shape()
+    p.exact = 4
+    command('fire:0')
+    expect(p.made).toBe(0)
+    p.exact = 5
+    expect(canFire(p)).toBe(true)
+    a.locked = true
+    command('fire:0')
+    expect(p.made).toBe(0)
+    a.locked = false
+    m.elapsed = p.at
+    command('stamp:0')
+    expect(p.misses).toBe(1)
+    command('fire:0')
+    expect(p.made).toBe(0)
+    onMark()
+    expect(p.made).toBe(1)
+    expect(p.stars).toBe(0)
+  })
+  it('rewards a timed gold stamp with a faster next wheel and drops that pace after rushing', () => {
+    const gold = studio(), fast = studio()
+    gold.shape()
+    fast.shape()
+    gold.onMark()
+    fast.command('fire:0')
+    for (const game of [gold, fast]) {
+      game.tick(showTime + 50)
+      game.pull()
+      game.tick(100)
+    }
+    expect(Math.abs(gold.p.r[0] - 50)).toBeGreaterThan(Math.abs(fast.p.r[0] - 50))
+    for (const game of [gold, fast]) {
+      game.shape()
+      game.command('fire:1')
+      game.tick(showTime + 50)
+      game.pull()
+      game.tick(100)
+    }
+    expect(gold.p.r).toEqual(fast.p.r)
+    expect(gold.p.stars).toBe(1)
+  })
   it('takes pressure off before reversing a hard squeeze and settles to a stop without drifting', () => {
     const { a, p, tick, target } = studio()
     const push = -Math.sign(target() - 50)
@@ -105,19 +168,22 @@ describe('Kiln It • the wheel', () => {
     snapshot.crew[0].r[0] = 100
     expect(p.r[0]).not.toBe(100)
   })
-  it('gives everyone the same shuffled set of 13 sculptures before repeating', () => {
+  it('gives everyone the same shuffled set of 17 sculptures and rotates glazes on return visits', () => {
     const starts = new Set<string>()
+    const glazes = new Set<number>()
     for (let seed = 40; seed < 440; seed += 7) {
       const { d } = studio(seed)
-      const shapes = Array.from({ length: 13 }, (_, i) => pieceAt(d.seed, i))
+      const shapes = Array.from({ length: 17 }, (_, i) => pieceAt(d.seed, i))
+      for (const q of shapes) glazes.add(q.glaze)
       starts.add(shapes[0].name)
-      expect(new Set(shapes.map((s) => s.id)).size).toBe(13)
+      expect(new Set(shapes.map((s) => s.id)).size).toBe(17)
       for (const p of shapes) {
         expect(p.shape.every((v) => v > 5 && v < 99 && Math.abs(v - 50) > 10)).toBe(true)
       }
       expect(shapes[2]).toEqual(pieceAt(d.seed, 2))
     }
     expect(starts.size).toBeGreaterThan(7)
+    expect(glazes.size).toBeGreaterThan(2)
   })
   it('treats pulls as goals, moves over time, then latches only a settled band', () => {
     const { p, a, tick, command, pull, target } = studio()
@@ -178,10 +244,12 @@ describe('Kiln It • the wheel', () => {
   })
   it('lets the keyboard finish every profile across room tick rates and impairment', () => {
     for (const step of [17, 50, 80]) {
-      const { a, p, tick, target, onMark } = studio()
+      const { a, p, m, tick, target, onMark } = studio()
+      // Exercise a full catalogue even if slower room ticks span two rounds.
+      m.duration *= 2
       a.edge = -1
       a.impairment = 1
-      for (let n = 0; n < 13; n++) {
+      for (let n = 0; n < 17; n++) {
         for (let band = 0; band < 3; band++) {
           a.pad.steer = Math.sign(target() - 50)
           for (let ms = 0; ms < 1500 && p.band === band; ms += step) tick(step, step)
@@ -250,6 +318,23 @@ describe('Kiln It • the wheel', () => {
 })
 
 describe('Kiln It • a race to the last pot', () => {
+  it('gives a bot at the bell the same earned shortcut and deadline as a human', () => {
+    const { p, a, m, tick, shape, command } = studio()
+    shape()
+    a.bot = true
+    m.elapsed = m.duration - 360
+    p.at = m.elapsed - 300
+    tick(50)
+    expect(p.made).toBe(1)
+    expect(p.rushed).toBe(true)
+    const late = studio()
+    late.shape()
+    late.m.elapsed = late.m.duration
+    late.command('fire:0')
+    expect(late.p.made).toBe(0)
+    command('fire:1')
+    expect(p.made).toBe(1)
+  })
   it('keeps number made ahead of stars, precision, last completion and the final draw', () => {
     const { m, d } = studio()
     d.crew.forEach((p, i) =>
@@ -318,6 +403,49 @@ describe('Kiln It • a race to the last pot', () => {
 })
 
 describe('Kiln It • client', () => {
+  it.each([[320, 513], [390, 796], [568, 272], [1366, 720]])(
+    'has distinct stamp and quick fire targets at %i × %i', (w, h) => {
+      const { p, d, m, shape } = studio()
+      shape()
+      const view = create()
+      const sent: string[] = []
+      const f = {
+        w, h, touch: true, time: m.elapsed, me: 0, event: { data: d },
+        send: (c: string) => sent.push(c), sound: () => {},
+      } as unknown as ViewFrame<PotteryState>
+      const bar = layout(w, h).bar
+      const b = fireButton(bar)
+      expect(Math.min(b.w, b.h)).toBeGreaterThanOrEqual(44)
+      view.pointer!(f, { id: 1, type: 'down', x: b.x + b.w / 2, y: b.y + b.h / 2 })
+      expect(sent).toEqual(['fire:0'])
+      f.time += 250
+      view.pointer!(f, { id: 2, type: 'down', x: bar.x + bar.w * 0.87, y: b.y + b.h / 2 })
+      expect(sent.at(-1)).toBe('stamp:0')
+      f.time += 250
+      view.key!(f, 'KeyE', true)
+      expect(sent.at(-1)).toBe('fire:0')
+      p.misses++
+      f.time += 250
+      view.key!(f, 'KeyE', true)
+      expect(sent).toHaveLength(3)
+      view.dispose!()
+    },
+  )
+  it('uses new glaze designs and gilds a star without mutating the matched profile', () => {
+    const clay = new Clay(true)
+    const item = pieceAt(3, 0)
+    function coat(glaze: number, gilded = false) {
+      clay.update({ ...item, glaze }, item.shape, 1, 4, 0, gilded)
+      return clay.geo.getAttribute('color').array.slice()
+    }
+    const enamel = coat(0)
+    const shape = clay.geo.getAttribute('position').array.slice()
+    for (const v of [coat(1), coat(2), coat(0, true)]) {
+      expect(v.some((c, i) => c !== enamel[i])).toBe(true)
+    }
+    expect(clay.geo.getAttribute('position').array).toEqual(shape)
+    clay.dispose()
+  })
   it('keeps both hand controls and every band of the clay on the playable canvas', () => {
     for (const [w, h] of [
       [320, 480],
@@ -332,7 +460,7 @@ describe('Kiln It • client', () => {
       expect(l.bar.h - 12).toBeGreaterThanOrEqual(44)
       expect(l.bar.button - 8).toBeGreaterThanOrEqual(44)
       expect(l.bar.y + l.bar.h).toBeLessThan(h)
-      for (let i = 0; i < 13; i++) {
+      for (let i = 0; i < 17; i++) {
         const piece = pieceAt(i, 0)
         for (const [k, y] of bands.entries()) {
           const x = radius(piece.shape[k]) * l.scale
@@ -345,6 +473,14 @@ describe('Kiln It • client', () => {
       }
     }
   })
+  it.each([[320, 520], [390, 796], [568, 272], [1360, 762]])(
+    'keeps the followed sculpture and its score above the gallery at %i × %i',
+    (w, h) => {
+      const l = layout(w, h, true)
+      expect(l.base).toBeLessThan(h - 113)
+      if (!l.wide) expect(l.bar.y + l.bar.h).toBeLessThan(h - 116)
+    },
+  )
   it('bounds rapid drags, releases arrows and treats tap and Space as the same stamp', () => {
     const { d, p } = studio()
     const server: string[] = [],
@@ -403,7 +539,7 @@ describe('Kiln It • client', () => {
   it('reuses the surface across pulls and builds separate final additions for each glazed shape', () => {
     const clay = new Clay(true)
     const positions = clay.geo.getAttribute('position')
-    for (let i = 0; i < 13; i++) {
+    for (let i = 0; i < 17; i++) {
       const q = pieceAt(i, 0)
       clay.update(q, q.shape, 1, 3)
       expect(clay.geo.getAttribute('position')).toBe(positions)

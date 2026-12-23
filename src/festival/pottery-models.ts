@@ -20,7 +20,7 @@ const coral = 0xe94745,
   blue = 0x196bae
 const glazes = [
   0x188d94, 0x71bcaf, 0x9e6dd7, 0xb55a36, 0xfffbdf, 0xdb4536, 0xfff1c9, 0x288ac4, 0xffbd98, 0x192c46,
-  0x83a3b2, 0xf8b267, 0xffedbe,
+  0x83a3b2, 0xf8b267, 0xffedbe, 0xa85c34, 0x2994bd, 0x91ae31, 0x44aa63,
 ]
 
 // Both the revolved surface and the aiming guide use this profile. The
@@ -45,7 +45,7 @@ const amber = new T.Color(gold),
   red = new T.Color(coral),
   ocean = new T.Color(blue)
 const enamel = glazes.map((v) => new T.Color(v))
-function pigment(id: number, y: number, a: number, out: T.Color) {
+function pigment({ id, glaze }: Recipe, y: number, a: number, out: T.Color, gilded: boolean) {
   const facing = cos(a)
   out.copy(enamel[id])
   if (id === 6 || id === 12) {
@@ -56,6 +56,8 @@ function pigment(id: number, y: number, a: number, out: T.Color) {
   } else if (id === 8) {
     if (y > 0.73 + 0.065 * cos(12 * a) + 0.017 * sin(24 * a) || y < 0.17) out.copy(ivory)
     if (y > 0.22 && y < 0.37 && sin(18 * a) > 0.6) out.copy(red)
+  } else if (id === 15) {
+    out.lerp(ivory, 0.11 * (1 + cos(a * 9)))
   } else if (id === 4) {
     if (y < 0.27) out.copy(ivory)
   } else {
@@ -65,6 +67,17 @@ function pigment(id: number, y: number, a: number, out: T.Color) {
   }
   if (y < 0.046 || y > 0.966 || (y > 0.095 && y < 0.115)) out.copy(amber)
   if (y > 0.935 && y < 0.95) out.copy(ivory)
+  // A different hand-painted border on each order. The final foil is
+  // reserved for a centred stamp, so it stays off the sample in the corner.
+  if (y > 0.115 && y < 0.254) {
+    const v = y - 0.184
+    if (!glaze && abs(v) < 0.029 && cos(14 * a) > 0.46) out.copy(red)
+    if (glaze === 1 && abs(v - sin(9 * a) * 0.032) < 0.016) out.copy(ocean)
+    if (glaze === 2 && abs(v) < 0.049 * abs(sin(9 * a))) out.copy(ivory)
+  }
+  if (gilded && (y > 0.89 + 0.035 * cos(a * 16) || y < 0.103)) {
+    out.copy(amber).lerp(ivory, 0.2 * (1 + sin(14 * a)))
+  }
 }
 
 // A single indexed, open-topped lathe. The grid wraps around the seam and
@@ -100,8 +113,8 @@ export class Clay {
     this.geo.setIndex(faces)
     this.mesh.frustumCulled = false
   }
-  update(recipe: Recipe, s: Profile, coated: number, selected: number, force = 0) {
-    const { height: h, id } = recipe,
+  update(recipe: Recipe, s: Profile, coated: number, selected: number, force = 0, gilded = false) {
+    const { height: h } = recipe,
       outer = this.outer,
       n = this.x.length
     const c = new T.Color(),
@@ -142,7 +155,7 @@ export class Clay {
         c.copy(wet).lerp(light, 0.19 + 0.085 * sin(y * 138 + 0.21 * sin(a)))
         if (active) c.lerp(light, 0.87)
         if (mix) {
-          pigment(id, y, a, paint)
+          pigment(recipe, y, a, paint, gilded)
           c.lerp(paint, mix)
         }
         if ((31 * i + 223 * j) % 139 === 30) c.lerp(dark, 0.19)
@@ -227,7 +240,7 @@ function wings(g: Part, c: number, r: number, y: number, flap: number) {
 function eyes(g: Part, shape: Profile, h: number, level: number, id: number) {
   const face = widthAt(shape, level)
   const x = Math.min(0.212, face * 0.37)
-  const goofy = id === 2 || id === 8 || id === 10
+  const goofy = id === 2 || id === 8 || id === 10 || id === 16
   const stern = id === 0 || id === 5 || id === 11
   for (const d of [-1, 1]) {
     const y = level * h + (goofy ? 0.047 : 0.012) * d,
@@ -489,6 +502,98 @@ export function sculpt(recipe: Recipe) {
         tube(stamp, ink, 0.322 * sin((j * tau) / 6), h + 0.167, 0.322 * cos((j * tau) / 6), 0.023, 0.289)
       tube(stamp, coral, 0, h + 0.362, 0, 0.41, 0.216, 0.13)
       ball(stamp, gold, 0, h + 0.483, 0, 0.087)
+      break
+    case 13: // Matrimoose. Broad velvet antlers with three tines apiece.
+      bow(body, 0, 0.267 * h, widthAt(shape, 0.267) + 0.04)
+      ball(body, 0xe4aa6a, 0, y, z + 0.041, 0.333, 0.178, 0.182)
+      for (const d of [-1, 1]) {
+        ball(body, plum, d * 0.142, y + 0.018, z + 0.193, 0.053, 0.064, 0.031)
+        const ear = widthAt(shape, 0.74)
+        ball(body, 0x773822, d * ear, 0.75 * h, 0, 0.158, 0.313, 0.109).rotation.z = -d * 0.93
+        ball(body, rose, d * ear, 0.76 * h, 0.066, 0.098, 0.212, 0.063).rotation.z = -d * 0.93
+        const x = lip * 0.67
+        line(stamp, 0x633029, [d * x, h - 0.085, 0.48 * lip], [d * (x + 0.206), h + 0.248, 0.23], 0.069)
+        ball(stamp, 0x7c4130, d * (x + 0.368), h + 0.248, 0.23, 0.369, 0.136, 0.092)
+        for (let k = 0; k < 3; k++) {
+          const sx = x + 0.166 + 0.199 * k
+          const tip = [d * (sx + 0.09 * k), h + 0.497 + (k === 1 ? 0.115 : 0), 0.211]
+          line(stamp, 0x7c4130, [d * sx, h + 0.253, 0.23], tip, 0.066)
+          ball(stamp, 0xf2bd79, tip[0], tip[1], tip[2], 0.07)
+        }
+      }
+      break
+    case 14: { // A mug of cocoa with a marshmallow wedding party.
+      const cocoa = 0x632c21
+      tube(body, cocoa, 0, h - 0.074, 0, lip - 0.07, 0.052)
+      band(body, blue, r + 0.291, h * 0.568, 0, 0.42, 0.234).scale.y = 0.524
+      ball(body, blue, r + 0.285, h * 0.842, 0, 0.129, 0.125, 0.104)
+      moustache(body, y, z + 0.059)
+      bow(body, 0, 0.301 * h, widthAt(shape, 0.301) + 0.051, gold)
+      for (const d of [-1, 1]) {
+        const sweet = new T.Group()
+        stamp.add(sweet)
+        sweet.position.set(d * 0.293, h + 0.112, 0.076)
+        sweet.rotation.z = d * 0.239
+        tube(sweet, white, 0, 0, 0, 0.23, 0.438)
+        for (const s of [-1, 1]) ball(sweet, ink, 0.081 * s, 0.036, 0.211, 0.031, 0.043, 0.032)
+        ball(sweet, rose, 0, -0.052, 0.219, 0.041, 0.025, 0.026)
+        if (d === 1) flower(sweet, 0.117, 0.2, 0.111, 0.093, coral)
+        else {
+          tube(sweet, ink, 0, 0.228, 0, 0.263, 0.036)
+          tube(sweet, ink, 0, 0.32, 0, 0.158, 0.162)
+        }
+      }
+      for (let j = 0; j < 14; j++) {
+        const a = j * tau / 14
+        ball(stamp, j % 3 ? cream : rose, 0.717 * sin(a), h - 0.022, 0.717 * cos(a), 0.108, 0.078, 0.112)
+      }
+      break
+    }
+    case 15: { // A pickle with a pearl necklace and a scalloped bridal veil.
+      ball(body, coral, 0, y, z + 0.035, 0.139, 0.074, 0.069)
+      for (let j = 0; j < 12; j++) {
+        const a = (j - 5.5) * 0.194
+        const v = 0.344 - 0.045 * cos(a * 1.6)
+        const pearl = widthAt(shape, v) + 0.027
+        ball(body, white, pearl * sin(a), v * h, pearl * cos(a), 0.061)
+      }
+      for (let j = -4; j <= 4; j++) {
+        const a = j * 0.414
+        const x = sin(a) * (r + 0.079)
+        const veil = ball(stamp, 0xdff7ff, x * 0.884, h * 0.651, -cos(a) * r, 0.231, h * 0.391, 0.181)
+        veil.rotation.z = x * 0.214
+        ball(stamp, white, x, h * 0.29, -cos(a) * r, 0.213, 0.158, 0.168)
+        flower(stamp, lip * sin(a), h + 0.052, lip * cos(a), 0.139, j % 2 ? 0xe97196 : cream)
+      }
+      bow(stamp, 0, h + 0.216, 0.07, 0xd52c6c)
+      break
+    }
+    case 16: { // A frog prince in a bow tie, with three webbed toes per foot.
+      bow(body, 0, 0.271 * h, widthAt(shape, 0.271) + 0.045, ink)
+      for (let j = -9; j <= 9; j++) {
+        const x = j * 0.046
+        const v = y - 0.047 + 0.31 * x * x
+        const radius = widthAt(shape, v / h)
+        ball(body, plum, x, v, sqrt(radius * radius - x * x), 0.037, 0.027, 0.032)
+      }
+      ball(body, rose, 0.107, y - 0.118, widthAt(shape, (y - 0.111) / h) + 0.026, 0.064, 0.107, 0.054).rotation.z = 0.42
+      for (const d of [-1, 1]) {
+        ball(body, 0x369a55, d * (base - 0.064), 0.258, 0.06, 0.296, 0.323, 0.354)
+        for (let j = -1; j <= 1; j++) {
+          const x = d * (base - 0.099 + j * 0.112)
+          ball(body, 0x68bc36, x, 0.088, 0.406, 0.083, 0.073, 0.223)
+          ball(body, 0xd4de42, x, 0.09, 0.601, 0.081)
+        }
+      }
+      tube(stamp, gold, 0, h + 0.026, 0, lip, 0.112)
+      for (let j = 0; j < 7; j++) {
+        const a = j * tau / 7
+        const x = 0.455 * sin(a), z = 0.455 * cos(a)
+        tube(stamp, gold, x, h + 0.202, z, 0.199, 0.321, 0.09)
+        ball(stamp, j % 2 ? 0xc92251 : 0x36c9d4, x, h + 0.365, z, 0.079)
+      }
+      break
+    }
   }
   batch(body)
   batch(stamp)

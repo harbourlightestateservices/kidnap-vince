@@ -9,12 +9,14 @@ import {
   halfCone,
   jailTurn,
   keyRacks,
+  visitorLine,
   type Jailer,
 } from '../shared/jail'
 import { prefs } from './audio'
 import { box, ball, group, ring, tube, pools } from './art'
 import { plate, finish, metal, cream, amber, glass } from './town'
 import { StreetPerson } from './street-people'
+import { deliveryFixtures, pickupFrontage } from './jail-delivery'
 
 const teal = 0x317578,
   navy = 0x21374a,
@@ -60,8 +62,7 @@ function fittings(root: T.Group, g: T.Group) {
   for (const [x, z, width, tint] of [
     [8, -135.35, 2.8, orange],
     [16, -135.35, 3.6, mint],
-    [8, -146.82, 2.38, yellow],
-    [12.5, -146.82, 2.38, yellow],
+    ...keyRacks.map((q) => [q.x, -146.82, 2.08, yellow]),
     [16, -146.82, 2.4, 0x8dcdff],
     [23, -143.48, 2.8, yellow],
   ]) {
@@ -144,7 +145,7 @@ function fittings(root: T.Group, g: T.Group) {
   plate(root, 'HOLDING', 23.68, 1.92, -147.84, 1.54, 0.39, 0, '#24485e', '#ffd479')
   plate(root, '01    DISPATCH    ›', 6.27, 1.45, -138.8, 2.9, 0.43, pi / 2, '#ff9949', '#132b40')
   plate(root, '‹    KEY CONTROL', 6.27, 1.45, -143.65, 2.9, 0.43, pi / 2, '#19344a', '#ffe5a0')
-  plate(root, '‹    WAY OUT', 25.73, 1.45, -138.8, 2.9, 0.43, -pi / 2, '#17534c', '#baffdf')
+  plate(root, '‹    EXIT', 25.73, 1.45, -136.92, 2.41, 0.43, -pi / 2, '#17534c', '#baffdf')
   plate(root, 'BLOCK    C    ›', 25.73, 1.45, -143.5, 2.9, 0.43, -pi / 2, '#f2b957', '#152b40')
   // Layered duty board, roster, hanging key checklist, analog clock.
   box(g, graphite, 11.6, 1.87, -134.09, 3.16, 1.9, 0.17)
@@ -193,6 +194,7 @@ function buildBlock(scene: T.Scene) {
     }
     for (const y of [3.42, 3.62]) tube(g, metal, 16 + d * 9.79, y, -141, 0.069, 14).rotation.x = pi / 2
     for (const z of [-146, -141, -136]) {
+      if (d === 1 && z === -141) continue
       box(g, navy, 16 + d * 9.93, 2.54, z, 0.145, 1.26, 3.16)
       box(g, 0x6387a1, 16 + d * 9.83, 2.54, z, 0.081, 1.06, 2.96)
       for (let m = 0; m < 6; m++) {
@@ -250,6 +252,10 @@ function buildBlock(scene: T.Scene) {
     box(g, cream, 16 + d * 0.77, 1.2, -134.42, 1.18, 0.09, 0.15)
   }
   const fittingsSet = fittings(root, g)
+  box(g, mint, 16, 0.027, visitorLine, 19.4, 0.012, 0.07)
+  plate(root, 'VISITORS', 12.05, 0.037, visitorLine + 0.5, 2.32, .52, 0, '#155b57', '#d1fff6').rotation.x = -pi/2
+  plate(root, 'VISITORS', 19.1, 0.037, visitorLine + 0.5, 2.32, .52, 0, '#155b57', '#d1fff6').rotation.x = -pi/2
+  const delivery = deliveryFixtures(root, g)
   finish(g, false)
   finish(lights, false)
   finish(backup, false)
@@ -282,14 +288,16 @@ function buildBlock(scene: T.Scene) {
   ])
   plate(root, 'C  /  HOLDING', 23, 3.47, -144.32, 5.84, 0.52, 0, '#183245', '#ffbc4c')
   plate(root, 'EXIT', 16, 3.11, -134.19, 2.1, 0.49, pi, '#186053', '#bcffe3')
+  for (const side of [-1,1])
+    plate(root, 'PUSH', 16+side*.227, 1.51, -134.394, .345, .149, pi, '#17384a', '#bbffe4', 192)
   plate(root, 'INTERCOM', 8, 2.42, -134.26, 2.36, 0.43, pi, '#f9a24a', '#152936')
   plate(root, 'INTERCOM', 8, 2.96, -134.97, 1.82, 0.41, pi / 2, '#f9a24a', '#152937')
-  keyRacks.forEach((q, i) => plate(root, 'KEYS   /   ' + (i ? 'B' : 'A'), q.x, 2.7, -147.59, 2, 0.43))
+  keyRacks.forEach((q, i) => plate(root, 'RACK   /   ' + 'ABC'[i], q.x, 2.7, -147.59, 2, 0.43))
   const key = group(root)
   ring(key, amber, 0, 0.14, 0, 0.136, 0.04)
   box(key, amber, 0, -0.2, 0, 0.068, 0.46, 0.086)
   for (const dy of [-0.3, -0.415]) box(key, amber, 0.059, dy, 0, 0.17, 0.061, 0.08)
-  plate(key, 'CELL', 0.24, 0.14, 0, 0.35, 0.14, 0, '#ffc44e', '#152937')
+  plate(key, 'CELL', 0.325, 0.14, 0, 0.35, 0.14, 0, '#ffc44e', '#152937')
   const slider = group(root, cellDoor.x, 0, cellDoor.z + 0.08)
   bars(slider, 0, 0, 2)
   box(slider, amber, -0.84, 1.14, 0.063, 0.31, 0.38, 0.115)
@@ -300,6 +308,7 @@ function buildBlock(scene: T.Scene) {
   const openLight = box(root, mint, 23, 3.096, -144.26, 1.85, 0.078, 0.092)
   return {
     ...fittingsSet,
+    delivery,
     lights,
     backup,
     shell,
@@ -329,6 +338,7 @@ function guard(root: T.Group, id: number) {
       opacity: 0.44,
       transparent: true,
       side: T.DoubleSide,
+      forceSinglePass: true,
       depthWrite: false,
     }),
   )
@@ -367,17 +377,21 @@ function guard(root: T.Group, id: number) {
 export class JailView {
   private frontage: T.Group
   private block?: ReturnType<typeof buildBlock>
+  private bay?: T.Group
   constructor(private scene: T.Scene) {
     this.frontage = roadside(scene)
   }
-  update(w: World, now: number) {
+  update(w: World, now: number, actors?: T.Group[]) {
     const j = w.jail,
       at = jailTurn(w)
+    if (w.city && !this.bay) this.bay = pickupFrontage(this.frontage)
+    if (this.bay) this.bay.visible = !!w.city
     this.frontage.visible = !j
     this.frontage.position.set(at.x, 0, at.z - 6.48)
     if (this.block) this.block.root.visible = !!j
     if (!j) return
     const block = (this.block ??= buildBlock(this.scene))
+    block.delivery(w, j, now, actors, prefs.motion)
     const time = prefs.motion ? 0 : now - j.started
     const dark = j.darkUntil > now
     block.shell.color.setHex(dark ? 0x7895b9 : 0xffffff)

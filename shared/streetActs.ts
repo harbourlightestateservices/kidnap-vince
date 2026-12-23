@@ -117,6 +117,21 @@ export function streetCorner(w: Pick<World, 'voiceSeed'>, index: number) {
   const [venue, x, z] = acts[index].venues[((w.voiceSeed ?? 0) >>> index) & 1]
   return { id: localId + index, venue, x, z }
 }
+// Use the venue as the road destination, then lead the player the last few
+// metres to the person. A solo trip never becomes a vote for that venue.
+export function streetTarget(w: World, i: number) {
+  const c = w.city, k = c?.streetPins?.[i]
+  if (!c || k === undefined || !acts[k]) return
+  const corner = streetCorner(w, k)
+  if (c.personalPins?.[i] === corner.venue) return { ...corner, who: acts[k] }
+}
+const keywords = ['radio weather sleeping rough', 'musician guitar music', 'mime', 'dog biscuit', 'hostel ferry captain']
+const index = acts.map((a, k) =>
+  [a.name, a.role, a.story, keywords[k], 'people locals buskers street acts'].join(' ').toLowerCase())
+export function matchesArtist(k: number, term: string) {
+  const q = term.trim().toLowerCase()
+  return q.length > 1 && !!index[k]?.includes(q)
+}
 export type StreetAct = {
   id: number
   pattern: number[]
@@ -127,8 +142,11 @@ export type StreetAct = {
   repeat: number
   round: number
 }
+// Older saves record an entire visit in met without identifying a player.
+// New nights share only the wallet attempt and a busker's first crew bonus.
 export const metLocal = (c: City, i: number, id: number) =>
-  artist(id) ? !!c.localVisits?.[i]?.includes(id) : !!c.met?.includes(id)
+  !!c.localVisits?.[i]?.includes(id) || (!artist(id) && !!c.met?.includes(id))
+export const triedPocket = (c: City, id: number) => !!c.spentPockets?.includes(id)
 export const beat = 750
 export const demoLength = (a: StreetAct) =>
   a.id === 7101 || a.id === 7102 ? beat * (a.pattern.length + 1) : 0

@@ -1,0 +1,142 @@
+#fp #journey #objectiveHelp {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#objectiveHelp::after {
+  content: '?';
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  font:
+    900 13px/1 'Nunito Sans',
+    sans-serif;
+  border: 1px solid #b4d4df;
+  background: #142b3c;
+  border-radius: 50%;
+  color: #fff4cf;
+}
+#fp #journey #objectiveHelp:focus-visible,
+#fp #journey #objectiveHelp:hover {
+  outline: 2px solid #ffe297;
+  outline-offset: 1px;
+}
+#fp #journey #sideMission:not([hidden]) {
+  position: relative;
+}
+#fp #journey #objectiveHelp:active::after {
+  color: #17283f;
+  background: #ffd24a;
+}
+body.learning #objectiveHelp {
+  display: none;
+}
+.sheet.modal.handbook {
+  width: min(500px, 94vw);
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  gap: clamp(8px, 1.9dvh, 16px);
+  overflow: hidden;
+  color: #112d40;
+  text-align: left;
+}
+.handbook .guideHeading {
+  flex: none;
+}
+.handbook .guideHeading small {
+  text-transform: uppercase;
+  color: #17624e;
+  letter-spacing: 1.4px;
+  font-weight: 900;
+}
+.handbook .guideHeading .online {
+  color: #9c341d;
+}
+.sheet.handbook h2 {
+  font-size: clamp(25px, 4.2dvh, 36px);
+  margin: 2px 0 0;
+}
+.handbook .fieldScroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 3px 4px;
+  scrollbar-width: thin;
+}
+.fieldScroll :is(ul, ol) {
+  margin: 0;
+  padding: 0 1px 10px 23px;
+  font-weight: 700;
+  line-height: 1.42;
+  font-size: clamp(14px, 2dvh, 16px);
+}
+.fieldSteps li::marker {
+  font-weight: 1000;
+  color: #156c67;
+}
+.fieldScroll li + li {
+  margin-top: 7px;
+}
+.handbook details {
+  border-top: 1px solid #102f3f36;
+}
+.handbook summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  list-style: none;
+  font-size: 16px;
+  font-weight: 900;
+}
+.handbook summary::-webkit-details-marker {
+  display: none;
+}
+.handbook summary::after {
+  content: '+';
+  font-size: 20px;
+}
+.handbook details[open] summary::after {
+  content: '−';
+}
+.handbook details[open] summary {
+  color: #126459;
+}
+.handbook :is(summary, .fieldScroll):focus-visible {
+  outline: 2px solid #246796;
+  outline-offset: 1px;
+}
+.handbook > button {
+  flex-shrink: 0;
+}
+@media (max-height: 475px) {
+  .sheet.modal.handbook {
+    padding: 10px 14px;
+    width: min(650px, 94vw);
+  }
+  .handbook .guideHeading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .sheet.handbook h2 {
+    order: -1;
+    font-size: 21px;
+  }
+  .handbook .guideHeading small {
+    font-size: 11px;
+    letter-spacing: 0.5px;
+  }
+}

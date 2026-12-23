@@ -1,6 +1,5 @@
-import { effectsOutput } from '../audio'
-import { effectsContext, prefs } from '../audio'
-import type { Station } from '../../shared/festival/workout-rules'
+import { effectsContext, effectsOutput, prefs } from '../audio'
+import { activeTime, score, stars, type Athlete, type Station } from '../../shared/festival/workout-rules'
 import { cue } from './sports-audio'
 
 // Short envelopes use the game effects volume. A voice ends on its own
@@ -27,10 +26,19 @@ function thud(hz: number, duration: number, delay = 0) {
 
 export class GymAudio {
   private stamp = ''
-  private score = 0
-  update(s: Station, t: number, set: number, total: number) {
-    if ((this.score < 60 && total >= 60) || (this.score < 90 && total >= 90)) cue('bell')
+  private score?: number
+  private marks = 0
+  update(s: Station, t: number, set: number, p: Athlete) {
+    // Unfinished combinations can still lose points up to the buzzer.
+    const partial = s.type === 'box' && p.plan !== 'pro' && p.points[set] < 25 && t < activeTime
+    const total = score(p) - (partial ? s.step : 0)
+    const marks = stars(p)
+    if (this.score !== undefined) {
+      if ((this.score < 60 && total >= 60) || (this.score < 90 && total >= 90)) cue('bell')
+      else if (marks > this.marks) cue('pearl')
+    }
     this.score = total
+    this.marks = marks
     const token = [set, s.at, s.type === 'row' ? s.held : s.type === 'wall' ? s.last : 0].join('/')
     if (this.stamp === token) return
     this.stamp = token
@@ -40,7 +48,6 @@ export class GymAudio {
     }
     if (s.type === 'wall' && s.last >= 0 && t - s.at < 795) {
       thud(182, 0.213)
-      if (s.last === 5) cue('pearl')
       return
     }
     if (t - s.at > 380 || s.at < 0) return
@@ -50,7 +57,7 @@ export class GymAudio {
       else thud(s.move === 'A' ? 203 : 154, 0.173, 0.071)
     }
     if (s.type === 'bench') cue(s.slip ? 'bail' : 'weight')
-    if (s.type === 'row') cue(s.last >= 12 ? 'pearl' : 'slip')
+    if (s.type === 'row' && s.last < 15) cue(s.last === 12 && p.plan !== 'pro' ? 'press' : 'slip')
     if (s.type === 'wall') cue('throw')
   }
 }

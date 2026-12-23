@@ -12,7 +12,36 @@ export const homes = [
   { address: '9 Tidal Court', x: 966, z: 445, front: 0.75, arch: 0.25, door: -2.15, side: -1 },
 ] as const
 export type Home = (typeof homes)[number]
+// Optional additions keep saved nights from before the remodel playable.
+export type HousePet = {
+  ears: number
+  stay: number
+  called?: boolean
+  settled?: boolean
+}
+export const pets = [
+  { name: 'Biscuit', dog: true, coat: 0xab693e },
+  { name: 'Earl', dog: false, coat: 0x879098 },
+  { name: 'Moose', dog: true, coat: 0x574039 },
+  { name: 'Nacho', dog: false, coat: 0xd9803e },
+  { name: 'Fig', dog: true, coat: 0xcda568 },
+  { name: 'Toast', dog: false, coat: 0x464151 },
+] as const
+export const sofa = { x: 4.61, z: -20.02 }
+export const petPause = 1.35
+export function nearPet(p: Point, h: Home) {
+  return (
+    p.z > h.z + archZ &&
+    p.z < h.z + doorZ &&
+    Math.hypot(p.x - h.x - h.side * sofa.x, p.z - h.z - sofa.z) < 3.1
+  )
+}
 export type HomeState = {
+  screen?: -1 | 1
+  pet?: HousePet
+  impairment?: number
+  movingFor?: number
+  hushTime?: number
   frontOpen: number
   bedroomOpen: number
   train: number
@@ -27,6 +56,12 @@ export const frontZ = -28.3,
 export const doorWidth = 2.04,
   archWidth = 3.4,
   wall = 5.6
+export const screenWidth = 1.12
+export function archPassage(h: Home, s?: HomeState) {
+  return s?.screen
+    ? { x: h.arch - (s.screen * screenWidth) / 2, width: archWidth - screenWidth }
+    : { x: h.arch, width: archWidth }
+}
 export const runner = { x: 0, z: -12.7, width: 5.6, depth: 2.72 }
 export const frontRunner = { z: -25.5, width: 2.38, depth: 4.2 }
 export const doorTask = (i: number) => i === 0 || i === 3
@@ -59,7 +94,10 @@ function canStep(x: number, z: number, h: Home, r: Bedroom) {
     return false
   if (Math.abs(z - doorZ) < 0.34 && (state.bedroomOpen < 0.9 || Math.abs(x - h.door) > doorWidth / 2 - 0.3))
     return false
-  if (Math.abs(z - archZ) < 0.35 && Math.abs(x - h.arch) > archWidth / 2 - 0.3) return false
+  if (Math.abs(z - archZ) < 0.35) {
+    const gap = archPassage(h, state)
+    if (Math.abs(x - gap.x) > gap.width / 2 - 0.3) return false
+  }
   // Leave room for the opened leaves and the side furniture.
   if (z > frontZ && z < frontZ + doorWidth && Math.abs(x - (h.front - h.side)) < 0.26) return false
   if (z > doorZ && z < doorZ + doorWidth && Math.abs(x - (h.door - h.side)) < 0.26) return false
@@ -110,7 +148,7 @@ export function homeWaypoint(h: Home, p: Point, target: Point, r: Bedroom) {
   let aim = target
   const portals = [
     [h.front, frontZ],
-    [h.arch, archZ],
+    [archPassage(h, r.home).x, archZ],
     [h.door, doorZ],
   ]
   if (end < z) portals.reverse()

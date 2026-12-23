@@ -26,6 +26,11 @@ export class RoomClock {
     return this.time + elapsed - Math.min(this.ahead, elapsed * 0.02)
   }
 
+  freeze(at: number) {
+    this.sync(this.read(at), 0, at)
+    this.samples.length = 0
+  }
+
   sync(now: number, speed: number, received: number) {
     const delay = this.samples.length ? Math.min(...this.samples) * 0.5 : 0
     const target = now + delay * speed

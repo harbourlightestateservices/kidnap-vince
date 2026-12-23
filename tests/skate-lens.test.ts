@@ -3,7 +3,7 @@ import { it, expect } from 'vitest'
 import { practice } from '../shared/festival/index'
 import { names } from '../shared/data'
 import skate from '../shared/festival/skate'
-import { groundAt, hitWall } from '../shared/festival/park-layout'
+import { groundAt, hitWall, surfaces } from '../shared/festival/park-layout'
 import { skateRider } from '../src/festival/skate-rider'
 import { Arena } from '../src/festival/sports-art'
 import { actorFor } from './cast-fixture'
@@ -154,3 +154,103 @@ it.each([1, -1])(
     dispose()
   },
 )
+
+it.each([
+  [390, 796],
+  [1280, 720],
+])('keeps the grabbing forearm bent at the cast elbow in first person at %ipx', async (w, h) => {
+  const { p, rider, stage, dispose, pose } = await stageRide(w, h)
+  Object.assign(p, {
+    x: 10,
+    z: 60,
+    air: true,
+    y: 1.6,
+    speed: 8.4,
+    takeoff: 5000,
+    began: 5020,
+    move: 'kick',
+    power: 1,
+    catchAt: 5440,
+  })
+  for (const stance of [1, -1]) {
+    for (const grab of ['Indy', 'Melon', 'Nosegrab', 'Tailgrab']) {
+      Object.assign(p, { stance, grab })
+      pose(5710, true)
+      const back = grab === 'Indy' || grab === 'Tailgrab'
+      const side = back === stance > 0 ? 'R' : 'L'
+      const arm = stage.cam.children[0].children[side === 'R' ? 3 : 1]
+      const elbow = rider.ride.getObjectByName('forearm' + side)!.getWorldPosition(new T.Vector3())
+      expect(arm.scale.y, grab).toBeLessThan(0.48)
+      expect(arm.localToWorld(new T.Vector3(0, -1, 0)).distanceTo(elbow), grab).toBeLessThan(0.025)
+    }
+  }
+  dispose()
+})
+
+it('keeps every wheel above the solid top of the picnic box in both views', async () => {
+  const { p, board, pose, dispose } = await stageRide(390, 796)
+  const box = surfaces.find((q) => q.name === 'Picnic box')!
+  Object.assign(p, { x: -28, z: 1.35, y: 0.61, grind: box.id, railAt: 500 })
+  for (const first of [false, true]) {
+    for (const style of ['50-50', 'Boardslide', 'Nosegrind', '5-0 grind']) {
+      p.style = style
+      p.slide = style === 'Boardslide' ? Math.PI / 2 : 0
+      pose(1200, first)
+      const heights: number[] = []
+      for (const x of [-0.102, 0.102]) {
+        for (const z of [-0.241, 0.241]) {
+          const hub = board.localToWorld(new T.Vector3(x, -0.064, z))
+          heights.push(hub.y - 0.047)
+        }
+      }
+      expect(Math.min(...heights), style).toBeGreaterThanOrEqual(0.609)
+      expect(Math.min(...heights), style).toBeLessThan(0.63)
+    }
+  }
+  dispose()
+})
+
+it.each([1, -1])('pivots the sliding end on the rail in stance %i', async (stance) => {
+  const { p, board, pose, dispose } = await stageRide(1280, 720)
+  const rail = surfaces.find((q) => q.name === 'Flat bar' && q.x === -28)!
+  for (const end of [1, -1]) {
+    Object.assign(p, {
+      x: -28 - 0.4 * end,
+      y: 0.646,
+      z: -21,
+      stance,
+      grind: rail.id,
+      railAt: 500,
+      style: end === 1 ? 'Noseslide' : 'Tailslide',
+      slide: -Math.PI / 2,
+    })
+    for (const first of [false, true]) {
+      pose(1200, first)
+      const pivot = board.localToWorld(new T.Vector3(0, 0.011, -0.408 * end * stance))
+      expect(Math.abs(pivot.x + 28)).toBeLessThan(0.028)
+      expect(Math.abs(pivot.y - 0.646)).toBeLessThan(0.014)
+    }
+  }
+  dispose()
+})
+
+it('keeps the wheels on the outside of the curved transition during a diagonal carve', async () => {
+  const { p, board, pose, dispose } = await stageRide(844, 350)
+  for (const z of [-8.6, -7.2, -6.7, -14.7, -14.1]) {
+    Object.assign(p, { x: 0, z, y: groundAt(0, z).h, yaw: Math.PI - 0.61, lean: -0.43 })
+    pose(1400)
+    const heights: number[] = []
+    for (const x of [-0.102, 0.102]) {
+      for (const d of [-0.241, 0.241]) {
+        const hub = board.localToWorld(new T.Vector3(x, -0.064, d))
+        const floor = groundAt(hub.x, hub.z).h
+        const diff = groundAt(hub.x, hub.z + 0.01).h - groundAt(hub.x, hub.z - 0.01).h
+        heights.push((hub.y - floor) / Math.hypot(1, diff / 0.02) - 0.047)
+      }
+    }
+    // The rendered slabs sit 12 mm above the simulation bed.
+    expect(Math.min(...heights), 'z = ' + z).toBeGreaterThan(0.007)
+    expect(Math.min(...heights), 'z = ' + z).toBeLessThan(0.021)
+  }
+  dispose()
+})

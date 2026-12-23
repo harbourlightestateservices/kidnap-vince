@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { ball, box, group, line, ring, shade, tube } from '../art'
-import { benchRest, load, type Bench, type Boxer } from '../../shared/festival/workout-rules'
+import { benchRest, punchBeat, punchStart, type Bench, type Boxer } from '../../shared/festival/workout-rules'
 import {
   card,
   coral,
@@ -22,6 +22,7 @@ import {
 } from './sports-art'
 import { black, gull, plaque, pool, red, steel } from './workout-loft'
 import type { Body, GymFrame } from './workout-scene'
+import { barPath, pressingLoad } from './workout-motion'
 
 const { abs, cos, exp, max, min, sin, tan, atan } = Math
 const sides = [-1, 1]
@@ -142,6 +143,15 @@ export function boxing(body: Body) {
   box(g, ink, 0, 4.961, 0, 0.354, 0.124, 1.81)
   pack(g)
   const { pivot, marks } = heavyBag(origin)
+  const foam = group(origin, 0, 1.613, 0)
+  foam.name = 'slip arm'
+  wheel(foam, black, 0.346, 0, 0, 0.024, 0.246)
+  wheel(foam, coral, 0.505, 0, 0, 0.048, 0.267)
+  for (const x of [0.406, 0.587]) wheel(foam, gold, x, 0, 0, 0.049, 0.024)
+  ball(foam, red, 0.637, 0, 0, 0.031, 0.048, 0.048)
+  pack(foam)
+  let sweepStart = -5000,
+    sweepSide = 1
   const shadow = shade(origin, 0, 0, 0.586, 0.664)
   const arms = group(origin)
   const wristAxis = new T.Vector3(0, -1, 1).normalize()
@@ -167,13 +177,25 @@ export function boxing(body: Body) {
   }
   function draw(f: GymFrame, s: Boxer | undefined, time: number) {
     arms.visible = !!s
-    const idle = s ? 0 : sin(time * 0.0025) * 0.014
+    const idle = s || f.reduced ? 0 : sin(time * 0.0025) * 0.014
     pivot.rotation.set(0, 0, idle)
     shadow.position.x = idle * 2
+    const beat = s && s.step > 0 ? punchBeat(s, time) : -1
     marks.forEach((mark, i) => {
       mark.visible = !!s && s.cue[s.step] === (i ? 'D' : 'A')
+      mark.material.color.setHex(beat >= 0 && beat <= 1 ? gold : mint)
       mark.scale.setScalar(1 + (f.reduced ? 0 : 0.062 * sin(time * 0.014)))
     })
+    // A padded arm sweeps across the bag as the duck opens. Continue
+    // through the dip even after a successful input changes the strip.
+    const incoming = s && s.step > 0 && s.cue[s.step] === 'S'
+    if (incoming) {
+      sweepStart = punchStart(s)
+      sweepSide = s.move === 'A' ? -1 : 1
+    }
+    const swing = ease(time - sweepStart, -275, 605)
+    foam.visible = !f.reduced && !!s && !!(incoming || s.move === 'S') && swing > 0 && swing < 1
+    foam.rotation.y = -pi / 2 + sweepSide * pi * (1 - 2 * swing)
     if (!s) return
     const aspect = f.w / f.h
     cam.fov = min(106, max(65, (360 * atan(0.573 / aspect)) / pi))
@@ -195,14 +217,16 @@ export function boxing(body: Body) {
     cam.rotation.set(-0.093 + duck * 0.132, 0, f.reduced ? 0 : side * punch * 0.018)
     for (const h of hands) {
       const hit = h.side === side ? punch : 0
-      const z = 0.534 - 0.199 * hit - strike * hit * 0.049
       const pos = h.glove.position
       const guard = 0.196 * visible
-      pos.set(
-        h.side * (guard + (0.102 - guard) * hit + duck * 0.034),
-        eye - 0.19 + hit * 0.113 + h.side * bob,
-        z,
-      )
+      // Follow the moving face of the bag through contact instead of
+      // punching at the pad's resting position after it has recoiled.
+      shift
+        .set(h.side * 0.114, -1.397, 0.233)
+        .applyQuaternion(pivot.quaternion)
+        .add(pivot.position)
+      shift.z += 0.101
+      pos.set(h.side * (guard + duck * 0.034), eye - 0.19 + h.side * bob, 0.534).lerp(shift, hit)
       h.elbow.set(h.side * (0.278 - 0.032 * hit), eye - 0.483 + hit * 0.093, 0.764)
       // Swing the fist around the actual forearm axis. This keeps the
       // padded cuff over the wrist, including during a rotating cross.
@@ -219,6 +243,7 @@ export function boxing(body: Body) {
 
 function barbell(o: T.Object3D) {
   const bar = group(o)
+  bar.name = 'barbell'
   const g = group(bar)
   wheel(g, metal, 0, 0, 0, 0.024, 1.835)
   wheel(g, ice, 0, 0.012, 0.017, 0.007, 1.77)
@@ -230,24 +255,30 @@ function barbell(o: T.Object3D) {
     wheel(g, ink, s * 0.918, 0, 0, 0.029, 0.022)
   }
   pack(g)
-  const weights = [coral, teal, gold, steel].map((color, j) => {
+  const weights = [coral, teal, gold, steel, mint, red].map((color, j) => {
     const plate = group(bar)
     for (const s of sides) {
-      const x = s * (0.59 + j * 0.066),
-        r = 0.182 - j * 0.012
-      wheel(plate, color, x, 0, 0, r, 0.061)
-      wheel(plate, black, x, 0, 0, r * 0.884, 0.065)
-      wheel(plate, color, x, 0, 0, r * 0.813, 0.069)
-      wheel(plate, metal, x, 0, 0, 0.062, 0.073)
-      wheel(plate, ink, x, 0, 0, 0.045, 0.079)
+      const x = s * (0.572 + j * 0.042),
+        r = 0.182 - j * 0.009
+      wheel(plate, color, x, 0, 0, r, 0.035)
+      wheel(plate, black, x, 0, 0, r * 0.884, 0.037)
+      wheel(plate, color, x, 0, 0, r * 0.813, 0.039)
+      wheel(plate, metal, x, 0, 0, 0.062, 0.041)
+      wheel(plate, ink, x, 0, 0, 0.045, 0.042)
       for (let k = 0; k < 6; k++) {
         const a = (k * pi) / 3
-        wheel(plate, ink, x, r * 0.58 * cos(a), r * 0.58 * sin(a), r * 0.114, 0.074)
+        wheel(plate, ink, x, r * 0.58 * cos(a), r * 0.58 * sin(a), r * 0.114, 0.041)
       }
     }
     return pack(plate)
   })
-  return { bar, weights }
+  const change = sides.map(() => {
+    const plate = group(bar)
+    wheel(plate, white, 0, 0, 0, 0.113, 0.017)
+    wheel(plate, ink, 0, 0, 0, 0.078, 0.019)
+    return pack(plate)
+  })
+  return { bar, weights, change }
 }
 
 export function bench(body: Body) {
@@ -279,7 +310,7 @@ export function bench(body: Body) {
   box(rack, black, 0, 0.375, -1.347, 1.679, 0.13, 0.116)
   box(rack, coral, 0, 0.375, -1.282, 1.554, 0.059, 0.029)
   pack(rack)
-  const { bar, weights } = barbell(rig)
+  const { bar, weights, change } = barbell(rig)
   const arms = group(rig)
   const hands = sides.map((side) => ({
     side,
@@ -301,6 +332,7 @@ export function bench(body: Body) {
       bar.position.set(0, 0.187, -0.982)
       bar.scale.setScalar(1)
       weights.forEach((o, i) => (o.visible = i < 3))
+      change.forEach((o) => (o.visible = false))
       return
     }
     const aspect = f.w / f.h
@@ -316,19 +348,23 @@ export function bench(body: Body) {
     label.position.y = (1.79 + z) * y * (f.h < 440 ? 0.61 : 0.583)
     label.scale.setScalar(min(1.74, (1.79 + z) * y * min(f.h < 440 ? 0.58 : 0.796, aspect * 0.904)))
     const age = t - s.at
-    const height = age < benchRest ? (s.slip ? 0.295 : 1) * (1 - ease(age, 157, benchRest)) : s.height
+    const { height, lean } = barPath(s, t)
     const stress = f.reduced || !s.push ? 0 : height * 0.006 * sin(t * 0.046)
     const distance = 0.69 + height * 0.308
     bar.position.set(0, (height * 0.547 - 0.261) * (distance + z) * y + stress, -distance)
     tilt =
-      previous < 0 || t <= previous
-        ? s.lean
-        : T.MathUtils.damp(tilt, s.lean, age < benchRest ? 11 : 28, (t - previous) / 1000)
+      previous < 0 || t <= previous || age < benchRest
+        ? lean
+        : T.MathUtils.damp(tilt, lean, 28, (t - previous) / 1000)
     previous = t
     bar.scale.set(span, thickness, thickness)
     bar.rotation.set(stress * 4, tilt * 0.105, tilt * 0.329 + stress * 1.3)
-    const kg = load(s, f.event.data.set)
+    const kg = pressingLoad(s, f.event.data.set, t)
     weights.forEach((o, i) => (o.visible = kg >= 30 + i * 10))
+    change.forEach((o, i) => {
+      o.visible = kg % 10 === 5
+      o.position.x = sides[i] * (0.602 + Math.floor((kg - 30) / 10) * 0.042)
+    })
     for (const h of hands) {
       h.wrist
         .set(h.side * 0.334 * span, -0.107 * thickness, 0.029 * thickness)
@@ -337,7 +373,7 @@ export function bench(body: Body) {
       h.palm.scale.setScalar(thickness)
       h.palm.position.copy(h.wrist)
       h.palm.quaternion.copy(bar.quaternion)
-      h.elbow.set(h.side * 0.514 * span, -(0.728 + z) * y * 1.19, -0.321)
+      h.elbow.set(h.side * (0.514 - 0.069 * height) * span, -(0.728 + z) * y * 1.19, -0.321 - height * 0.143)
       h.arm(h.elbow, h.wrist, thickness)
     }
   }

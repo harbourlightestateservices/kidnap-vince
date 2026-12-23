@@ -185,7 +185,7 @@ export class Celebration {
     return win ? dip * 0.66 * (1 - pump) * smoothstep(age, 0, 0.212) : 0.032 * duck
   }
 
-  photo(seconds: number, reduced: boolean) {
+  photo(seconds: number, reduced: boolean, choice=0) {
     const { index: i, a } = this
     const { model, j: b } = a
     const t = reduced ? 0 : seconds
@@ -208,8 +208,11 @@ export class Celebration {
     )
     model.getWorldQuaternion(this.world)
     for (const [side, d] of sides) {
-      const waveHand = i === 5 && d < 0
-      const [x, y, z, tilt, roll] = formal[i][side === 'L' ? 0 : 1]
+      const waveHand = choice===1 ? d===lead : choice===0 && i===5 && d<0
+      const target:HandPose=choice===2
+        ? [.261,.32+.027*wave*d,.091,-.34,2.87]
+        : waveHand ? formal[5][1] : formal[i][side === 'L' ? 0 : 1]
+      const [x, y, z, tilt, roll] = target
       const lift = i === 1 ? 0.042 * tug : i === 4 && d < 0 ? 0.031 * tug : 0.011 * breath
       b['clavicle' + side].rotation.z = d * (0.012 + lift * 0.41 + (waveHand ? 0.058 : 0))
       this.reach(
@@ -223,7 +226,7 @@ export class Celebration {
         x < 0.2 ? 0.418 : x > 0.25 ? 0.234 : 0.215,
       )
     }
-    return 'portrait'
+    return choice===2 ? 'cheer' : 'portrait'
   }
 
   pose(seconds: number, rank: number, reduced: boolean) {

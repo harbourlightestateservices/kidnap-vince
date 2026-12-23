@@ -115,9 +115,11 @@ try {
       await snap('start')
       await book()
       await snap('tricks')
-      await click(b.tricks[1])
+      await click(b.tricks.find((q) => q.key === 'riding'))
       await snap('riding')
-      await click(b.tricks[3])
+      await click(b.tricks.find((q) => q.key === 'lines'))
+      await snap('lines')
+      await click(b.tricks.find((q) => q.key === 'close'))
       await spot(1)
       await drag(b.pad, 0, 0.65, 'Start')
       await step(862)
@@ -194,11 +196,115 @@ try {
       assert.match(rider.reason, /Clean catch/)
       await snap('clean-catch')
       await switchView('third')
+      // Two separate releases make a late flip. Link the landing through
+      // a manual and pop a shuvit off the hip before releasing the tail.
+      await spot(5)
+      await drag(b.pad, 0, 0.65, 'Start')
+      await step(520)
+      await drag(b.pad, 0, 0.65, 'End')
+      await step(205)
+      await drag(b.pad, 0, 0, 'Start')
+      await drag(b.pad, -0.6, -0.6, 'Move')
+      await drag(b.pad, -0.6, -0.6, 'End')
+      await step(180)
+      rider = await read()
+      assert(rider.air && rider.move === 'kick' && rider.began > rider.takeoff + 165, JSON.stringify(rider))
+      await snap('late-flip')
+      await step(610)
+      assert.match((await read()).reason, /Late Kickflip/)
+      const manual = { ...b.hold[1], r: 1 }
+      if (touch) await drag(manual, 0, 0, 'Start', 2)
+      else await p.keyboard.down('m')
+      await step(490)
+      assert((await read()).manual)
+      await snap('manual')
+      await drag(b.pad, 0, 0, 'Start')
+      await drag(b.pad, -0.72, 0, 'Move')
+      await drag(b.pad, -0.72, 0, 'End')
+      if (touch) await drag(manual, 0, 0, 'End', 2)
+      else await p.keyboard.up('m')
+      await step(870)
+      rider = await read()
+      assert.deepEqual(rider.combo, ['Late Kickflip', 'Manual', 'Pop shuvit'])
+      assert.equal(rider.bails, 0)
+      await snap('linked')
+      // Turn across the bar while holding Grab and pushing forward.
+      await spot(2)
+      await drag(b.pad, 0, 0.65, 'Start')
+      await step(900)
+      await drag(b.pad, 0, 0.65, 'End')
+      await step(530)
+      if (touch) {
+        await drag(b.steer, 0.72, -0.72, 'Start', 2)
+        await drag(grab, 0, 0, 'Start')
+      } else {
+        await p.keyboard.down('w')
+        await p.keyboard.down('d')
+        await p.keyboard.down('e')
+      }
+      await p.waitForFunction(() => {
+        const pad = window.practiceRoom.game.street.pads[0]
+        return pad.hold && pad.steer > 0.8 && pad.go > 0.8
+      })
+      await step(260)
+      assert.equal((await read()).style, 'Noseslide')
+      if (touch) {
+        await drag(grab, 0, 0, 'End')
+        await drag(b.steer, 0.72, -0.72, 'End', 2)
+      } else {
+        await p.keyboard.up('e')
+        await p.keyboard.up('w')
+        await p.keyboard.up('d')
+      }
+      await held(false)
+      await p.waitForFunction(() => {
+        const pad = window.practiceRoom.game.street.pads[0]
+        return Math.abs(pad.go) < 0.05 && Math.abs(pad.steer) < 0.05
+      })
+      await step(200)
+      await snap('noseslide')
+      await step(290)
+      // The bar can be caught to either side of centre. Countersteer
+      // against the balance dot using the same controls as a real rider.
+      const balance = (await read()).balance
+      const correction = Math.min(250, Math.round(Math.abs(balance) * 720))
+      if (correction > 10) {
+        const left = balance > 0
+        if (touch) await drag(b.steer, left ? -0.88 : 0.88, 0, 'Start', 2)
+        else await p.keyboard.down(left ? 'a' : 'd')
+        await p.waitForFunction(
+          (left) => window.practiceRoom.game.street.pads[0].steer * (left ? -1 : 1) > 0.9,
+          left,
+        )
+        await step(correction)
+        if (touch) await drag(b.steer, left ? -0.88 : 0.88, 0, 'End', 2)
+        else await p.keyboard.up(left ? 'a' : 'd')
+        await p.waitForFunction(() => Math.abs(window.practiceRoom.game.street.pads[0].steer) < 0.05)
+      }
+      await step(correction > 10 ? 250 - correction : 250)
+      await snap('pop-out')
+      await drag(b.pad, 0, 0, 'Start')
+      await drag(b.pad, 0.61, -0.62, 'Move')
+      await drag(b.pad, 0.61, -0.62, 'End')
+      await step(870)
+      rider = await read()
+      assert.equal(rider.bails, 0)
+      assert.match(rider.reason, /Pop out/)
+      assert(rider.streak >= 3)
+      await snap('rail-link')
       await spot(3)
-      await step(2340)
+      if (touch) await drag(b.steer, 0, -0.86, 'Start', 2)
+      else await p.keyboard.down('w')
+      await p.waitForFunction(() => window.practiceRoom.game.street.pads[0].go > 0.8)
+      await step(1570)
       await snap('drop')
-      for (let j = 0; j < 64 && !(await read()).vert; j++) await step(78)
+      await step(1050)
+      for (let j = 0; j < 8 && !(await read()).vert; j++) await step(78)
+      assert((await read()).vert, 'push through the halfpipe to a wall launch')
       await snap('pipe')
+      if (touch) await drag(b.steer, 0, -0.86, 'End', 2)
+      else await p.keyboard.up('w')
+      await p.waitForFunction(() => Math.abs(window.practiceRoom.game.street.pads[0].go) < 0.1)
       if (process.env.SKATE_GALLERY) {
         for (const [j, wait, age, key] of [
           [0, 2650, 312, 't'],
@@ -217,6 +323,46 @@ try {
           await step(age)
           await snap('line-' + j)
         }
+      }
+      if (!touch) {
+        await p.click('#festival [data-act=settings]')
+        await p.click('[data-act=bindings]')
+        for (const [action, key] of [
+          ['KeyC', 'KeyL'],
+          ['KeyE', 'KeyU'],
+        ]) {
+          await p.click('[data-bind=' + action + ']')
+          await p.keyboard.press(key)
+          assert.equal(await p.locator('[data-bind=' + action + '] kbd').textContent(), key.slice(3))
+        }
+        await p.click('[data-act=backSettings]')
+        await p.click('.settings [data-act=close]')
+        await step(80)
+        assert.equal(await camera.getAttribute('aria-keyshortcuts'), 'L')
+        assert.equal(await camera.locator('kbd').textContent(), 'L')
+        await p.keyboard.press('l')
+        await step(30)
+        assert.equal(await camera.getAttribute('data-view'), 'first')
+        await p.keyboard.press('l')
+        await step(30)
+        for (const [key, move] of [
+          ['g', 'laser'],
+          ['c', 'shove'],
+          ['e', 'varial'],
+        ]) {
+          await spot(1)
+          await p.keyboard.down('Space')
+          await step(410)
+          await p.keyboard.press(key)
+          await p.keyboard.up('Space')
+          await step(126)
+          assert.equal((await read()).move, move, key + ' should fire ' + move)
+          await step(1360)
+        }
+        await p.keyboard.press('h')
+        await step(22)
+        await snap('remapped-tricks')
+        console.log('PASS remapped camera, shuvit, varial and laser flip')
       }
       console.log(size, 'Skate controls, menu, flips, ledge and camera', errors.length)
     } catch (e) {

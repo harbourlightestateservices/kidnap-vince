@@ -66,3 +66,13 @@ it('obeys authoritative pause, fast forward, load and local simulation changes',
   solo.sync(1050, 1, 2010)
   expect(solo.read(2010)).toBe(1050)
 })
+
+it('holds the last observed game time during a lost connection and accepts the recovered clock', () => {
+  const c = new RoomClock(false)
+  c.ping(100)
+  c.sync(5000, 1, 1000)
+  c.freeze(1800)
+  expect(c.read(50_000)).toBe(5850)
+  c.sync(5300, 1, 50_000)
+  expect(c.read(50_010)).toBe(5310)
+})

@@ -1,5 +1,7 @@
 import { berth, offshore } from './boat.ts'
-import { covers, eye, stopX, visible, type Action, type Driver, type World } from './sim.ts'
+import { eye, stopX, visible, type Action, type Driver, type World } from './sim.ts'
+import { beamMode, floorWalls, type BlasterMode } from './signal.ts'
+import { firstContact, laneRadius, pinPosition, pinRadius, pinValue, releaseHeight } from './timber.ts'
 import { active, type RoomState } from './data.ts'
 import { intox } from './buzz.ts'
 
@@ -45,8 +47,10 @@ export function laserSpawn(origin: number, i: number) {
     [-16, -6.5],
     [16, -6.5],
   ][i]
-  // Face an open aisle, never the close side of a barricade.
-  const yaw = i === 4 ? Math.atan2(2, -13.5) : i === 5 ? Math.atan2(-2, 13.5) : z < -6.5 ? Math.PI : 0
+  // Look down a clear aisle without pre-aiming at another player's vest.
+  const inward = dx < 0 ? 1 : -1
+  const farEnd = i === 4 || z < -6.5
+  const yaw = Math.atan2(inward * (i >= 4 ? 0.035 : 0.095), farEnd ? -1 : 1)
   return { x: origin + dx, z, yaw, pitch: -0.03 }
 }
 
@@ -57,8 +61,10 @@ export interface LaserTrace {
   target: number
   kind: 'wall' | 'cover' | 'hit' | 'shield' | 'drone'
   correction?: 'left' | 'right' | 'higher' | 'lower'
+  mode?: BlasterMode
 }
-export const laserCooldown = (p: Driver) => 350 + 520 * intox(p)
+export const laserCooldown = (p: Driver, mode?: BlasterMode) =>
+  (mode === 'rapid' ? 235 : mode === 'focus' ? 510 : 350) + 520 * intox(p)
 export function laserSolo(w: World, s: RoomState) {
   let count = 0
   for (let i = 0; i < s.players.length; i++)
@@ -117,7 +123,8 @@ export function laserTrace(
     target = -1
   let margin = 0.62,
     correction: LaserTrace['correction']
-  for (const [cx, cz] of covers) {
+  const mode = beamMode(w, p, now)
+  for (const [cx, cz] of floorWalls(w.signal)) {
     const a = (cx - 1.36 - x) / dx,
       b = (cx + 1.36 - x) / dx
     const d = (cz - 0.7 - z) / dz,
@@ -132,7 +139,9 @@ export function laserTrace(
   if (laserSolo(w, s)) {
     const q = tagDrone(w, i, now)
     const t = (q.x - p.x) * dx + (q.y - y) * dy + (q.z - z) * dz
-    if (t > 0 && t < length && Math.hypot(q.x - p.x - t * dx, q.y - y - t * dy, q.z - z - t * dz) < 0.62) {
+    const radius = mode === 'rapid' ? 0.51 : mode === 'focus' ? 0.91 : 0.62
+    const offset = Math.hypot(q.x - p.x - t * dx, q.y - y - t * dy, q.z - z - t * dz)
+    if (t > 0 && t < length && offset < radius && (offset < 0.4 || visible(p, q, origin, w.signal))) {
       length = t
       kind = 'drone'
     }
@@ -147,18 +156,23 @@ export function laserTrace(
       const height = y + distance * dy
       const top = eye(q, j) + 0.23,
         bottom = (q.lift ?? 0) + 0.34,
-        wide = Math.abs(across) - (0.46 + Math.min(0.5, along * 0.021)),
+        extra = mode === 'focus' ? Math.min(0.72, along * 0.042)
+          : mode === 'rapid' ? Math.min(0.2, along * 0.008) : Math.min(0.5, along * 0.021),
+        wide = Math.abs(across) - (0.46 + extra),
         high = Math.max(bottom - height, height - top)
       if (wide > 0 || high > 0) {
         // Only coach actual near misses against an exposed target. A
         // silhouette behind a wall or a shield must not reveal its position.
         const miss = Math.hypot(Math.max(0, wide), Math.max(0, high))
-        if (miss < margin && q.extra <= now && visible(p, q, origin)) {
+        if (miss < margin && q.extra <= now && visible(p, q, origin, w.signal)) {
           margin = miss
           correction = wide > high ? (across > 0 ? 'right' : 'left') : height > top ? 'lower' : 'higher'
         }
         continue
       }
+      // Aim assistance can catch a runner in the open, never one whose
+      // whole vest is behind cover while the ray slips past an edge.
+      if (Math.abs(across) > 0.4 && !visible(p, q, origin, w.signal)) continue
       target = j
       length = distance
       kind = q.extra > now ? 'shield' : 'hit'
@@ -171,6 +185,7 @@ export function laserTrace(
     y: round(y + dy * length),
     z: round(z + dz * length),
   }
+  if (mode) trace.mode = mode
   if (correction && kind === 'wall') trace.correction = correction
   return trace
 }
@@ -191,6 +206,8 @@ const throwSpeed = 14
 export type AxeThrow = {
   startX?: number
   startZ?: number
+  endZ?: number
+  pin?: number // distance from a struck pin, for the accuracy tiebreak
   dx: number
   dy: number
   height: number
@@ -205,32 +222,33 @@ export function axeImpact(p: Pick<Driver, 'x' | 'z' | 'pitch' | 'yaw' | 'axeStep
   const range = targetZ - p.z,
     speed = throwSpeed * Math.cos(p.pitch),
     vx = Math.sin(p.yaw) * speed + (p.axeStep?.x ?? 0),
+    vy = throwSpeed * Math.sin(p.pitch),
     vz = -Math.cos(p.yaw) * speed + (p.axeStep?.z ?? 0)
-  const flight = Math.min(1.15, range / Math.max(0.01, vz))
+  const { flight, forward } = firstContact(p.x - lane, range, vx, vy, vz)
   const dx = p.x + vx * flight - lane
-  const height = 1.68 + throwSpeed * Math.sin(p.pitch) * flight - 4.9 * flight ** 2
-  return { dx, height, flight, forward: vz * flight >= range - 1e-6 }
+  const height = releaseHeight + vy * flight - 4.9 * flight ** 2
+  return { dx, height, flight, forward, endZ: forward ? targetZ : p.z + vz * flight }
 }
 
 /** Low ballistic arc from a marked throwing line to the target plane. */
 export function axePitch(height: number, distance = targetZ - throwZ) {
   const v2 = throwSpeed ** 2
-  const discriminant = v2 ** 2 - 9.8 * (9.8 * distance ** 2 + 2 * (height - 1.68) * v2)
+  const discriminant = v2 ** 2 - 9.8 * (9.8 * distance ** 2 + 2 * (height - releaseHeight) * v2)
   return Math.atan2(v2 - Math.sqrt(Math.max(0, discriminant)), 9.8 * distance)
 }
 
 /** Preview and score the same contact. The board keeps moving while the axe flies. */
 export function axePreview(
-  p: Pick<Driver, 'x' | 'z' | 'pitch' | 'yaw' | 'tries' | 'axeStep'>,
+  p: Pick<Driver, 'x' | 'z' | 'pitch' | 'yaw' | 'tries' | 'axeStep' | 'axePattern'>,
   lane: number,
   seconds: number,
 ): AxeThrow {
-  const { dx, height, flight, forward } = axeImpact(p, lane)
+  const { dx, height, flight, forward, endZ } = axeImpact(p, lane)
   const landing = seconds + flight
   const dy = height - targetHeight(p.tries, landing)
   const radius = Math.hypot(dx, dy)
   const base = forward && radius < 1.04 ? 10 - 2 * Math.floor(radius / 0.208) : 0
-  return {
+  const shot: AxeThrow = {
     startX: p.x - lane,
     startZ: p.z,
     dx,
@@ -240,10 +258,21 @@ export function axePreview(
     landing,
     points: base * (p.tries >= 6 ? 2 : 1),
   }
+  if (!forward) shot.endZ = endZ
+  const pin = pinPosition(p.tries, landing, p.axePattern)
+  if (pin && base) {
+    const error = Math.hypot(dx - pin.x, dy - pin.y)
+    if (error <= pinRadius) {
+      shot.pin = error
+      shot.points = pinValue * (p.tries >= 6 ? 2 : 1)
+    }
+  }
+  return shot
 }
 
 export const axeCorrection = ({ dx, dy }: AxeThrow) =>
-  Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'lower' : 'higher'
+  Math.abs(dx) >= laneRadius - 1e-6 || Math.abs(dx) > Math.abs(dy)
+    ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'lower' : 'higher'
 
 export function boardHeight(p: Driver, seconds: number) {
   const last = p.throws?.at(-1)
@@ -292,6 +321,10 @@ export type Saddle = {
   posture?: number
   intent?: number
   centred?: number
+  beat?: number
+  chain?: number
+  clean?: number
+  caught?: boolean
 }
 
 // A positive pitch calls for weight towards the horns. Each lunge eases

@@ -16,6 +16,7 @@ export interface ViewFrame<T> {
   s: RoomState
   event: Festival<T>
   me: number // -1 if spectator
+  follow?: number // public camera only, never grants control or private data
   time: number // interpolated event clock in milliseconds, negative in countdown
   reduced: boolean
   firstPerson?: boolean

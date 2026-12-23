@@ -1,3 +1,4 @@
+import {keys as gameKeys} from '../bindings'
 import { optionalRound, rewardsFor } from '../../shared/activity-perks'
 import skate from './skate'
 import court from './court'
@@ -159,6 +160,9 @@ class EventCanvas {
     this.canvas.onlostpointercapture = (e) => pointer(e, 'cancel')
     this.canvas.oncontextmenu = (e) => e.preventDefault()
     window.addEventListener('blur', this.cancelInput)
+    window.addEventListener('pagehide', this.cancelInput)
+    document.addEventListener('visibilitychange', this.cancelInput)
+    stage.canvas.addEventListener('webglcontextlost', this.cancelInput)
     stage.controls?.release(false)
   }
   private cancelInput = () => {
@@ -176,6 +180,7 @@ class EventCanvas {
   }
   blocked() {
     return (
+      document.hidden || !!$('screenRecovery') ||
       !!$('overlay')?.textContent ||
       !!$('roomService') ||
       ['cell', 'check', 'contents'].some((id) => $(id) && !$(id).hidden)
@@ -192,7 +197,7 @@ class EventCanvas {
       this.heldKeys.add(code)
       this.note = 0
       audio()
-    } else this.heldKeys.delete(code)
+    } else if (!this.heldKeys.delete(code)) return
     this.view.key?.(f, code, down)
   }
   paint(s: RoomState, c: Controls, images: Record<string, string>, ts: number) {
@@ -205,6 +210,8 @@ class EventCanvas {
       height = Math.max(1, Math.floor(r.height))
     const ratio = Math.min(stage.low || stage.software ? 1.18 : 1.85, devicePixelRatio)
     if (this.width !== width || this.height !== height || this.ratio !== ratio) {
+      // A captured finger is no longer over the same control after rotation.
+      if (this.pointers.size) this.cancelInput()
       this.ratio = ratio
       this.width = width
       this.height = height
@@ -236,6 +243,7 @@ class EventCanvas {
       s,
       event,
       me,
+      follow: me<0 ? c.gallery.subject(s,c.me) : undefined,
       time,
       interrupted,
       reduced: stage.reduced,
@@ -314,8 +322,8 @@ class EventCanvas {
               : count
                 ? String(count)
                 : 'GO!'
-      aside.querySelector('strong')!.textContent = this.view.how[0]
-      aside.querySelector('span')!.textContent = this.view.how[1]
+      aside.querySelector('strong')!.textContent = gameKeys.prompt(this.view.how[0])
+      aside.querySelector('span')!.textContent = gameKeys.prompt(this.view.how[1])
       const reward=aside.querySelector('small')!
       const q = place(w.stop)
       const terms = me >= 0 && optionalRound(q)
@@ -327,7 +335,11 @@ class EventCanvas {
   }
   dispose() {
     window.removeEventListener('blur', this.cancelInput)
+    window.removeEventListener('pagehide', this.cancelInput)
+    document.removeEventListener('visibilitychange', this.cancelInput)
+    this.renderer.canvas.removeEventListener('webglcontextlost', this.cancelInput)
     this.cancelInput()
+    this.camera?.dispose()
     this.view.dispose?.()
     this.renderer.controls?.release(false)
     this.root.remove()
@@ -340,6 +352,7 @@ class EventCanvas {
     this.renderer.resize()
   }
 }
+import { photograph } from '../reel'
 let canvas: EventCanvas | undefined
 export function readingGuide() {
   return !!canvas?.view.readingGuide
@@ -359,5 +372,6 @@ export function renderFestival(stage: Stage, ts: number, images: Record<string, 
   if (!show || !w || !s || !ev) return false
   canvas ??= new EventCanvas(stage, ev.kind, w.stop)
   canvas.paint(s, stage.controls!, images, ts)
+  if (stage.highlights) photograph(s,stage.me,stage.time(),ts,stage.canvas,stage.economy,canvas.canvas)
   return true
 }

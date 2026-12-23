@@ -54,6 +54,9 @@ export type Place = Point & {
   area: string
 }
 export type City = {
+  trades?: import('./exchange.ts').Trade[]
+  clock?: import('./weather.ts').StreetClock
+  fair?: import('./fair.ts').Fair
   guests?: Record<number, import('./visits.ts').Visit>
   sessions?: import('./visits.ts').Session[]
   scores?: Record<number, Record<number, import('./visits.ts').ScoreCard>>
@@ -66,14 +69,18 @@ export type City = {
   // Only the venue and photographer travel over the wire. Each photo remains local.
   album?: Record<number, number>
   photoPins?: Record<number, number>
+  streetPins?: Record<number, number>
   visited: number[]
   // A trip is the current physical venue. A pin is the crew's navigator destination.
   pin: number
   votes: Record<number, number>
   last?: number
   outing: number
+  roadTalk?: number
   payday?: number[]
   slices?: number[]
+  helpers?: Record<number,number>
+  sharedPizza?: number
   driving?: Record<number, { metres: number; manual: number; reward: number; relief: number }>
   offers?: import('./commerce.ts').Offer[]
   job?: import('./commerce.ts').Errand
@@ -82,8 +89,10 @@ export type City = {
   crewPin?: number
   gather?: { host: number; place: number; until: number }
   met?: number[]
+  spentPockets?: number[]
   /** A regular remembers each crew member independently for the rest of this night. */
   contacts?: Record<number, Record<number, 1 | -1>>
+  memories?: Record<number, Record<number, import('./locals.ts').Memory>>
   localVisits?: Record<number, number[]>
   acts?: Record<number, import('./streetActs.ts').StreetAct>
   receipt?: { text: string; until: number; rewards: string[] }
@@ -167,7 +176,7 @@ function add(
   return id
 }
 export const stores = [
-  ['Harbour Pharmacy', 'Pharmacy', 'Water, gum, recovery supplies and earplugs.', 'RX'],
+  ['Harbour Pharmacy', 'Pharmacy', 'Water, mint gum, energy bars and quiet soles.', 'RX'],
   ['Bottle Stop', 'Liquor store', 'Beer, water and supplies for the night.', 'BE'],
   ['Signal Supply', 'Gadgets', 'Powerful one-use gear for close calls.', 'GE'],
   ['Wild Rose', 'Florist', 'A bouquet for a worried partner.', 'FL'],
@@ -507,10 +516,11 @@ export function rowAt(p: Point) {
   return -1
 }
 const level = (r: number, x: number) => (r > 0 ? streets[r - 1] : roadZ(x))
-function junction(a: Point, b: Point) {
+function junction(a: Point, b: Point, avoid?: number) {
   let best = nearestCross(a.x),
     score = Infinity
   for (const x of crossRoads) {
+    if (x === avoid) continue
     const d = Math.abs(a.x - x) + Math.abs(b.x - x) + Math.abs(x - b.x) * 0.018
     if (d < score) {
       score = d
@@ -529,7 +539,7 @@ export function streetLane(x: number, row: number, dir: number) {
   }
   return z
 }
-export function cityPath(from: Point, target: Pick<Place, 'x' | 'road'>, limit = Infinity): Point[] {
+export function cityPath(from: Point, target: Pick<Place, 'x' | 'road'>, limit = Infinity, avoid?: number): Point[] {
   const path: Point[] = []
   let remain = limit,
     x = from.x,
@@ -558,10 +568,18 @@ export function cityPath(from: Point, target: Pick<Place, 'x' | 'road'>, limit =
     to(3.2, -30.8)
     to(7, -31.4)
   }
-  const row = rowAt({ x, z }),
-    goal = rowAt({ x: target.x, z: target.road })
+  let row = rowAt({ x, z })
+  const goal = rowAt({ x: target.x, z: target.road })
+  if (avoid !== undefined && goal === 0 && row < 0 && z < marketZ && nearestCross(x) === avoid) {
+    // A driver joining the GPS farther uphill still has a safe exit at Market.
+    while (marketZ - z > 5 && remain > 0) to(avoid - 1.7, z + 5)
+    to(avoid, marketZ)
+    row = 1
+  }
   if (row !== goal) {
-    const c = row < 0 ? nearestCross(x) : junction({ x, z }, { x: target.x, z: target.road })
+    // The parade occupies only the stretch from Market to the waterfront.
+    // A vehicle already on that road must finish the turn, never jump lanes.
+    const c = row < 0 ? nearestCross(x) : junction({ x, z }, { x: target.x, z: target.road }, row === 0 || goal === 0 ? avoid : undefined)
     if (row >= 0 && Math.abs(c - x) > 5.5) course(c, row)
     const next = level(goal, c)
     const dir = Math.sign(next - z)
@@ -571,14 +589,18 @@ export function cityPath(from: Point, target: Pick<Place, 'x' | 'road'>, limit =
   course(target.x, goal)
   return path.length ? path : [{ x: target.x, z: target.road }]
 }
-export function cityAim(from: Point, target: Pick<Place, 'x' | 'road'>, lookahead = 7) {
-  return cityPath(from, target, lookahead).at(-1)!
+export function cityAim(from: Point, target: Pick<Place, 'x' | 'road'>, lookahead = 7, avoid?: number) {
+  return cityPath(from, target, lookahead, avoid).at(-1)!
 }
 
-export function venueDistance(p: Point, q: Place) {
+export function venueDistance(p: Point, q: Place, avoid?: number): number {
   const a = rowAt(p),
     b = rowAt({ x: q.x, z: q.road })
   if (a === b) return Math.abs(q.x - p.x) + Math.min(Math.abs(q.z - p.z), 11)
-  const c = a < 0 ? nearestCross(p.x) : junction(p, q)
+  if (avoid !== undefined && b === 0 && a < 0 && p.z < marketZ && nearestCross(p.x) === avoid) {
+    const corner = { x: avoid, z: marketZ }
+    return distanceTo(p, corner) + venueDistance(corner, q, avoid)
+  }
+  const c = a < 0 ? nearestCross(p.x) : junction(p, q, a === 0 || b === 0 ? avoid : undefined)
   return Math.abs(p.x - c) + Math.abs(p.z - q.road) + Math.abs(c - q.x)
 }

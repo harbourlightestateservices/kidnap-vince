@@ -1,0 +1,31 @@
+/* The compact strip shares a fixed slot with the tactile cue. Keep right
+   and left free for the thumb pads, including on landscape phones. */
+#skillCue:empty {
+  display: none;
+}
+#skillCue {
+  --accent: var(--mark);
+  padding: 6px 5px;
+  margin: 9px -5px -3px;
+  color: var(--accent);
+  font: 800 16px/1 'Barlow Condensed', sans-serif;
+  letter-spacing: 0.025em;
+  background: linear-gradient(90deg, var(--accent) var(--timing), #ffffff20 0)
+    center bottom / 100% 2px no-repeat, #070e1a91;
+  border-radius: 4px;
+}
+#skillCue.met {
+  --accent: #68f7ce;
+}
+@media (max-width: 600px), (max-height: 475px) {
+  #skillCue {
+    padding: 4px;
+    margin-top: 6px;
+    font-size: 14px;
+  }
+}
+@media (max-height: 475px) and (max-width: 730px) {
+  #fp[data-activity='8'] #playHint {
+    font-size: 11px;
+  }
+}

@@ -7,6 +7,7 @@ import {
   disk,
   gold,
   grad,
+  hintLine,
   ink,
   label,
   mint,
@@ -156,7 +157,7 @@ export function fighter(f: Frame, a: Camera, i: number, pos: Position) {
       event: { data: d },
     } = f,
     p = d.fighters[i]
-  const hero = i === f.me
+  const hero = i === f.me || (f.me < 0 && i === f.follow)
   const winner = d.winner === i
   const color = paint(i)
   const u = a.size,
@@ -167,6 +168,7 @@ export function fighter(f: Frame, a: Camera, i: number, pos: Position) {
   const running = p.deck >= 0 && Math.abs(p.vx) > 45 && !p.out
   const airborne = p.deck < 0 && !winner
   const jab = p.move === 'jab',
+    upper = p.move === 'upper',
     smash = p.move === 'smash',
     dive = p.move === 'dive'
   const dodge = p.move === 'dash' && t - p.start < 245
@@ -179,6 +181,7 @@ export function fighter(f: Frame, a: Camera, i: number, pos: Position) {
   const spring = t - p.landAt
   const squat = spring > 0 && spring < 159 && !f.reduced ? Math.sin((Math.PI * spring) / 159) : 0
   const punch = jab ? clamp(age / 74) * (1 - clamp((age - 130) / 141)) : 0
+  const liftGlove = upper ? clamp(age / 83) * (1 - clamp((age - 157) / 176)) : 0
   const backswing = smash ? clamp(age / 200) * (1 - clamp((age - 173) / 110)) : 0
   const swing = smash ? clamp((age - 187) / 127) : dive ? clamp(age / 144) : 0
   const showOar = dive || smash
@@ -187,7 +190,7 @@ export function fighter(f: Frame, a: Camera, i: number, pos: Position) {
     ? -13 * clamp((p.vx * p.face) / 240, -1, 1)
     : dodge
       ? 17
-      : (running ? 7 : 0) + punch * 12 - backswing * 13 + (showOar ? swing * 8 : 0) + 13 * vault
+      : (running ? 7 : 0) + punch * 12 - backswing * 13 + (showOar ? swing * 8 : 0) + 13 * vault - 8 * liftGlove
   const bob = hit
     ? 4
     : dodge
@@ -199,7 +202,16 @@ export function fighter(f: Frame, a: Camera, i: number, pos: Position) {
     headY = chestY - 23
   const glow = hero ? '#fff5aa' : color
 
-  if (dodge || (hit && Math.abs(p.vx) > 290)) {
+  if (!f.reduced && hit && Math.abs(p.vy) > 445) {
+    const dy = Math.sign(p.vy) * u
+    for (const offset of [-21, 0, 21]) {
+      const x1 = x + u * offset
+      stroke(c, p.vy > 0 ? '#fff3acce' : '#72fff4cf', u * 4, [
+        x1 - p.vx * u * 0.057, y - 35 * u + (offset === 0 ? 103 : 76) * dy,
+        x1, y - 35 * u + 18 * dy,
+      ])
+    }
+  } else if (!f.reduced && (dodge || (hit && Math.abs(p.vx) > 290))) {
     for (let k = 0; k < 4; k++) {
       const sign = Math.sign(p.vx) || p.face
       const length = hit ? 96 : 69
@@ -321,6 +333,23 @@ export function fighter(f: Frame, a: Camera, i: number, pos: Position) {
     gx += 3
     gy -= 4
   }
+  if (upper) {
+    // Curl the fist from hip to overhead. Keep the elbow bent until the
+    // glove clears the fighter's face and the launch hitbox is active.
+    const arc = mix(0.57, -1.03, liftGlove)
+    gx = chestX + 15 + Math.cos(arc) * (15 + 26 * liftGlove)
+    gy = chestY + Math.sin(arc) * (32 + 29 * liftGlove)
+    if (age < 194) {
+      c.beginPath()
+      c.arc(chestX + 10, chestY, 49, arc, arc + 1.28)
+      c.strokeStyle = '#71ffe3aa'
+      c.lineWidth = 13
+      c.stroke()
+      c.strokeStyle = cream
+      c.lineWidth = 3
+      c.stroke()
+    }
+  }
   if (hit) {
     gx = chestX + 19
     gy = chestY - 23
@@ -339,12 +368,12 @@ export function fighter(f: Frame, a: Camera, i: number, pos: Position) {
     c,
     chestX + 6,
     chestY + 3,
-    mix(chestX, gx, 0.56),
+    mix(chestX, gx, 0.56) + liftGlove * 14,
     mix(chestY + 12, gy, 0.56),
     gx,
     gy,
     color,
-    jab ? 14 : 10,
+    jab || upper ? 14 : 10,
   )
   c.restore()
 }
@@ -354,7 +383,7 @@ export function markerSpot(a: Camera, pos: Position): Callout {
   const size = Math.max(11, 11.2 * a.size)
   return {
     x: clamp(a.X(pos.x), size * 1.5, a.w - size * 1.5),
-    y: Math.max(a.hud + size * 0.92, a.Y(pos.y) - 89 * a.size - size * 1.18),
+    y: Math.max(hintLine(a) + size * 0.92, a.Y(pos.y) - 89 * a.size - size * 1.18),
     size,
   }
 }
@@ -370,7 +399,7 @@ export function marker(f: Frame, a: Camera, pos: Position) {
       ink,
       1.6,
     )
-    label(c, 'YOU', x1, markY, gap, ink)
+    label(c, f.me < 0 ? nick(f.follow!).toUpperCase() : 'YOU', x1, markY, gap, ink, gap * 2.65)
   }
 }
 
@@ -463,9 +492,9 @@ export function effect(f: Frame, a: Camera, e: Effect, spots: Callout[]) {
     const size = Math.max(ko ? 20 : 14, (ko ? 33 : 23) * scale)
     const dy = ko ? -86 : splash ? -67 : -43
     const phrase = ko ? 'KO!' : heal ? '−' + e.amount + '%' : splash ? 'BOING!' : '+' + e.amount + '%'
-    const point = placeCallout(spots, a.w, a.hud, {
+    const point = placeCallout(spots, a.w, hintLine(a), {
       x: x + (impact ? side * 33 * scale : 0),
-      y: Math.max(a.hud + size * 0.83, y + scale * (dy - (f.reduced ? 0 : u * 44))),
+      y: Math.max(hintLine(a) + size * 0.83, y + scale * (dy - (f.reduced ? 0 : u * 44))),
       size,
     })
     if (point) {

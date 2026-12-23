@@ -1,3 +1,4 @@
+import { followTransform } from './road-motion'
 import { drivewayHeight } from '../shared/getaway'
 import * as T from 'three'
 import { ball, box, group, line, ring, shade, tube } from './art'
@@ -492,6 +493,8 @@ function buildVehicle(parent: T.Group, ride: number, index: number) {
   if (bike) {
     const parts = twoWheeler(root, g, ride, index)
     finish(g)
+    g.children[0].name = 'Body'
+    parts.wheels.forEach((wheel, i) => { wheel.axle.name = 'Wheel' + i })
     return { root, ...parts }
   }
   const paint = [
@@ -523,6 +526,8 @@ function buildVehicle(parent: T.Group, ride: number, index: number) {
     }
   }
   finish(g)
+  g.children[0].name = 'Body'
+  wheels.forEach((wheel, i) => { wheel.axle.name = 'Wheel' + i })
   return { root, wheels, steering }
 }
 
@@ -530,6 +535,9 @@ export class MotorPool {
   root: T.Group
   models: T.Group[] = []
   private units: ReturnType<typeof buildVehicle>[] = []
+  steeringAt(index: number) {
+    return this.units[index]?.steering
+  }
   private ride = -1
   private target = new T.Vector3()
 
@@ -560,13 +568,10 @@ export class MotorPool {
     const bike = ride === 2 || ride === 7
     this.units.forEach(({ root, wheels, steering }, i) => {
       const car = fleet[i]
-      const dist = this.target
-        .set(car.x, w.raid?.pursuit?.roads?.[i]?.hide ? drivewayHeight(car.z,w.raid.pursuit.roads[i].hide!.door) : 0.008, car.z)
-        .distanceToSquared(root.position)
-      const k = changed || dist > 64 ? 1 : f
-      root.position.lerp(this.target, k)
+      const gate = w.raid?.pursuit?.roads?.[i]?.hide
+      this.target.set(car.x, gate ? drivewayHeight(car.z, gate.door) : 0.008, car.z)
       const yaw = angle(-car.yaw - root.rotation.y)
-      root.rotation.y += yaw * k
+      const k = followTransform(root, this.target, -car.yaw, changed ? 1 : f)
       const turn =
         w.step === 'road'||w.step==='hunt' ? car.steering??(i === 0 && w.wheel !== undefined ? w.wheel : clamp(-yaw * 5, -1, 1)) : 0
       for (const wheel of wheels) {

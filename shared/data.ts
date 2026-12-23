@@ -100,9 +100,9 @@ export const events = ['Axe throwing', 'Laser tag', 'Fishing', 'Go-karts', 'Mech
 export const rules: Record<string, string> = {
   'Axe throwing': 'Throw nine axes. Allow for drop and lead the moving target.',
   'Laser tag': 'Tag the other players. Keep your blaster cool and use cover.',
-  Fishing: 'Sail out, cast your line and keep the tension in the green.',
+  Fishing: 'Choose a lure, cast into ripples and reel in bursts. Most weight wins.',
   'Go-karts': 'Wait for green. Race three laps through the gates and use the boost pads.',
-  'Mechanical bull': 'Counter the tilt. Hold to grip, release to recharge.',
+  'Mechanical bull': 'Counter the tilt and match the arrows. Grip to steady yourself.',
   'Poker tournament':'Check, call, raise or fold. Finish with the biggest chip stack.',
   'Pottery class':'Spin, shape and decorate as many ridiculous pots as possible.',
   'Arcade brawl':'Fight on the floating docks. Knock everyone overboard to win.',
@@ -209,6 +209,8 @@ export type Phase =
   | 'RECAP'
   | 'BONUS'
 export interface Player {
+  pose?: number
+  patch?: string
   cash?: number
   savings?: number
   bag?: number[]
@@ -223,6 +225,7 @@ export interface Player {
   id: string
   nick: string
   online: boolean
+  away?: boolean
   ready: boolean
   sentHome?: boolean
   caught: string
@@ -261,6 +264,10 @@ export type Cue = {
 }
 export type GameInput = { type: string; epoch?: number; id?: number; at?: number; value?: any }
 export type RoomState = {
+  cheer?: import('./gallery.ts').Cheer
+  runId?: string
+  tallies?: import('./journal.ts').Scorebook
+  rules?: import('./rules.ts').HouseRules
   night?: 3 | 6 | 11
   kit?: number
   reveal?: { round: number; picks: Record<string, number>; winner: number; until: number }
@@ -272,6 +279,7 @@ export type RoomState = {
   resume?:{events:number;total:number;time:number;character:string;locked?:boolean[]}
   solo: boolean
   listed: boolean
+  roomLocked?: boolean
   phase: Phase
   epoch: number
   start: number

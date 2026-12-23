@@ -75,6 +75,54 @@
   font-weight: 900;
   color: #1b3846;
 }
+.paradeTiming, #paradeMeter, #paradeMeter + button {
+  grid-column: 1 / -1;
+}
+.paradeTiming {
+  display: flex;
+  justify-content: space-between;
+  color: #0f3346;
+  padding: 0 5px;
+}
+#paradeCue {
+  min-width: 65px;
+  text-align: center;
+  background: #123147;
+  color: #fff9e9;
+  border-radius: 6px;
+  padding: 3px 7px;
+}
+#paradeCue.ready {
+  background: #65e7bd;
+  color: #0b3441;
+}
+@media (prefers-reduced-motion: reduce) {
+  #paradeMeter { display: none }
+}
+#paradeMeter {
+  position: relative;
+  height: 28px;
+  margin: 5px;
+  background: #103147;
+  border-radius: 5px;
+}
+#paradeMeter > div {
+  position: absolute;
+  inset-block: 3px;
+  background: #65e7bd;
+  border-radius: 3px;
+}
+#paradeMeter::after {
+  content: '';
+  position: absolute;
+  inset-block: -4px;
+  left: var(--pointer, 0%);
+  transform: translateX(-50%);
+  width: 5px;
+  border-radius: 4px;
+  background: #ffca40;
+  box-shadow: 0 0 0 2px #102c42;
+}
 #deskMenu {
   display: grid;
   grid-auto-rows: max-content;

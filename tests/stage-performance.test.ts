@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FrameBudget, renderScale } from '../src/stage-performance'
+import { FrameBudget, renderScale, deviceBudget } from '../src/stage-performance'
 
 // Drive the same RAF and CPU-cost inputs the renderer observes, without tying
 // tests to machine speed or a wall clock.
@@ -20,6 +20,21 @@ function fixture() {
   return { budget, run }
 }
 
+describe('boarding and graphics defaults', () => {
+  it('gives a phone the same default allowance after a rotation', () => {
+    const portrait = deviceBudget({ width:390,height:844,touch:true,cores:6 })
+    const landscape = deviceBudget({ width:844,height:390,touch:true,cores:6 })
+    expect(portrait).toEqual(landscape)
+    expect(portrait.low).toBe(true)
+    expect(portrait.msaa).toBe(true)
+    expect(portrait.loads).toBe(3)
+  })
+  it('avoids large antialiasing buffers on an entry phone while retaining desktop quality', () => {
+    expect(deviceBudget({ width:740,height:360,touch:true,cores:4,memory:2 })).toMatchObject({low:true,loads:2,msaa:false})
+    expect(deviceBudget({ width:1440,height:900,touch:false,cores:8,memory:8 })).toMatchObject({low:false,loads:3,msaa:true})
+    expect(deviceBudget({ width:1024,height:768,touch:true,cores:8,saveData:true }).low).toBe(true)
+  })
+})
 describe('stage presentation clock', () => {
   for (const hz of [60, 90, 120, 144]) {
     it(`paces both quality settings independently of a ${hz} Hz display`, () => {

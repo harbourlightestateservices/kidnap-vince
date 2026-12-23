@@ -1,0 +1,68 @@
+#fp #gauge[data-wear] {
+  --wear-color: var(--mark);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+#fp #gauge[data-wear='repair'] {
+  --wear-color: #77efce;
+}
+#fp #gauge[data-wear='drift'] {
+  --wear-color: #99e8ff;
+}
+#fp #gauge[data-wear='critical'] {
+  --wear-color: #ffac91;
+}
+#fp #gauge[data-wear]::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--wear-color);
+  transform: scaleX(var(--condition));
+  transform-origin: left;
+}
+#fp #gauge[data-wear]::after {
+  content: attr(data-readout);
+  display: block;
+  margin-top: 3px;
+  white-space: pre-line;
+  color: var(--wear-color);
+  font:
+    800 13px/1.2 'Nunito Sans',
+    sans-serif;
+}
+#fp.touch #gauge[data-wear]::after {
+  font-size: 11px;
+}
+#fp.touch #joystick.canRun.swim::after {
+  content: '↑ KICK';
+}
+@media (max-height: 360px) and (orientation: landscape) {
+  #fp.touch.onfoot:not(.watch):has(#joystick.swim) #partyActions {
+    bottom: min(calc(var(--base) + var(--primary) + 9px), calc(100% - var(--tile) - 174px));
+  }
+}
+/* Keep the bearing visible beside the phone and the landscape map. */
+#fp:not(.touch) #navpoint {
+  --route-right: min(42%, 262px);
+}
+@media (max-height: 570px) and (orientation: landscape) {
+  #fp #navpoint {
+    --route-left: min(43%, 295px);
+    --route-right: min(40%, 262px);
+  }
+}
+#fp:not(.touch) #gauge[data-wear] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  min-height: 47px;
+}
+#fp:not(.touch) #gauge[data-wear]::after {
+  margin-top: 0;
+  padding-left: 10px;
+  border-left: 1px solid #fff4;
+  font-size: 12px;
+}

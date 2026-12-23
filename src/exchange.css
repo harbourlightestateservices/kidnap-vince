@@ -1,0 +1,78 @@
+#fp #contents #bagTabs:has(#openTrades:not([hidden])) {
+  grid-template-columns: 1fr 1.18fr 1.05fr 42px;
+}
+#fp #contents[data-page='trade'] > :not(#bagTabs, #tradeDesk),
+#fp #contents:not([data-page='trade']) #tradeDesk {
+  display: none !important;
+}
+#fp #contents #tradeDesk {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px 1px 10px;
+}
+#fp #contents #tradeDesk label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px;
+  line-height: 1.2;
+  font-size: 14px;
+  color: #e5f5ff;
+  letter-spacing: normal;
+  text-transform: none;
+}
+#fp #tradeDesk select {
+  font-size: 16px;
+  min-width: 0;
+  width: 64%;
+  min-height: 46px;
+  max-width: 190px;
+  padding: 5px;
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--cream);
+}
+#fp #tradeDesk p {
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: 600;
+  margin: 0;
+  color: #ccdeee;
+}
+#fp #tradeDesk .incoming {
+  display: grid;
+  gap: 8px;
+}
+#fp #contents #tradeDesk #offerItem,
+#fp #contents #tradeDesk [data-role^='trade:yes'] {
+  background: #a7f0d8;
+  color: var(--ink);
+}
+#fp #pack.invited,
+#fp #contents #bagTabs .invited:not([aria-pressed='true']) {
+  background: #95f0d2;
+  color: #10273b;
+  outline: 2px solid white;
+}
+#fp #pack.invited:after {
+  content: 'Offer';
+  font-size: 11px;
+  color: white;
+  background: #176351;
+  display: inline-block;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+#fp #contents #bagTabs:has(#openTrades:not([hidden])) button {
+  font-size: 13px;
+}
+#fp #tradeDesk strong {
+  font-size: 14px;
+}
+#fp #tradeDesk img,
+#fp #tradeDesk svg {
+  height: 22px;
+  width: 22px;
+  vertical-align: middle;
+}

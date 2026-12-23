@@ -1,32 +1,43 @@
+import { roadSpeech } from './audio'
+import { SurpriseCamera, surpriseShot } from './quay-camera'
+import { QuayPickup } from './quay-pickup'
 import {Mountain} from './mountain'
 import {ridgeZ} from '../shared/blocks'
 import {rideHandling} from '../shared/road'
-import {RoadMotion} from './road-motion'
+import { followTransform, RoadMotion, seatRecoil } from './road-motion'
 import {Mirror} from './mirror'
 import {Districts} from './districts'
 import { homeCamera } from './bedroom-scene'
 import { releaseStreets } from './street-lifetime'
 import { Equipment } from './equipment'
-import { circuit } from './circuit'
+import { circuit, hallSightline } from './circuit'
 import { kart as buildKart, animateKart, kartCamera, kartPose, kartLineup } from './kart-model'
 import { JailView } from './jail'
 import { IncidentView } from './incident'
 import { skiHeight } from './hiding'
 import { bullFrame, castFrame, castPitch, tossFrame } from './activityMotion'
+import { ridePose } from './rodeo-motion'
+import { shieldDuration } from '../shared/signal'
 import { drivewayHeight } from '../shared/getaway'
 import { TrafficView, serviceAlleys, pursuitCamera } from './getaway'
 import { enterShelter, hideCamera } from './hideScene'
 import { MotorPool } from './fleet'
-import { chairAt, seatHeight, vehicleIndex, vehicleOf } from '../shared/fleet'
+import { atWheel, chairAt, seatHeight, vehicleIndex, vehicleOf } from '../shared/fleet'
 import { PartyView, posture } from './party'
-import { Patrol, wheelGrip } from './patrol'
+import { Patrol } from './patrol'
+import { WheelHands } from './first-person-hands'
+import { tailoredLayer } from './wardrobe-layers'
+import { decodeStyle } from '../shared/style'
+import { fixtureLights } from './ambience-surfaces'
+import { finishPrograms } from './program-cache'
 import { prepareLighting, updateLighting } from './lighting'
-import { axeViewOffset, voyage } from '../shared/activities'
-import { deckHeight } from './charter'
+import { axeViewOffset } from '../shared/activities'
+import { deckFrame, stepAboard, voyageShot } from './charter-motion'
+import { footing } from '../shared/footing'
 import * as T from 'three'
 import type { Stage } from './stage'
 import type { Controls } from './drive'
-import { active, colors, marks, names, scenes, rides, type RoomState } from '../shared/data'
+import { active, colors, marks, names, rides, type RoomState } from '../shared/data'
 import {
   arrestAge,
   dist,
@@ -45,7 +56,7 @@ import {
   type World,
 } from '../shared/sim'
 import { group, box, ball, tube, shade, ring } from './art'
-import { plate, vanAsset, streets, metal, amber, cream, red } from './town'
+import { plate, vanAsset, streets, metal, amber, cream, red, finish } from './town'
 
 import { DialogueCamera, walkerScale, type FrameSubject } from './dialogue'
 import { GiftScene } from './giftScene'
@@ -74,8 +85,10 @@ export class Simulator {
   van?: Awaited<ReturnType<typeof vanAsset>>
   karts: ReturnType<typeof buildKart>[] = []
   outside = group(this.scene)
+  private quay?: QuayPickup
+  private reveal?: SurpriseCamera
   response = new Patrol(this.scene)
-  grip?: T.Group
+  grip?: WheelHands
   people = names.map(() => group(this.scene))
   labels = names.map((name, j) =>
     plate(this.scene, marks[j] + '   ' + name, 0, 0, 0, 0.81, 0.205, 0, '#152836', colors[j]),
@@ -87,11 +100,14 @@ export class Simulator {
   })
   equipment?: Equipment
   active = false
+  private loadedVan: Promise<void>
   private streetSeason = -1
+  private palette?: ReturnType<typeof streets>
   key = ''
   mode = ''
   last = 0
   switchAt = 0
+  private inSeat = false
   from = new T.Vector3()
   position = new T.Vector3()
   azimuth = 0
@@ -104,6 +120,14 @@ export class Simulator {
     s.add(this.ambient, this.sun, this.sun.target, this.cam)
     plate(this.banner, 'SURPRISE, VINCE!', 0, 3.1, 0, 5.99, 0.98, 0, '#7f3328')
     for (const d of [-1, 1]) tube(this.banner, metal, d * 3, 1.529, 0, 0.041, 3.058)
+    // The party banner uses the same lit bulbs as the venue marquees. This
+    // prepares their shader before a chase camera pans past the first signs.
+    const bulbs = group(this.banner)
+    for (const y of [2.596,3.602]) {
+      for (let n=-9;n<=9;n++) ball(bulbs,n%3?0xffe8a1:0x3be3ff,n*.315,y,.042,.054)
+    }
+    finish(bulbs,false)
+    fixtureLights(bulbs)
     this.banner.position.z = -7.55
     this.sun.castShadow = true
     Object.assign(this.sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 0.1, far: 95 })
@@ -111,8 +135,8 @@ export class Simulator {
     this.sun.shadow.mapSize.set(1536, 1536)
     this.sun.shadow.normalBias = 0.018
     this.sun.shadow.bias = -0.00031
-    vanAsset(this.vehicle)
-      .then((a) => (this.van = a))
+    this.loadedVan = vanAsset(this.vehicle)
+      .then((a) => { this.van = a })
       .catch(() => {
         box(this.vehicle, cream, 0, 0.37, 0, 2, 0.4, 5.2)
         plate(this.vehicle, 'VAN • ASSET MISSING', 0, 1, 2.62, 1.9, 0.43)
@@ -120,9 +144,11 @@ export class Simulator {
   }
   private buildStreets(season: number) {
     if (this.streetSeason === season) return
-    releaseStreets(this.town)
-    streets(this.town, season)
-    serviceAlleys(this.town)
+    if (this.palette) this.palette.change(season)
+    else {
+      this.palette = streets(this.town, season)
+      serviceAlleys(this.town)
+    }
     this.streetSeason = season
   }
 
@@ -135,6 +161,10 @@ export class Simulator {
     this.mirror.attach(this.cam)
     this.response.prepare()
     const before = gl.shadowMap.enabled
+    const prior = new Set(gl.info.programs || [])
+    // The voted sleeve uses skinned RGB cloth. The base cast is RGBA, so
+    // compiling just the character still stalls the first dressed frame.
+    const sample = actors[0].surface && tailoredLayer(actors[0].surface, actors[0].name, decodeStyle(), 0xffd145)
     let ready
     try {
       gl.shadowMap.enabled = !economy
@@ -144,8 +174,28 @@ export class Simulator {
       ])
     } finally {
       gl.shadowMap.enabled = before
+      if (sample) {
+        sample.removeFromParent()
+        sample.userData.customShape?.dispose()
+      }
+    }
+    const warm = () => (!this.active && this.stage.available && !document.hidden)
+    const cache = () => warm() ? gl.info.programs || [] : []
+    await ready
+    finishPrograms(prior, cache)
+    // The vehicle model may finish transferring after the street is built.
+    await this.loadedVan
+    if (!warm() || !this.van) return
+    const earlier = new Set(cache())
+    const shadows = gl.shadowMap.enabled
+    try {
+      gl.shadowMap.enabled = !this.stage.economy
+      ready = Promise.all([gl.compileAsync(this.vehicle, this.cam, this.scene)])
+    } finally {
+      gl.shadowMap.enabled = shadows
     }
     await ready
+    finishPrograms(earlier,cache)
   }
 
   enter(s: RoomState) {
@@ -169,22 +219,7 @@ export class Simulator {
     if (code !== this.key) {
       this.key = code
       releaseStreets(this.outside)
-      plate(this.outside, scenes[s.scene].toUpperCase(), 6.05, 2.41, -4.85, 3.52, 0.519, -pi / 2)
-      const stall = group(this.outside, 5.44, 0.145, -3.93)
-      if (s.scene === 0) {
-        for (let l = 0; l < 24; l++)
-          box(stall, l % 2 ? 0x8a6448 : 0xa3835e, 0, 0.018, 2.5 - l * 0.29, 3.7, 0.032, 0.277)
-      }
-      if (s.scene === 2 || s.scene === 3) {
-        tube(stall, s.scene === 2 ? 0x296965 : 0xb64533, 0, 2.967, 0, 2.419, 0.956, 0.16)
-        for (const x of [-1.6, 1.6])
-          for (const z of [-1.6, 1.6]) tube(stall, cream, x, 1.251, z, 0.058, 2.526)
-      }
-      if (s.scene === 4) {
-        box(stall, 0xd0e4eb, 0, 0.007, 0, 3.672, 0.011, 7)
-        box(stall, red, 0, 0.023, 0, 3.672, 0.009, 0.076)
-      }
-
+      this.quay = new QuayPickup(this.outside,s.scene)
       if (s.props.length) {
         const table = group(this.outside, 4.36, 0.14, 1.01 + 0.43 * (s.props.length - 1))
         box(table, 0xa37452, 0, 0.718, 0, 0.82, 0.082, 0.86 * s.props.length)
@@ -195,7 +230,6 @@ export class Simulator {
   }
   exit() {
     if (!this.active) return
-    this.gifts.resetPhones()
     this.active = false
     this.mode = ''
     this.stage.gl.shadowMap.enabled = false
@@ -209,12 +243,12 @@ export class Simulator {
       v = w.van,
       stage = this.stage,
       cam = this.cam
-    if (!this.active) this.enter(s)
+    const arriving = !this.active
+    if (arriving) this.enter(s)
     const dt = clamp(ts - this.last, 1, 110),
-      f = 1 - Math.exp(-dt / 57)
+      f = arriving ? 1 : 1 - Math.exp(-dt / 57)
     this.last = ts
-    const subject =
-        s.players[c.me] && active(s.players[c.me]) ? c.me : w.jail?.leader??Math.max(0, s.players.findIndex(active)),
+    const subject = c.gallery.subject(s,c.me),
       p = w.people[subject]
     const own = subject === c.me
     const hiding = w.raid?.hiding?.[subject]
@@ -227,6 +261,7 @@ export class Simulator {
     const seated = p.seat >= 0,
       kart = p.kart >= 0
     const lineup = w.stop === 0 && w.step === 'places' && !w.raid
+    this.quay?.update(w,stage.reduced?0:ts,subject===5)
     this.banner.visible = w.join && w.step === 'meet'
     const framing = !seated && w.city?.photoPins?.[subject] !== undefined
     this.districts.update(w,p,stage.economy,stage.reduced?0:ts,framing)
@@ -242,34 +277,30 @@ export class Simulator {
     }
 
     const rodeo = p.inside && w.step === 'activity' && w.stop === 8
+    const tagging = p.inside && w.step === 'activity' && w.stop === 2 && !!w.goal && now >= w.goal
     const mount = rodeo && !p.finish
     const thrown = rodeo && p.finish ? tossFrame(p,now,stage.reduced):undefined
     const saddle = bullFrame(w, p, now)
-    const charter = w.stop === 6 ? voyage(w, now) : undefined
+    const charter = w.stop === 6 ? deckFrame(w, now, stage.reduced) : undefined
     const pursuit = w.raid?.pursuit
     const tail = p.seat >= 0 && pursuit?.roads?.[vehicleIndex(w, p.seat)]
+    const cut = surpriseShot(w,subject,now,stage.reduced)
     const roadFilm=!!tail&&(now<w.raid!.searchAt||!!tail.hide)
     const marine = w.raid?.pursuit?.kind === 'sea' ? w.raid.pursuit : undefined
     const ski = marine?.boarded[subject] ? marine.craft[subject] : undefined
     const fishing = p.inside && !!charter
-    const deck = charter ? deckHeight(w, now, stage.reduced) : 0
-    const pullback = fishing && !stage.reduced ? charter!.wake ** 2 : 0
+    const deck = charter?.y ?? 0
+    const pullback = fishing && charter!.cinematic
     const heading = ski ? ski.yaw : seated ? vehicleOf(w, p.seat).yaw : kart ? p.angle : 0
-    if (!this.karts.length && (w.step !== 'meet' || v.z < -12 || p.x > 10)) {
+    // Cold resumes may start across town, far outside the kart sightline.
+    // The indoor course is independent of the public harbour exterior.
+    const nearHall = kart || hallSightline(p, 4)
+    if (nearHall && !this.karts.length && (w.step !== 'meet' || v.z < -12 || p.x > 10)) {
       this.kartCourse = circuit(this.kartHall, stage.low || stage.software)
       this.karts = names.map((_, k) => buildKart(this.kartHall, k))
     }
-    this.kartHall.visible = p.x < 110
+    this.kartHall.visible = kart || hallSightline(p)
     if (this.kartHall.visible) this.kartCourse?.update(w,p,now,stage.reduced)
-    this.kartCourse?.bulbs.color.setHex(
-      w.step === 'race'
-        ? 0x35ff89
-        : w.step === 'grid' && w.trackStart
-          ? w.trackStart - now > 1000
-            ? 0xff3025
-            : 0xffbd00
-          : 0x353c44,
-    )
     stage.gl.shadowMap.enabled = !stage.economy && !indoor
     this.sun.position.set(p.x - 21, 36, p.z - 17)
     this.sun.target.position.set(p.x, 0, p.z)
@@ -287,7 +318,7 @@ export class Simulator {
     cam.updateProjectionMatrix()
     const mode = [
       subject,
-      w.trip,
+      w.step === 'road' ? 'street' : w.trip,
       !!w.jail,
       !!ski,
       rodeo,
@@ -297,7 +328,13 @@ export class Simulator {
       w.step === 'squad',
     ].join()
     if (mode !== this.mode) {
-      this.switchAt = this.mode && this.inJail === !!w.jail ? ts : ts - 1000
+      // A seat has a moving coordinate system. Blending from the previous
+      // world-space eye clips through the cabin or points at the old road.
+      // Keep the on-foot ease, while seats switch with a short scene reveal.
+      const riding = seated || kart || !!ski
+      const blend = this.mode && !this.inSeat && !riding && this.inJail === !!w.jail
+      this.switchAt = blend ? ts : ts - 1000
+      this.inSeat = riding
       this.inJail = !!w.jail
       this.mode = mode
       this.from.copy(cam.position)
@@ -306,17 +343,16 @@ export class Simulator {
     }
     const u = clamp((ts - this.switchAt) / (stage.reduced ? 104 : 658), 0, 1),
       e = u * u * (3 - 2 * u)
-    this.vehicle.position.lerp(
+    followTransform(
+      this.vehicle,
       this.arrivals.set(v.x, w.raid?.pursuit?.roads?.[0]?.hide ? drivewayHeight(v.z,w.raid.pursuit.roads[0].hide!.door) : 0.008, v.z),
+      -v.yaw,
       f,
     )
-    this.vehicle.rotation.y += angle(-v.yaw - this.vehicle.rotation.y) * f
     this.motion.update(w,this.vehicle,this.motorPool.models,dt,now,p.seat,stage.reduced,stage.low||stage.software)
     if (this.van) {
       const { hinges, slide, wheels, steering } = this.van
       if (steering) {
-        this.grip ??= wheelGrip(steering)
-        this.grip.visible = p.seat === 0 && !this.response.arresting && !roadFilm
         steering.rotation.z +=
           (-0.89 * (w.step === 'road' || w.step === 'hunt' ? w.wheel || 0 : 0) - steering.rotation.z) * f
       }
@@ -341,9 +377,8 @@ export class Simulator {
       obj.visible = w.step === 'race' ? !!rider && (!rider.finish || !!p.finish) : !!q || (!w.stop && w.step !== 'return')
       if (obj.visible && this.kartHall.visible)
         animateKart(obj, rider, dt, now - w.trackStart, rider === p && !lineup, stage.reduced)
-      if (!q || obj.position.x === 0) obj.position.set(to.x, 0.022, to.z)
-      else obj.position.lerp(this.arrivals.set(to.x, 0.022, to.z), f)
-      obj.rotation.y += angle(-(q ? q.angle : pi / 2) - obj.rotation.y) * (q ? f : 1)
+      followTransform(obj, this.arrivals.set(to.x, 0.022, to.z), -(q ? q.angle : pi / 2),
+        !q || obj.position.x === 0 ? 1 : f)
     })
     for (let i = 0; i < 6; i++) {
       const a = stage.actors[i],
@@ -358,7 +393,7 @@ export class Simulator {
         (active(s.players[i]) || !!w.jail?.prisoners.includes(i)) &&
         (!!hide ||
           (i === subject
-            ? lineup || roadFilm || pullback > 0.24 || (thrown?.pull??0)>.243
+            ? !!cut || lineup || roadFilm || pullback || (thrown?.pull??0)>.243
             : dist(p, q) > (seated ? 0.39 : kart ? 1.21 : 0.79)))
       if (driving && w.step === 'race' && !p.finish && q.finish) g.visible = false
       if (w.step === 'house' && (p.inside || q.inside)) g.visible = false
@@ -370,7 +405,7 @@ export class Simulator {
       )
         g.position.set(q.x, 0.13, q.z)
       const pad = this.shade[i]
-      pad.visible = g.visible && !sitting && !driving
+      pad.visible = g.visible && !sitting && !driving && !q.swimming
       if (!g.visible) continue
       const rider = w.step === 'activity' && w.stop === 8 && q.inside
       const bull=rider&&!q.finish
@@ -378,6 +413,7 @@ export class Simulator {
       if(g.userData.riding&&!rider)g.rotation.x=0
       g.userData.riding=rider
       const jet = marine?.boarded[i] ? marine.craft[i] : undefined
+      const boarding = charter && q.inside && !jet ? stepAboard(w, i, charter) : undefined
       const elev = jet
         ? skiHeight(i, now, stage.reduced) - 0.16
         : marine && (!w.raid!.escaped?.[i] || w.people[i].ring?.kind === 'swat')
@@ -390,9 +426,7 @@ export class Simulator {
                 ? 0.994
                 : w.stop === 6 && q.inside
                   ? deck
-                  : pavement(q)
-                    ? 0.14
-                    : 0.025
+                  : footing(q) || 0.025
       let body = jet
         ? jet.yaw
         : sitting
@@ -413,16 +447,16 @@ export class Simulator {
         // Attach the rider and camera to the same craft transform, including at full throttle.
         g.position.set(jet.x, elev, jet.z)
         g.rotation.y = pi - jet.yaw
-      } else if (charter && q.inside) {
-        const cruising = pullback * Math.min(1, Math.max(0, (pullback - 0.22) * 4))
-        g.position.set(q.x, deck, charter.z + cruising * (i % 2 ? 0.37 : -0.48))
-        body += cruising * (i % 2 ? 0.54 : -0.46)
+      } else if (boarding) {
+        g.position.set(boarding.x, boarding.y, boarding.z)
+        body = boarding.yaw
       }
       else if (off)
         g.position.set(q.x+off.x,.994+off.lift,q.z-.137*off.seat)
       else if (bull)
         g.position.set(q.x-(stage.reduced?0:.15*q.energy),.994,q.z)
-      else g.position.lerp(this.arrivals.set(q.x, elev + (q.lift || 0), q.z), f)
+      // Represent the same pose used by the current frame's tag ray.
+      else g.position.lerp(this.arrivals.set(q.x, elev + (q.lift || 0), q.z), tagging && q.inside ? 1 : f)
       if (!driving) g.rotation.y += angle(pi - body - g.rotation.y) * f
       pad.position.copy(g.position)
       pad.position.y -= q.lift || 0
@@ -441,20 +475,27 @@ export class Simulator {
                 ? 'fish'
                 : sitting || driving
                   ? 'sit'
-                  : q.speed > 0.1
+                  : q.speed > 0.1 || boarding?.speed
                     ? 'jog'
                     : w.step === 'places' && s.order[0] === names[i]
                       ? 'cheer'
                       : 'idle',
         bull && !stage.reduced ? .55*q.energy+.42*q.work : 0,
-        q.speed,
+        boarding?.speed ?? q.speed,
         q.lift || 0,
       )
       if (hide?.inside) {
         enterShelter(a, g, hide, q, now)
         pad.visible = g.visible
         pad.position.set(g.position.x, elev, g.position.z)
-      } else posture(a, g, q, i, w, now)
+      } else {
+        posture(a, g, q, i, w, now)
+        if (a.streetReach && pad.visible && q.stance !== 'prone') {
+          const floor = pad.position.y
+          pad.position.copy(a.model.position).applyQuaternion(g.quaternion).add(g.position)
+          pad.position.y = floor
+        }
+      }
       if (jet && a.j.head) {
         a.j.chest.rotation.x = 0.24
         for (const d of ['L', 'R']) {
@@ -474,40 +515,24 @@ export class Simulator {
         g.rotation.order='YXZ'
         g.rotation.x=-vehicle.rotation.x
         g.rotation.z=-vehicle.rotation.z
+        const line = w.voice, chat = line?.car
+        if (chat && !stage.reduced && a.j.head && w.step === 'road' && now < line.until &&
+            !w.raid && !w.incident && !w.jail && !q.phone?.talk && (chat.speaker === i || chat.listener === i)) {
+          const speaking = i === chat.speaker
+          const friend = w.people[speaking ? chat.listener : chat.speaker]
+          const span = clamp(Math.min(now - line.id, line.until - now) / 330, 0, 1)
+          const side = chairAt(ride, Math.max(0, friend.seat)).x - chair.x
+          const level = speaking ? roadSpeech(i) : 0
+          const glance = span * (atWheel(w, q.seat) ? 0.13 : 0.35)
+          if (vehicleIndex(w, friend.seat) === vehicleIndex(w, q.seat)) a.j.head.rotation.y -= glance * Math.sign(side)
+          a.j.head.rotation.x += span * (speaking ? 0.083 * level : 0.048 * Math.sin((now - line.id) * 0.009))
+          if (speaking && a.expression) a.expression.y += level * (i === 0 ? 0.003 : 0.009)
+        }
       }
       if (driving && this.karts[q.kart])
         kartPose(a,this.karts[q.kart],q,now-w.since,stage.reduced,lineup&&s.order[0]===names[i])
-      if (bull) {
-        const motion = bullFrame(w, q, now)
-        g.rotation.x = stage.reduced?0:motion.pitch*.72
-        g.rotation.z = stage.reduced?0:motion.roll*.58+q.energy*.166
-        if(q.saddle?.gripping&&a.j.head){
-          a.j.upper_armR.rotation.set(-.86,0,-.097)
-          a.j.forearmR.rotation.x=-.63
-          a.j.chest.rotation.x=.28
-        }
-        if (!stage.reduced && a.j.head) {
-          const posture = q.saddle?.posture ?? 0
-          a.j.chest.rotation.x += 0.24 * posture
-          a.j.head.rotation.x -= 0.14 * posture
-          a.j.upper_armL.rotation.x -= 0.17 * posture
-          if (q.saddle?.gripping) a.j.upper_armR.rotation.x -= 0.17 * posture
-        }
-      } else if(off){
-        g.rotation.x=stage.reduced?0:-.24*off.lift
-        g.rotation.z=stage.reduced?0:off.tilt
-        if(a.j.head){
-          a.model.position.y+=.384*off.seat
-          a.j.chest.rotation.x+=.18*off.seat
-          for(const d of ['L','R']){
-            const thigh=a.j['thigh'+d].rotation
-            thigh.x+=(1.24*off.seat)
-            thigh.z*=1-.6*off.seat
-            a.j['shin'+d].rotation.x-=.98*off.seat
-            a.j['upper_arm'+d].rotation.z+=(d==='L'?1:-1)*.78*off.seat
-          }
-        }
-      }
+      if (rider) ridePose(a, g, q, bullFrame(w, q, now), off, stage.reduced)
+      if (cut && (i===5 || i===cut.lead)) a.celebrate(cut.t*2.52, i===5 ? 2 : 0, false)
       if(playing&&w.stop===4&&a.j.handL&&!stage.reduced){
         const age=now-(q.firedAt??-Infinity)
         const swing=age<420?1-clamp(age/420,0,1):0
@@ -518,6 +543,14 @@ export class Simulator {
         const kick=1-clamp((now-(q.firedAt??-Infinity))/153,0,1)
         a.j.upper_armL.rotation.x-=q.pitch*.74+kick*.14
         a.j.forearmL.rotation.x-=q.pitch*.26
+        const age = shieldDuration + now - q.extra
+        if (age >= 0 && age < 365) {
+          const hit = Math.sin(pi * age / 365)
+          const side = angle(q.angle - q.yaw)
+          a.j.chest.rotation.x -= hit * Math.cos(side) * 0.217
+          a.j.chest.rotation.z += hit * Math.sin(side) * 0.228
+          a.j.upper_armL.rotation.x += hit * 0.31
+        }
       }
       if (playing && w.stop === 6 && q.work && a.j.handL && !stage.reduced) {
         const swing = castFrame(q, now).swing
@@ -544,11 +577,13 @@ export class Simulator {
       this.position.lerp(
         this.arrivals.set(
           p.x - (mount&&!stage.reduced ? .168*p.energy+.043*p.work : 0),
-          eye(p, subject) + (rodeo ? .56+(mount&&!stage.reduced?Math.abs(saddle.pitch)*.23:0) : fishing ? deck - 0.14 : 0),
-          fishing ? charter!.z : p.z-(rodeo?Math.max(.323,.931-.396*cam.aspect):0)
+          eye(p, subject) + (rodeo ? .56 + (mount && !stage.reduced
+            ? Math.abs(saddle.pitch) * .23 + (saddle.lift ?? 0) * .72 : 0) : fishing
+            ? deck - 0.14 + (p.x - stopX(w.trip)) * charter!.roll : 0),
+          fishing ? charter!.z : p.z-(rodeo?Math.max(.493,.931-.396*cam.aspect):0)
             + (mount && !stage.reduced ? 0.091 * (p.saddle?.posture ?? 0) : 0),
         ),
-        fishing || dist(p, this.position) > 20 || u === 0 || ts - this.switchAt === 1000 ? 1 : f,
+        tagging || fishing || dist(p, this.position) > 20 || u === 0 || ts - this.switchAt === 1000 ? 1 : f,
       )
       this.azimuth = heading
     }
@@ -558,9 +593,9 @@ export class Simulator {
     const yaw = -(own ? c.yaw : p.yaw) - this.azimuth
     const pitch=own?c.pitch:p.pitch
     cam.rotation.set(
-      (fishing&&charter?.fishing?castPitch(p,pitch,now):pitch) - (lane ? axeViewOffset : 0) + (mount && !stage.reduced ? saddle.pitch * 0.42 : 0),
-      this.previous + angle(yaw - this.previous) * e,
-      mount && !stage.reduced ? -0.37 * saddle.roll - 0.082 * p.energy : 0,
+      (fishing&&charter?.fishing?castPitch(p,pitch,now,cam.aspect):pitch) - (lane ? axeViewOffset : 0) + (mount && !stage.reduced ? saddle.pitch * 0.42 : 0),
+      this.previous + angle(yaw - this.previous) * e + (mount && !stage.reduced ? (saddle.twist ?? 0) * 0.33 : 0),
+      mount && !stage.reduced ? -0.37 * saddle.roll - 0.082 * p.energy : fishing ? -0.34 * charter!.roll : 0,
       'YXZ',
     )
     const canTalk = own && p.seat < 0 && !p.inside && !w.raid && !w.incident && !w.jail && !w.city?.guests?.[subject]
@@ -571,16 +606,16 @@ export class Simulator {
       const style='style' in person ? person.style : 0
       const eye=clerk?1.86:(pavement(person)?.15:.012)+1.688*(walkerScale[style]??1)
       const dog=person.id===7103
-      focus={id:person.id,x:person.x,z:person.z,story,edge,bottom,
+      focus={id:person.id,x:person.x,z:person.z,story,edge,bottom,openedMs:conversation.openedMs,
         eye:dog?eye-.43:eye, artist:clerk || (person.id>=7100&&person.id<=7104)}
     }
     this.dialogue.follow(cam,focus,dt,!!stage.reduced||!canTalk)
     if(thrown?.pull){
       // Frame the rider and their own mat, then follow them back into the saddle.
       const side=p.saddle?.side||1
-      cam.position.lerp(this.arrivals.set(p.x+side*1.58,2.91,p.z-3.917),thrown.pull)
-      cam.rotation.y+=angle(pi-side*.261-cam.rotation.y)*thrown.pull
-      cam.rotation.x+=(-.349-cam.rotation.x)*thrown.pull
+      cam.position.lerp(this.arrivals.set(p.x + side * 2.76, 2.69, p.z - 4.04), thrown.pull)
+      cam.rotation.y += angle(pi - side * 0.475 - cam.rotation.y) * thrown.pull
+      cam.rotation.x += (-0.271 - cam.rotation.x - thrown.impact * 0.017) * thrown.pull
     }
     if (ski) {
       // Seat, rider and camera all follow the same authoritative craft.
@@ -596,27 +631,16 @@ export class Simulator {
       cam.position.set(p.x, 2.1, p.z)
       cam.rotation.set(-0.25, Math.PI - (own ? c.yaw : p.yaw), 0, 'YXZ')
     }
-    if (pullback > 0) {
-      // Orbit high enough to clear the pilothouse. The long side of the
-      // charter stays in view even on a narrow portrait screen.
-      const t = pullback
-      const radius = Math.max(12.35, 7.95 / (cam.aspect * Math.tan(cam.fov * pi / 360))) * t
-      const yaw = cam.rotation.y + angle((charter!.returning ? 1.87 : 1.02) - cam.rotation.y) * t
-      const rise = 6.05 * Math.sqrt(t)
-      const pitch = -Math.atan2(rise + 0.42 * t, radius + 0.5)
-      cam.position.x += (stopX(w.trip) - p.x) * t + radius * Math.sin(yaw)
-      cam.position.y += rise
-      cam.position.z += radius * Math.cos(yaw) - t * 1.75
-      cam.rotation.y = yaw
-      cam.rotation.x += (pitch - cam.rotation.x) * Math.min(1, t * 3.25)
-    }
+    if (pullback) voyageShot(cam, stopX(w.trip), charter!)
     if (!stage.reduced) {
       const body = kart ? p : vehicleOf(w, p.seat),
         age = now - (body.bumpAt ?? -10000)
       if ((kart || seated) && age >= 0 && age < 390) {
         const v = (body.bump || 0) * Math.pow(1 - age / 390, 2)
-        cam.rotation.z += Math.sin(age * 0.056) * v * 0.06
-        cam.position.y += 0.082 * v * Math.sin(age * 0.042)
+        const directed = seated && body.impactX !== undefined
+        if (directed) seatRecoil(cam, body, now)
+        cam.rotation.z += Math.sin(age * 0.056) * v * (directed ? 0.013 : 0.06)
+        cam.position.y += (directed ? 0.033 : 0.082) * v * Math.sin(age * 0.042)
       }
       if (own) cam.rotation.z += (p.sway || 0) * 0.19
       if (
@@ -634,6 +658,8 @@ export class Simulator {
     if (lineup) kartLineup(cam,now-w.since,stage.reduced)
     else if (kart && this.karts[p.kart]) kartCamera(cam,this.karts[p.kart],p,stage.reduced)
     if (roadFilm) pursuitCamera(cam, w, subject, now, stage.reduced)
+    if(cut)this.reveal ??= new SurpriseCamera(this.scene)
+    this.reveal?.frame(cam,cut,w.surprise?.at)
     this.traffic.update(w, cam, f)
     if (hiding) {
       hideCamera(cam, w, hiding, p, now, own ? c.yaw : p.yaw, own ? c.pitch : p.pitch, stage.reduced)
@@ -655,17 +681,23 @@ export class Simulator {
       tag.visible =
         g.visible &&
         i !== subject &&
-        !lineup &&
+        !lineup && !cut &&
         !w.raid?.hiding?.[i]?.inside &&
-        pullback < 0.1 &&
+        !pullback &&
         p.seat < 0 &&
         g.position.distanceTo(cam.position) > 2.42 &&
         g.position.distanceTo(cam.position) < 15 &&
-        (w.stop!==2||w.step!=='activity'||visible(w.people[subject],p,stopX(w.trip)))
+        (w.stop!==2||w.step!=='activity'||visible(w.people[subject],p,stopX(w.trip),w.signal))
       if (tag.visible) {
-        tag.position.copy(g.position)
-        tag.position.y +=
-          p.kart >= 0 ? 1.71 : p.stance === 'prone' ? 0.76 : p.stance === 'crouch' ? 1.58 : 2.244
+        const head = stage.actors[i].j.head
+        if (head && (w.incident?.lead === i || p.swimming)) {
+          head.getWorldPosition(tag.position)
+          tag.position.y += 0.478
+        } else {
+          tag.position.copy(g.position)
+          tag.position.y +=
+            p.kart >= 0 ? 1.71 : p.stance === 'prone' ? 0.76 : p.stance === 'crouch' ? 1.58 : 2.244
+        }
         tag.quaternion.copy(cam.quaternion)
       }
     })
@@ -699,12 +731,17 @@ export class Simulator {
       subject,
       this.people,
       now,
-      this.response.arresting || !!w.incident || !!w.jail || (w.step === 'house' && p.inside),
+      this.response.arresting || (w.step === 'house' && p.inside) || !!roadFilm || !!ski || !!lineup || !!cut,
       own,
       s.players[subject]?.style,
     )
-    this.jail.update(w, now)
+    this.jail.update(w, now, this.people)
     this.incident.update(w, subject, now, stage.reduced, this.people, stage.actors)
+    const wheel = atWheel(w, p.seat) && !this.response.arresting && !roadFilm && !ski
+      ? ride ? this.motorPool.steeringAt(vehicleIndex(w, p.seat)) : this.van?.steering
+      : undefined
+    if (wheel) this.grip ??= new WheelHands(cam)
+    this.grip?.update(wheel, ride, subject, s.players[subject]?.style ?? '', this.partyView.fists)
     for (let j = 0; j < 6; j++) {
       const actor = this.people[j]
       if (this.response.arresting || w.people[j].arrestedAt !== undefined) {
@@ -712,7 +749,7 @@ export class Simulator {
         this.shade[j].position.copy(actor.position)
       }
     }
-    this.gifts.update(w, cam, stage.actors, now, subject, stage.reduced)
+    this.gifts.update(w, cam, now, subject, stage.reduced)
     const elevated=!!w.city&&cam.position.z<ridgeZ+175&&!w.jail
     try{
     if(elevated)this.hills.camera(cam,seated&&!roadFilm&&!hiding)

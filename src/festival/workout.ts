@@ -1,11 +1,10 @@
 import {
   activeTime,
-  flight,
   plans,
-  score,
+  readyAt,
   sets,
   setTime,
-  throwCycle,
+  wallReturn,
   wallHeight,
   wallWidth,
   type Plan,
@@ -13,6 +12,8 @@ import {
 } from '../../shared/festival/workout-rules'
 import { clamp } from '../../shared/festival/sports-rules'
 import { gym } from '../../shared/city'
+import { activeProfile } from '../career'
+import { TrainingLog } from './workout-log'
 import type { GameView, TouchPoint } from './view'
 import { Gym, type GymFrame } from './workout-scene'
 import { workoutMenu } from './workout-menu'
@@ -34,13 +35,15 @@ const strikeKey: Record<string, string> = {
   KeyS: 'S',
   Space: 'S',
 }
-const bestKey = 'kvs.workout.best'
-function localBest() {
-  try {
-    return clamp(Math.floor(Number(localStorage.getItem(bestKey)) || 0), 0, 100)
-  } catch {
-    return 0
-  }
+
+// A gallery camera only follows seats included in this workout.
+// The input and training log still belong to f.me alone.
+export function gymSeat(f: Pick<GymFrame, 'event' | 'me' | 'follow'>) {
+  const { players, mask } = f.event.data
+  const participating = (i: number) => players[i] && mask & (1 << i)
+  if (participating(f.me)) return f.me
+  if (f.follow !== undefined && participating(f.follow)) return f.follow
+  return players.findIndex((_, i) => participating(i))
 }
 
 class WorkoutView implements GameView<Workout> {
@@ -55,11 +58,15 @@ class WorkoutView implements GameView<Workout> {
   private callAt?: (x: number, y: number) => string | undefined
   private previous = -1
   private set = -1
-  private best = localBest()
+  private book?: TrainingLog
   private lastLaunch = -2000
   private input = new GymInput()
 
   constructor(private readonly stop: number) {}
+
+  private training(f: GymFrame) {
+    return (this.book ??= new TrainingLog(activeProfile(), !!f.s?.practicing))
+  }
 
   remaining(f: GymFrame) {
     const d = f.event.data
@@ -74,7 +81,7 @@ class WorkoutView implements GameView<Workout> {
     this.keys.clear()
   }
   private pick(f: GymFrame, plan?: Plan) {
-    if (!plan) return
+    if (!plan || (plan === 'pro' && !this.training(f).unlocked)) return
     f.send('pick:' + plan)
     f.sound('tap')
   }
@@ -83,14 +90,14 @@ class WorkoutView implements GameView<Workout> {
       s = d.players[f.me].station
     if (
       s?.type !== 'wall' ||
-      stationTime(f) - s.at < throwCycle ||
-      f.time - this.lastLaunch < throwCycle - 48
+      stationTime(f) < readyAt(s) ||
+      f.event.elapsed - this.lastLaunch < wallReturn(s) - 48
     )
       return
     const { x, y } = this.aim ?? { x: 0, y: 0 }
     if (Math.abs(x) > wallWidth || Math.abs(y) > wallHeight) return
     f.send('wall:' + d.set + ':' + Math.round(x) + ':' + Math.round(y))
-    this.lastLaunch = f.time
+    this.lastLaunch = f.event.elapsed
   }
   private steer(dt: number) {
     const on = (a: string, b: string) => Number(this.keys.has(a) || this.keys.has(b))
@@ -114,7 +121,7 @@ class WorkoutView implements GameView<Workout> {
     const d = f.event.data,
       s = d.players[f.me].station
     if (!s) {
-      const number = /^(?:Digit|Numpad)([1-5])$/.exec(code)
+      const number = /^(?:Digit|Numpad)([1-6])$/.exec(code)
       if (number) this.pick(f, plans[Number(number[1]) - 1])
       if (code === 'Enter' || code === 'Space') this.pick(f, 'all')
       return
@@ -143,7 +150,7 @@ class WorkoutView implements GameView<Workout> {
     const s = d.players[f.me].station
     if (q.type === 'down') {
       if (!s) {
-        const card = menuLayout(f.w, f.h).cards.find(
+        const card = menuLayout(f.w, f.h, this.training(f).unlocked).cards.find(
           (c) => Math.abs(c.x - q.x) <= c.w / 2 && Math.abs(c.y - q.y) <= c.h / 2,
         )
         this.pick(f, card?.plan)
@@ -172,7 +179,7 @@ class WorkoutView implements GameView<Workout> {
   draw(f: GymFrame) {
     this.frame = f
     const d = f.event.data
-    const i = f.me >= 0 && d.mask & (1 << f.me) ? f.me : d.players.findIndex((_, j) => d.mask & (1 << j))
+    const i = gymSeat(f)
     if (i < 0) return
     if (!this.scene || this.scene.index !== i) {
       this.scene?.dispose()
@@ -184,26 +191,21 @@ class WorkoutView implements GameView<Workout> {
     if (d.set !== this.set || p.locked || t >= activeTime || f.interrupted) this.cancelInputs()
     this.set = d.set
     if (f.me === i) this.input.update(f)
-    const best = Math.max(this.best, f.s.world?.city?.scores?.[this.stop]?.[i]?.best ?? 0)
-    this.scene.draw(f, s, t)
+    const log = f.me === i ? this.training(f) : undefined
+    const best = Math.max(log?.record ?? 0, f.s.world?.city?.scores?.[this.stop]?.[i]?.best ?? 0)
+    if (s?.type === 'wall') this.steer(clamp(f.time - this.previous, 0, 72))
+    this.scene.draw(f, s, t, this.aim)
     if (!s) {
       this.how = pickHelp
-      workoutMenu(f, i, best)
+      workoutMenu(f, i, best, log)
       return
     }
-    this.how = instruction(s, f.touch)
-    if (s.type === 'wall') this.steer(clamp(f.time - this.previous, 0, 72))
+    this.how = instruction(s, f.touch, p.plan === 'pro')
     this.previous = f.time
-    this.callAt = gymHud(f, i, p, s, t, best, this.aim, this.input)
+    log?.finish(d, f.me, f.event.elapsed)
+    this.callAt = gymHud(f, i, p, s, t, best, this.aim, this.input, log)
     if (f.me !== i || t < 0) return
-    const total = score(p)
-    this.audio.update(s, t, d.set, total)
-    if (d.set === sets - 1 && t >= activeTime + flight && total > this.best) {
-      this.best = total
-      try {
-        localStorage.setItem(bestKey, String(total))
-      } catch {}
-    }
+    this.audio.update(s, t, d.set, p)
   }
   dispose() {
     this.cancelInputs()

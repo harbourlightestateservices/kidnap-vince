@@ -6,7 +6,6 @@ import { clamp, dist, roadZ, type World } from '../shared/sim'
 import { vehicleOf } from '../shared/fleet'
 import { group, box, ball, ring, tube, batch, ink, snow, gold } from './art'
 import { plate } from './town'
-import type { Actor } from './actors'
 
 function parcel(g: T.Group, kind: Gift) {
   if (kind === 'chocolate') {
@@ -120,17 +119,9 @@ function partner(i: number) {
   const label = plate(root, wifeOf(i), 0, 2.09, 0, 0.84, 0.225, 0, '#7c3052')
   return { root, arms, legs, bouquet, choc, label }
 }
-function handset() {
-  const g = new T.Group()
-  box(g, 0x142035, 0, 0, 0, 0.033, 0.224, 0.119, 0.012)
-  box(g, 0x50f1d7, -0.018, 0.012, 0, 0.006, 0.18, 0.102)
-  ball(g, ink, -0.023, 0.072, 0.026, 0.008, 0.018, 0.018)
-  return g
-}
 export class GiftScene {
   private stalls: T.Group[] = []
   private visitors = new Map<number, ReturnType<typeof partner>>()
-  private phones = new Map<number, T.Group>()
   constructor(private scene: T.Scene) {
     const stock = { flowers: counter('flowers'), chocolate: counter('chocolate') }
     this.stalls = shops.map((q) => {
@@ -141,42 +132,13 @@ export class GiftScene {
       return stall
     })
   }
-  resetPhones() {
-    for (const phone of this.phones.values()) phone.visible = false
-  }
-  update(w: World, cam: T.Camera, actors: Actor[], now: number, subject: number, reduced: boolean) {
+  update(w: World, cam: T.Camera, now: number, subject: number, reduced: boolean) {
     this.stalls.forEach((g, k) => (g.visible = !w.jail && Math.abs(shops[k].x - cam.position.x) < 85))
     for (const v of this.visitors.values()) v.root.visible = false
-    this.resetPhones()
     if (phonePaused(w)) return
     w.people.forEach((p, i) => {
       const c = p.phone
       if (!c || p.arrestedAt !== undefined) return
-      if (c.state === 'talking' && !p.ring && !c.talk?.paused && actors[i]?.j.head) {
-        const b = actors[i].j,
-          arm = b.upper_armR,
-          fore = b.forearmR
-        let phone = this.phones.get(i)
-        if (!phone) {
-          phone = handset()
-          this.phones.set(i, phone)
-          b.head.add(phone)
-          phone.position.set(-0.093, -0.006, 0.055)
-          phone.rotation.set(-0.28, 0.3, -0.13)
-        }
-        phone.visible = true
-        if (b.handR) {
-          arm.quaternion.setFromUnitVectors(
-            fore.position.clone().normalize(),
-            new T.Vector3(-0.04, -0.096, 0.243).normalize(),
-          )
-          const lift = new T.Vector3(0.072, 0.257, -0.141)
-            .normalize()
-            .applyQuaternion(arm.quaternion.clone().invert())
-          fore.quaternion.setFromUnitVectors(b.handR.position.clone().normalize(), lift)
-          b.head.rotation.z = 0.116
-        }
-      }
       if (
         c.paused ||
         !(c.state === 'visit' || c.state === 'thanks' || c.state === 'home') ||

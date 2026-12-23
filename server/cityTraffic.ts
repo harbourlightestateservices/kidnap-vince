@@ -12,14 +12,44 @@ import {
   type World,
 } from '../shared/sim.ts'
 import { localSpots } from '../shared/hiding.ts'
+import { nearestLamp } from '../shared/footing.ts'
 import { routine } from '../shared/stories.ts'
-import { citizen } from '../shared/locals.ts'
+import { citizen, memory, profession, wary } from '../shared/locals.ts'
 import type { Crossing } from '../shared/incident.ts'
+import { callerBlock, callerSlot, pedestrianPath } from '../shared/sidewalk.ts'
+import { acts, streetCorner } from '../shared/streetActs.ts'
+import { place, shops } from '../shared/city.ts'
+import { shoppingRun } from '../shared/shopRoutine.ts'
 
 const streetsNear = (p: Point, q: Point, radius: number) =>
   Math.abs(p.x - q.x) < radius && Math.abs(p.z - q.z) < radius
-import { acts, streetCorner } from '../shared/streetActs.ts'
-function sidewalk(w: World, now: number, old: Crossing[], onFoot: World['people']) {
+// A stationary conversation can leave a walker several metres behind the
+// block schedule. Catch up along the pavement using the actual tick length.
+function resumeWalk(a: Crossing, before: Crossing | undefined, now: number, dt: number) {
+  if (before?.pause === undefined) return a
+  if (before.pause > now) return before
+  const r = dist(before, a), step = dt * 1.86
+  if (r > step) {
+    a.yaw = toward(before, a)
+    a.x = before.x + (a.x - before.x) * step / r
+    a.z = before.z + (a.z - before.z) * step / r
+    a.routine = 'walk'
+    a.pause = now
+  }
+  return a
+}
+
+// Make a shallow arc round the obstacle. Choosing the largest offset keeps
+// overlapping obstacles from sending a walker off the pavement into a car.
+function skirt(a: Point, q: Point, side: number, turn: boolean, reach: number, gap: number) {
+  const x = q.x - a.x, z = q.z - a.z
+  const along = (turn ? z : x) / reach
+  const across = side * (turn ? x : z)
+  if (Math.abs(along) >= 1 || Math.abs(across) > gap) return 0
+  return Math.min(gap, gap - across) * (1 - along * along)
+}
+
+function sidewalk(w: World, now: number, dt: number, old: Crossing[], onFoot: World['people']) {
   const walkers = w.crossings!
   const crew = [...(w.fleet ?? []), ...onFoot]
   const seen = new Set<number>()
@@ -33,6 +63,48 @@ function sidewalk(w: World, now: number, old: Crossing[], onFoot: World['people'
     walkers.push({ id: a.id, x: a.x, z: a.z, yaw, style: role.style, pause })
     return a
   })
+  for (const id of shops) {
+    const q = place(id)
+    if (!crew.some(p => streetsNear(p, q, 65))) continue
+    const order = shoppingRun(q, now)
+    const before = old.find(p => p.id === order.id)
+    if (before?.pause && before.pause > now) {
+      walkers.push(before)
+      continue
+    }
+    // A conversation may outlast the handoff. Never take a diagonal
+    // shortcut through the display window on the way back to the pavement.
+    if (before?.pause !== undefined) {
+      const inside = (p: Point) => Math.abs(p.z - q.road) > 9.25
+      if ((inside(before) && Math.abs(order.x - q.x) > 0.32) ||
+          (inside(order) && Math.abs(before.x - q.x) > 0.32)) {
+        order.x = q.x
+        order.z = q.road + Math.sign(q.z - q.road) * 8.94
+      }
+    }
+    walkers.push(resumeWalk({ ...order, style: citizen(w, order).style }, before, now, dt))
+  }
+  // Parade regulars stand beside the café, out of the cycle lane and
+  // clear of the entrance. A successful encore keeps the audience around.
+  const fair = w.city?.fair
+  if (fair && (!fair.result || fair.result === 'encore')) {
+    const q = place(fair.site)
+    const count = fair.result === 'encore' ? 6 : 4
+    if (crew.some(p => streetsNear(p, q, 75))) {
+      for (let n = 0; n < count; n++) {
+        const id = 6100 + fair.site * 8 + n
+        const before = old.find(a => a.id === id)
+        if (before?.pause && before.pause > now) {
+          walkers.push(before)
+          continue
+        }
+        const x = q.x + [-4.6, -2.75, 2.75, 4.6, -6.7, 6.7][n], z = q.road + (n % 2 ? 7.3 : 8.5)
+        walkers.push({ id, x, z, style: citizen(w, { id }).style,
+          yaw: Math.atan2(q.x - x, z - q.road - 3),
+          routine: n === 1 && !fair.result ? 'photo' : 'cheer' })
+      }
+    }
+  }
   const watch = (id: number, x: number, z: number, turn: boolean, side: number) => {
     if (seen.has(id)) return
     seen.add(id)
@@ -46,34 +118,40 @@ function sidewalk(w: World, now: number, old: Crossing[], onFoot: World['people'
     const delta = schedule.offset
     if (turn) a.z += delta
     else a.x += delta
-    if (localSpots(a).some((n) => dist(a, n) < 1.31)) {
-      if (turn) a.x -= side * 0.98
-      else a.z -= side * 0.98
+    let offset = 0
+    for (const spot of localSpots(a)) offset = Math.max(offset, skirt(a, spot, side, turn, 2, 1.53))
+    for (const corner of corners) offset = Math.max(offset, skirt(a, corner, side, turn, 4.6, 1.88))
+    if (!turn) {
+      // A bin and lamppost can share the same stretch. Pass the pair
+      // together instead of veering into the lamp to avoid the bin.
+      const lamp = { x: nearestLamp(a.x), z: a.z }
+      if (Math.abs(lamp.x - a.x) < 3.9 && (
+        localSpots(lamp).some(q => streetsNear(lamp, q, 1.99)) ||
+        corners.some(q => Math.abs(q.x - lamp.x) < 4.6 && Math.abs(q.z - lamp.z) < 1.9)
+      )) offset = Math.max(offset, skirt(a, lamp, side, false, 3.9, 1.42))
     }
+    if (turn) a.x -= side * offset
+    else a.z -= side * offset
     a.yaw = turn ? (schedule.forward ? Math.PI : 0) : schedule.forward ? Math.PI / 2 : -Math.PI / 2
     if (a.routine !== 'walk') a.yaw = turn ? (-side * Math.PI) / 2 : side === 1 ? 0 : Math.PI
-    const startled = crew.some((q) => 'speed' in q && Math.abs(q.speed) > 10 && dist(q, a) < 6.4)
-    if (startled) a.routine = 'flinch'
-    if (corners.some((c) => dist(a, c) < 1.86)) {
-      if (turn) a.x -= side * 1.9
-      else a.z -= side * 1.9
-    }
-    const p = onFoot.find((p) => dist(p, a) < 2.5)
-    if (p) {
-      a.yaw = toward(a, p)
-      a.routine = 'wave'
-      walkers.push({ ...a, pause: now + 1600 })
-      return
-    }
-    if (before && before.pause && dist(before, a) > 1) {
-      // Return to the sidewalk at a walk, including after a conversation.
-      const r = dist(before, a),
-        u = Math.min(1, 0.07 / r)
-      a.x = before.x + (a.x - before.x) * u
-      a.z = before.z + (a.z - before.z) * u
-      a.yaw = toward(before, a)
-      walkers.push({ ...a, pause: now })
-      return
+    else if (offset && before && dist(before, a) > 0.002) a.yaw = toward(before, a)
+    resumeWalk(a, before, now, dt)
+    if (a.pause === undefined) {
+      const speeding = w.fleet?.find(q => Math.abs(q.speed) > 10 && dist(q, a) < 6.4)
+      const dancer = onFoot.find(p => (p.dance ?? 0) > now && dist(p, a) < 7.5)
+      const guest = dancer ?? onFoot.find(p => dist(p, a) < 2.5)
+      if (speeding) {
+        a.yaw = toward(a, speeding)
+        a.routine = 'flinch'
+        a.pause = now + 850
+      } else if (guest) {
+        const role = profession(w, a.id)
+        const nervous = wary(memory(w, w.people.indexOf(guest), a.id))
+        a.yaw = toward(a, guest)
+        a.routine = nervous ? 'flinch' : dancer ? (role === 5 ? 'photo' : 'cheer') :
+          role === 2 ? 'check' : role === 7 ? 'cheer' : 'wave'
+        a.pause = dancer ? dancer.dance! + 280 : now + 1600
+      }
     }
     walkers.push(a)
   }
@@ -227,9 +305,20 @@ export function cityTraffic(
     for (let i = 0; i < w.crossings.length; i++) {
       w.crossings[i].style = citizen(w, w.crossings[i]).style
       const original = old.find((a) => a.id === w.crossings![i].id)
-      if ((original?.pause ?? -1) > now) w.crossings[i] = original!
+      w.crossings[i] = resumeWalk(w.crossings[i], original, now, dt)
     }
-    if (w.step === 'road') sidewalk(w, now, old, onFoot)
+    for (const a of old) {
+      if (a.witnessWalk === undefined || !onFoot.some(p => streetsNear(p, a, 55))) continue
+      const block = callerBlock(a.id)
+      if (w.watch?.block === block) continue
+      if ((a.pause ?? 0) > now) w.crossings.push(a)
+      else {
+        const witnessWalk = a.witnessWalk + dt
+        const pos = pedestrianPath(callerSlot(a.id), witnessWalk, block, block < 0)
+        w.crossings.push(resumeWalk({ ...pos, id: a.id, style: a.style, yaw: Math.PI - pos.yaw, witnessWalk }, a, now, dt))
+      }
+    }
+    if (w.step === 'road') sidewalk(w, now, dt, old, onFoot)
   }
   if (!w.traffic || w.step === 'hunt') return
   for (const car of fleet) {

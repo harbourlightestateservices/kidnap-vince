@@ -5,8 +5,8 @@ export const visibilityMax = 12
 export const vehicleStats = rideHandling.map((spec, i) => ({
   ...spec,
   // % extra time added by a drink while riding. Never changes a sober clock.
-  delay: [0, -4, -8, -14, 17, 3, 7, 11, 23, 13][i],
-  sus: [0, 1, 4, 5, -2, 3, -1, -3, -4, -2][i],
+  delay: [0, -3, -7, -11, 17, 3, 7, 11, 20, 13][i],
+  sus: [0, 1, 3, 5, -3, 4, -1, -3, -4, -2][i],
   visibility: [-1, -1, 2, 1, 0, -2, 0, 1, 2, 1][i],
 }))
 export const outfitStats = [
@@ -15,11 +15,17 @@ export const outfitStats = [
     sus: 1,
     visibility: 1,
     ability: 'Island time',
-    detail: 'Boost everyone within 5 m for 4 seconds.',
+    detail: 'Boost everyone within 5 m for 6 seconds.',
   },
-  { delay: -10, sus: 4, visibility: -1, ability: 'Guest list', detail: 'Remove 10 group Sus.' },
-  { delay: -5, sus: 2, visibility: 0, ability: 'Soft steps', detail: 'Hide from patrols for 4 seconds.' },
-  { delay: -9, sus: -1, visibility: 1, ability: 'Track star', detail: 'Boost your speed for 7 seconds.' },
+  {
+    delay: -8,
+    sus: 4,
+    visibility: -1,
+    ability: 'Guest list',
+    detail: '−10 Group Sus. Repeats within 20s save 5.',
+  },
+  { delay: -5, sus: 2, visibility: 0, ability: 'Soft steps', detail: 'Hide from patrols for 6 seconds.' },
+  { delay: -9, sus: -1, visibility: 1, ability: 'Track star', detail: 'Boost your speed for 10 seconds.' },
   {
     delay: 7,
     sus: 0,
@@ -28,7 +34,7 @@ export const outfitStats = [
     detail: 'Shake off a stumble or wobble and get 4 seconds of speed.',
   },
   {
-    delay: -12,
+    delay: -9,
     sus: 0,
     visibility: 0,
     ability: 'Time out',
@@ -41,7 +47,13 @@ export const outfitStats = [
     ability: 'Peel away',
     detail: 'Get 5 seconds of speed and 2 seconds of cover.',
   },
-  { delay: 10, sus: 1, visibility: 2, ability: 'Decoy', detail: 'Hide everyone within 5 m for 3 seconds.' },
+  {
+    delay: 10,
+    sus: 1,
+    visibility: 2,
+    ability: 'Decoy',
+    detail: '3s cover within 5 m. Drop a decoy on foot.',
+  },
   {
     delay: 1,
     sus: 4,
@@ -58,25 +70,48 @@ export const outfitStats = [
   },
 ]
 export const kits = [
-  { name: 'Clean-up kit', icon: '🧽', detail: 'Remove 12 group Sus.' },
+  { name: 'Clean-up kit', icon: '🧽', detail: '−12 Group Sus. Repeats within 20s save 6.' },
   { name: 'Smoke grenade', icon: '💨', detail: 'Hide the crew within 5 m in smoke for 4 seconds.' },
   { name: 'Energy drinks', icon: '⚡', detail: 'Get 6 seconds of speed on foot or at the wheel.' },
   { name: 'Disguise kit', icon: '🎭', detail: 'Permanently lower your visibility by 2.' },
 ]
+// Stagger crew reductions. A second player can still rescue the group immediately.
+export const reliefWindow = 20000
+export function supplyRelief(s: RoomState, slot: 'kit' | 'outfit', now: number) {
+  const max = slot === 'kit' ? 12 : 10
+  const left = Math.max(0, (s.world?.reliefReady?.[slot] ?? 0) - now)
+  return { amount: left ? max / 2 : max, max, seconds: Math.ceil(left / 1000) }
+}
+
+type VisibilityParts = {
+  base: number
+  prizes: number
+  actions: number
+  outfit: number
+  ride: number
+  cover: number
+}
+export function visibilityDetails(s: RoomState, i: number) {
+  const parts: VisibilityParts = { base: 0, prizes: 0, actions: 0, outfit: 0, ride: 0, cover: 0 }
+  baseVisibility(s, i, undefined, parts)
+  return parts
+}
+
 // Apply rewards to the visible meter even if the underlying modifiers exceed its cap.
-function baseVisibility(s: RoomState, i: number, additionalGear?: number) {
+function baseVisibility(s: RoomState, i: number, additionalGear?: number, parts?: VisibilityParts) {
   const p = s.world?.people[i],
     me = s.players[i]
   if (!me) return 0
   const riding = p && (p.seat >= 0 || !!s.world?.raid?.riders?.includes(i))
-  return (
-    2 +
-    (s.world?.city ? outfitNoise : standout)(additionalGear === undefined ? me.gear : [...me.gear, additionalGear]) +
-    (p?.visibility || 0) +
-    outfitStats[s.outfit].visibility +
-    (riding ? vehicleStats[s.ride].visibility : 0) -
-    (me.concealment || 0)
+  const prizes = (s.world?.city ? outfitNoise : standout)(
+    additionalGear === undefined ? me.gear : [...me.gear, additionalGear],
   )
+  const actions = p?.visibility || 0,
+    outfit = outfitStats[s.outfit].visibility
+  const ride = riding ? vehicleStats[s.ride].visibility : 0,
+    cover = me.concealment ? -me.concealment : 0
+  if (parts) Object.assign(parts, { base: 2, prizes, actions, outfit, ride, cover })
+  return 2 + prizes + actions + outfit + ride + cover
 }
 
 // A prize comparison should preview lasting changes even during a temporary override.

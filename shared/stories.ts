@@ -168,8 +168,11 @@ export function routine(w: World, id: number, now: number) {
     stop = 2 + (Math.abs(id) % 5) * 0.86,
     half = run + stop
   const seconds = now / 1000 + Math.abs(id) * 4.3
-  const forward = Math.floor(seconds / half) % 2 === 0
-  const t = seconds % half,
+  // Use the same rounded lap for direction and elapsed time. At an exact
+  // turn, floating-point remainder can still be on the previous lap.
+  const lap = Math.floor(seconds / half)
+  const forward = lap % 2 === 0
+  const t = Math.max(0, seconds - lap * half),
     a = Math.min(run, t)
   const metres =
     a < 0.55 ? (pace * a * a) / 1.1 : a > run - 0.55 ? 11 - (pace * (run - a) ** 2) / 1.1 : pace * (a - 0.275)

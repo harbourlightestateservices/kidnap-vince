@@ -1,7 +1,7 @@
 import { bendAt, kartTime, newCircuit, sectorEnds, turboMs } from '../shared/karts.ts'
+import { courseAt, halfStrip, raceWidth, type Course } from '../shared/circuit-course.ts'
 import {
   angle,
-  boostPads,
   clamp,
   dist,
   gates,
@@ -22,9 +22,10 @@ import { names } from '../shared/data.ts'
 import type { Street } from './street.ts'
 
 const bounds = { halfWidth: 0.66, halfLength: 0.92 }
-const lane = (v: Body) => {
-  const r = roadPoint(v).r
-  return r >= 6.95 && r <= 15.05
+const lane = (v: Body, course: Course) => {
+  const { r, t } = roadPoint(v)
+  const { low, high } = raceWidth(course, t)
+  return r >= low && r <= high
 }
 const body = (q: Driver): Body => ({
   x: q.x,
@@ -51,12 +52,15 @@ export function resetKart(w: World, p: Driver, now: number) {
   const first = p.gate < 0 ? -9 : (p.gate * loop) / gates
   const end = ((p.gate + 1) * loop) / gates
   const t = clamp(p.progress - 2.1, first, end - 0.25)
+  const course = courseAt(w)
   let safe = track(t),
     progress = t,
     best = -1
   for (const back of [0, 2.7, 5.4]) {
     const pos = Math.max(first, t - back)
+    const { low, high } = raceWidth(course, pos)
     for (const r of [11, 8.35, 13.65]) {
+      if (r < low + 0.35 || r > high - 0.35) continue
       const q = track(pos, r)
       let clearance = 3
       for (const other of w.people) {
@@ -96,13 +100,18 @@ function rival(w: World, i: number, u: Input, skill: number, elapsed: number): I
   const laneBias = ((i * 2 + lap) % 3) - 1
   const look = 4.9 + Math.max(0, p.speed - 10) * 0.18
   const turn = bendAt((a.t + look) % loop)
+  const course = courseAt(w)
+  const safe = raceWidth(course, (a.t + look) % loop)
   const base = 11.15 + laneBias * (1.65 - skill * 0.21)
   let line = base
   if (p.progress < 2) line = p.kart % 2 ? 9.26 : 12.74
   else {
     if (turn.inTurn) line -= 0.16 * skill
-    for (const pad of boostPads) {
+    for (const pad of course.strips) {
       const gap = wrap(pad.t - a.t)
+      // Cautious pilots take the wider blue line. The others gamble
+      // on the gold cut on alternating laps and have to hit it cleanly.
+      if (pad.gold && (!skill || (i + lap) % 3 >= skill)) continue
       if (gap > -1 && gap < 14 && (i + lap + turn.index) % 4 <= skill)
         line += (pad.r - line) * (0.44 + 0.16 * skill)
     }
@@ -137,7 +146,7 @@ function rival(w: World, i: number, u: Input, skill: number, elapsed: number): I
       const preferred = radius < 9.65 ? 1 : radius > 12.35 ? -1 : a.r >= radius ? 1 : -1
       let clear = false
       for (const side of [preferred, -preferred]) {
-        const pass = clamp(radius + side * 2.24, 8.35, 13.68)
+        const pass = clamp(radius + side * 2.24, Math.max(8.35, safe.low + 0.6), Math.min(13.68, safe.high - 0.6))
         if (Math.abs(pass - radius) < 1.85) continue
         const occupied = w.people.some((q) => {
           if (q === p || q === front || q.kart < 0 || q.finish || dist(p, q) > 12) return false
@@ -157,7 +166,7 @@ function rival(w: World, i: number, u: Input, skill: number, elapsed: number): I
       }
     }
   }
-  const target = track(a.t + look, clamp(line, 8.35, 13.68))
+  const target = track(a.t + look, clamp(line, Math.max(8.35, safe.low + 0.72), Math.min(13.68, safe.high - 0.72)))
   const diff = angle(toward(p, target) - p.angle)
   // Rotate the quickest lap across the field. Every driver gets each
   // throttle profile exactly once, with challenge set by the selected night.
@@ -169,9 +178,10 @@ function rival(w: World, i: number, u: Input, skill: number, elapsed: number): I
 
 // The wake trails the leader's actual heading. It narrows at the bumper,
 // disappears sideways through bends and never stacks across several leaders.
-function slipstream(w: World, p: Driver, u: Input, dt: number, heading: number) {
+function slipstream(w: World, p: Driver, u: Input, dt: number, heading: number, elapsed: number) {
   if (p.speed < 8 || u.go <= 0 || u.brake || Math.abs(angle(heading - p.angle)) > 0.44) return 0
   let tow = 0
+  let leader = -1
   for (const q of w.people) {
     if (q === p || q.kart < 0 || q.finish || q.speed < 8 || Math.abs(angle(q.angle - p.angle)) > 0.36)
       continue
@@ -183,12 +193,41 @@ function slipstream(w: World, p: Driver, u: Input, dt: number, heading: number) 
     if (gap < 2.2 || gap > 11) continue
     const offset = Math.abs(dx * cos + dz * sin) / (0.68 + 0.05 * gap)
     const strength = Math.min(1, (11 - gap) / 5, (gap - 2.2) / 1.4, (q.speed - 8) / 4)
-    if (offset < 1) tow = Math.max(tow, strength * (1 - offset * offset))
+    const pull = strength * (1 - offset * offset)
+    if (pull > tow) {
+      tow = pull
+      leader = q.kart
+    }
   }
   const previous = p.circuit?.draft ?? 0
   const response = 1 - Math.exp(-dt * (tow > previous ? 5 : 8))
   const draft = previous + (tow - previous) * response
+  if (draft > 0.64 && tow > 0.55 && leader >= 0)
+    p.circuit!.tow = { kart: leader, until: elapsed + 820 }
   return draft < 0.01 ? 0 : draft
+}
+
+// Banking the tow alone is never enough. Pull out while still behind the
+// same moving kart with the pedal down, and clear its back wheel cleanly.
+function passReady(w: World, p: Driver, elapsed: number) {
+  const s = p.circuit!
+  if (!s.tow) return false
+  const q = w.people.find((r) => r.kart === s.tow!.kart)
+  if (!q || q.finish || q.speed < 8 || p.speed < 8 || elapsed > s.tow.until || s.turbo > elapsed) {
+    delete s.tow
+    return false
+  }
+  const dx = p.x - q.x, dz = p.z - q.z
+  const sin = Math.sin(q.angle), cos = Math.cos(q.angle)
+  const gap = dz * cos - dx * sin
+  const outside = Math.abs(dx * cos + dz * sin)
+  if (gap < 1.6 || gap > 9 || Math.abs(angle(p.angle - q.angle)) > 0.68) {
+    delete s.tow
+    return false
+  }
+  if (outside < 2 * bounds.halfWidth || Math.abs(s.turn) < 0.08) return false
+  delete s.tow
+  return true
 }
 
 function steering(p: Driver, v: Body, u: Input, dt: number) {
@@ -223,11 +262,12 @@ function steering(p: Driver, v: Body, u: Input, dt: number) {
   return { sliding, pad: { ...u, steer: s.turn } }
 }
 
-function boost(p: Driver, source: 'pad' | 'drift', now: number, elapsed: number) {
+function boost(p: Driver, source: keyof typeof turboMs, now: number, elapsed: number) {
   const s = p.circuit!,
     ms = turboMs[source]
   if (s.turbo >= elapsed + ms) return
   s.turbo = elapsed + ms
+  delete s.tow
   s.source = source
   p.boostUntil = Math.max(p.boostUntil ?? 0, now + ms)
   p.speed = Math.min(19, p.speed + (source === 'drift' ? 2.9 : 4.5))
@@ -263,21 +303,30 @@ export function driveCircuit(t: Street, i: number, input: Input, dt: number, bot
   if (a.r < 6.15 || a.r > 15.96) return resetKart(w, p, now)
   const u = bot ? rival(w, i, input, t.s.skill, elapsed) : input
   const { sliding, pad } = steering(p, v, u, dt)
-  s.draft = slipstream(w, p, u, dt, track(a.t).yaw)
+  const course = courseAt(w)
+  s.draft = slipstream(w, p, u, dt, track(a.t).yaw, elapsed)
   if (s.turbo > elapsed) p.boostUntil = Math.max(p.boostUntil ?? 0, w.trackStart + s.turbo)
   t.roll(v, pad, dt, true, i)
   for (const q of w.people) {
     if (q !== p && q.kart >= 0 && !q.finish && dist(q, v) < 2.4) {
       const other = body(q)
-      separate(v, other, bounds, now, lane)
+      separate(v, other, bounds, now, (q) => lane(q, course))
       apply(q, other)
     }
   }
-  const b = roadPoint(v)
-  const hit = b.r < 6.95 || b.r > 15.05
+  let b = roadPoint(v)
+  const edge = raceWidth(course, b.t)
+  const hit = b.r < edge.low || b.r > edge.high
   if (hit) {
-    const side = b.r < 6.95 ? 1 : -1
-    rebound(v, { x: b.a * side, z: b.b * side, depth: Math.abs(b.r - clamp(b.r, 6.97, 15.03)) }, now)
+    const side = b.r < edge.low ? 1 : -1
+    const slope = (side > 0 ? edge.low > 6.95 : edge.high < 15.05) ? edge.slope : 0
+    const size = Math.hypot(1, slope)
+    rebound(v, {
+      x: (b.a * side + b.b * slope) / size,
+      z: (b.b * side - b.a * slope) / size,
+      depth: Math.abs(b.r - clamp(b.r, edge.low + 0.02, edge.high - 0.02)) / size,
+    }, now)
+    b = roadPoint(v)
   }
   apply(p, v)
   const delta = wrap(b.t - a.t)
@@ -287,17 +336,21 @@ export function driveCircuit(t: Street, i: number, input: Input, dt: number, bot
   if (continuous) p.progress = progress
   // A pad crossing or a clean turn can trigger a burst. No farming a charge
   // by spinning in the infield, counter-steering in place or scraping a rail.
-  if (!forward || hit || u.brake || u.go <= 0 || now - (p.bumpAt ?? -1000) < 120) s.charge = 0
-  else {
+  if (!forward || hit || u.brake || u.go <= 0 || now - (p.bumpAt ?? -1000) < 120) {
+    s.charge = 0
+    delete s.tow
+  } else {
+    if (passReady(w, p, elapsed)) boost(p, 'pass', now, elapsed)
     if (sliding) s.charge = Math.min(1, s.charge + dt / 0.53)
     else if (s.charge >= 1 && (s.turn <= 0.26 || !bendAt(a.t).inTurn)) {
       boost(p, 'drift', now, elapsed)
       s.charge = 0
     } else s.charge = Math.max(0, s.charge - 2.5 * dt)
-    for (const stripe of boostPads) {
+    for (const stripe of course.strips) {
       const travel = wrap(stripe.t - a.t)
       const r = a.r + ((b.r - a.r) * travel) / delta
-      if (travel > 0 && travel <= delta && Math.abs(r - stripe.r) <= 1.38) boost(p, 'pad', now, elapsed)
+      if (travel > 0 && travel <= delta && Math.abs(r - stripe.r) <= halfStrip(stripe))
+        boost(p, stripe.gold ? 'gold' : 'pad', now, elapsed)
     }
   }
   // Compare unwrapped positions, including the instant of crossing. A

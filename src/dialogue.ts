@@ -45,6 +45,7 @@ export type FrameSubject = {
   eye: number
   story: boolean
   artist: boolean
+  openedMs?: number
   // Fraction of the screen above or to the left of the response menu.
   edge: number
   bottom: boolean
@@ -105,7 +106,10 @@ export class DialogueCamera {
       this.alongZ = -Math.cos(azimuth)
       this.subject = q.id
     }
-    this.focus = reduced ? Number(!!q) : clip(this.focus + dt * (q ? 1 / 445 : -1 / 252), 0, 1)
+    // A cold GPU or a suspended browser can skip several frames after the
+    // sheet opens. Catch up to the visible UI despite the simulation dt cap.
+    const time = q ? Math.max(this.focus * 365 + dt, q.openedMs ?? 0) / 365 : this.focus - dt / 252
+    this.focus = reduced ? Number(!!q) : clip(time, 0, 1)
     if (!this.focus) {
       this.subject = undefined
       if (this.originalNear !== undefined) {

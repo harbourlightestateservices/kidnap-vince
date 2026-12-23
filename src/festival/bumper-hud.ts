@@ -1,4 +1,5 @@
 import { active, colors, names } from '../../shared/data'
+import { keys as gameKeys } from '../bindings'
 import {
   boosting,
   bracing,
@@ -12,6 +13,7 @@ import {
   protectedAt,
   refuge,
   shieldMs,
+  sliding,
   stunned,
   tideStarts,
   victoryMs,
@@ -186,12 +188,14 @@ function salute(f: BasinFrame) {
 function finalBanner(f: BasinFrame, l: Layout) {
   const d = f.event.data,
     i = d.winner
+  const others = podium(d, seats(f)).slice(1)
+  const extra = others.length ? (l.flat ? 46 : 55) : 0
   const w = Math.min(f.w - 2 * l.gap, 408),
     h = l.flat ? 61 : 82,
     x = f.w / 2 - w / 2,
-    y = f.h - h - l.gap - 6
+    y = f.h - h - extra - l.gap - 6
   const q = f.ctx
-  slab(q, x, y, w, h, ink + 'f3', 16, gold)
+  slab(q, x, y, w, h + extra, ink + 'f3', 16, gold)
   const radius = l.flat ? 20 : 25
   stamp(f, i, x + h * 0.5, y + h * 0.5, radius, true)
   const title = i === f.me ? 'LAST KART STANDING' : names[i].toUpperCase() + ' WINS'
@@ -214,6 +218,17 @@ function finalBanner(f: BasinFrame, l: Layout) {
     light,
     'left',
   )
+  if (!extra) return
+  const slot = (w - 12) / others.length
+  others.forEach((driver, index) => {
+    const cx = x + 6 + slot * (index + 0.5)
+    const top = y + h
+    const color = driver === f.me ? gold : light
+    slab(q, cx - slot / 2 + 2, top, slot - 4, extra - 6, '#203855', 8)
+    label(q, nth(index + 2), cx, top + extra * 0.24, l.flat ? 13 : 15, slot - 9, color)
+    const name = driver === f.me ? 'YOU' : names[driver].toUpperCase()
+    label(q, name, cx, top + extra * 0.64, l.flat ? 14 : 17, slot - 9, color, 'center', true)
+  })
 }
 
 export type Stick = { id: number; x: number; y: number; dx: number; dy: number; mouse: boolean }
@@ -242,8 +257,11 @@ function radar(f: BasinFrame, l: Layout, v: BumperScene, i: number, alive: numbe
   }
   for (let j = 0; j < 3; j++) {
     const p = post(d, j, t)
-    if (p.r) dot(q, ...locate(p), p.r * scale, '#e07454', ink, 1)
-    bolt(q, ...locate(pad(d, j, t)), 4.3, gold)
+    if (p.r) {
+      if (p.vx || p.vz) line(q, [locate(p), locate(post(d, j, t + 1300))], '#ffc1ae', 2.1)
+      dot(q, ...locate(p), p.r * scale, '#e07454', ink, 1)
+    }
+    bolt(q, ...locate(pad(d, j, t)), 4.3, t < d.pads[j] ? '#71839b' : gold)
   }
   const here = v.location(i)
   const [cx, cy] = locate(here)
@@ -256,12 +274,10 @@ function radar(f: BasinFrame, l: Layout, v: BumperScene, i: number, alive: numbe
     ],
     '#fff4cd20',
   )
-  let behind = 0
   for (const j of alive) {
     if (j === i) continue
     const p = v.location(j)
     const [u, g] = locate(p)
-    if (g > cy && Math.abs(u - cx) < scale * 2.65 && g - cy < 5.9 * scale) behind = 1
     const flash = boosting(d.cars[j], t)
     dot(q, u, g, flash ? 5 : 3.8, colors[j], flash ? light : ink, 1.45)
   }
@@ -277,13 +293,12 @@ function radar(f: BasinFrame, l: Layout, v: BumperScene, i: number, alive: numbe
     ink,
     1.6,
   )
-  if (behind && t >= 0) {
-    slab(q, x - 36, y + r + 4, 72, 20, ink + 'ef', 8)
-    label(q, 'BEHIND!', x, y + r + 14, 12, 62, hot)
-  }
 }
 
-function drivers(f: BasinFrame, l: Layout, v: BumperScene, i: number, alive: number[]) {
+function drivers(
+  f: BasinFrame, l: Layout, v: BumperScene, i: number, alive: number[],
+  prompt?: { y: number; w: number },
+) {
   const q = f.ctx,
     d = f.event.data,
     t = f.time
@@ -299,7 +314,15 @@ function drivers(f: BasinFrame, l: Layout, v: BumperScene, i: number, alive: num
     const r = l.small ? 28 : 33
     if (!front || depth < 1.3 || x < r || x > f.w - r || y < 32 || y > f.h * 0.62) continue
     if (spots.some((p) => Math.abs(x - p.x) < r * 2 + 2 && Math.abs(p.y - y) < 32)) continue
-    if ((y < (l.small ? 110 : 145) && x > f.w - (l.small ? 126 : 172)) || (y < 90 && x < 190)) continue
+    // Reserve the complete nameplate, including its pointer. The
+    // projected point alone can fall just below a prompt on a short phone.
+    const top = y - 32
+    const lower = y + 9
+    if (prompt && Math.abs(x - f.w / 2) < prompt.w / 2 + r + 3 && top < prompt.y + 34 && lower > prompt.y)
+      continue
+    if (top < (l.flat ? 117 : l.small ? 143 : 179) && x + r > f.w - (l.flat ? 92 : l.small ? 118 : 155)) continue
+    if (top < (l.flat ? 94 : 119) && x - r < (l.flat ? 134 : l.phone ? 149 : 181)) continue
+    if (f.touch && lower > l.trigger.y - l.trigger.r - 5 && x + r > l.brace.x - l.brace.r - 4) continue
     spots.push({ x, y })
     const car = d.cars[j]
     const guard = bracing(car, t)
@@ -318,10 +341,12 @@ function drivers(f: BasinFrame, l: Layout, v: BumperScene, i: number, alive: num
   }
 }
 
-function call(e: BumpEvent, i: number) {
+function call(e: BumpEvent, i: number, ready: boolean) {
   switch (e.kind) {
     case 'block':
-      return e.from !== i ? 'DEFLECTED' : e.perfect ? 'PERFECT  ·  BOOST READY' : 'BLOCKED'
+      if (e.from !== i) return 'DEFLECTED'
+      if (!e.perfect) return 'BLOCKED'
+      return ready ? 'PERFECT  ·  BOOST READY' : 'PERFECT  ·  COUNTER'
     case 'charge':
       return 'RECHARGED'
     case 'clash':
@@ -360,6 +385,7 @@ function steering(
   const guardTone = guard || warn ? ink : ready ? mint : '#9caec4'
   const guardFill = guard ? mint : warn ? gold : ink + 'e8'
   const guardLine = guard ? light : warn ? gold : ready ? mint : '#627894'
+  if (f.me < 0) return
   if (!watching && f.touch) {
     const { r } = o,
       x = s?.x ?? o.x,
@@ -454,10 +480,10 @@ function steering(
     label(
       q,
       watching
-        ? 'SPACE   NEXT'
+        ? gameKeys.prompt('SPACE   NEXT').toUpperCase()
         : cool && !active
           ? 'BOOST   ' + (cool / 1000).toFixed(1) + 's'
-          : 'SPACE   BOOST',
+          : gameKeys.prompt('SPACE   BOOST').toUpperCase(),
       f.w - l.gap - 72,
       y + 19,
       17,
@@ -472,7 +498,7 @@ function steering(
       slab(q, guardX, guardY, 144, 38, guardFill, 10, guardLine)
       label(
         q,
-        guard ? 'BRACED' : warn ? 'F   BRACE NOW' : 'F   BRACE',
+        guard ? 'BRACED' : gameKeys.prompt(warn ? 'F   BRACE NOW' : 'F   BRACE').toUpperCase(),
         guardX + 72,
         guardY + 19,
         17,
@@ -484,7 +510,8 @@ function steering(
       if (guard)
         slab(q, guardX + 8, guardY + 31, Math.max(3, 128 * clamp((car.brace! - t) / braceWindow)), 3, ink, 1)
       slab(q, l.gap, y, 141, 38, ink + 'e8', 10)
-      label(q, 'W A S D    DRIVE', l.gap + 70, y + 19, 16, 126, light, 'center', true)
+      const drive = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].map((k) => gameKeys.label(k)).join(' ')
+      label(q, drive.toUpperCase() + '    DRIVE', l.gap + 70, y + 19, 16, 126, light, 'center', true)
     }
   }
 }
@@ -509,17 +536,16 @@ export function drawHud(
   const alive = living(d, order),
     watch = i !== f.me,
     car = d.cars[i]
-  drivers(f, l, v, i, alive)
   radar(f, l, v, i, alive)
   const a = l.gap,
     b = l.flat ? 120 : l.phone ? 131 : 160,
     h = l.flat ? 54 : l.phone ? 60 : 71
   slab(q, a, a, b, h)
-  const title = watch ? names[i] : alive.length + ' LEFT'
+  const title = watch ? names[i] : car.hp + (car.hp === 1 ? ' LIFE' : ' LIVES')
   label(q, title, a + 11, a + h * 0.27, l.small ? 18 : 23, b * 0.5, light, 'left', true)
   label(
     q,
-    car.hits + (car.hits === 1 ? ' HIT' : ' HITS'),
+    alive.length + ' LEFT',
     a + b - 10,
     a + h * 0.27,
     l.small ? 12 : 15,
@@ -555,35 +581,48 @@ export function drawHud(
   const recent = d.events
     .filter((e) => t - e.at < 850 && (e.to === i || e.from === i || e.kind === 'out'))
     .at(-1)
-  const tide = t >= tideStarts,
-    bad = tide && refuge(d, alive).danger.includes(i)
-  const danger = !watch && !f.interrupted && car.ready <= t ? incoming(d, i, t) : undefined
-  const warn = !!danger && danger.ms <= braceWindow
-  const prompt = tide
-    ? (bad ? 'GET TO GREEN' : 'SAFE') + '   ' + Math.max(0, (waveAt(d.wave) - t) / 1000).toFixed(1) + 's'
-    : danger
-      ? warn
-        ? f.touch
-          ? 'TAP BRACE'
-          : 'F   BRACE NOW'
-        : names[danger.seat].toUpperCase() + '  CLOSING'
-      : recent
-        ? call(recent, i)
-        : ''
+  const canAct = !watch && !f.interrupted
+  const danger = canAct && !bracing(car, t) ? incoming(d, i, t, true) : undefined
+  const warn = danger?.bearing === 'front' && car.ready <= t && danger.ms <= braceWindow
+  const tide = t >= tideStarts ? refuge(d, alive) : undefined
+  const bad = tide?.danger.includes(i)
+  let prompt = ''
+  if (tide) {
+    let direction = 'TIDE  ·  SAFE'
+    if (bad) {
+      const dx = tide.spot.x - car.x,
+        dz = tide.spot.z - car.z
+      const angle = Math.atan2(
+        dx * Math.cos(car.yaw) + dz * Math.sin(car.yaw),
+        dx * Math.sin(car.yaw) - dz * Math.cos(car.yaw),
+      )
+      direction = Math.abs(angle) < 0.32 ? 'DIAMOND AHEAD' : angle < 0 ? '← DIAMOND' : 'DIAMOND →'
+    }
+    prompt = direction + '   ' + Math.max(0, (waveAt(d.wave) - t) / 1000).toFixed(1) + 's'
+  } else if (danger) {
+    if (warn) prompt = f.touch ? 'TAP BRACE' : gameKeys.prompt('F   BRACE NOW').toUpperCase()
+    else if (danger.bearing === 'rear') prompt = 'BEHIND!   EVADE'
+    else if (danger.bearing === 'left') prompt = '← RAM FROM LEFT'
+    else if (danger.bearing === 'right') prompt = 'RAM FROM RIGHT →'
+    else prompt = names[danger.seat].toUpperCase() + '  CLOSING'
+  } else if (canAct && sliding(car, t)) {
+    prompt = car.ready <= t ? 'SLIDE   ·   BOOST NOW' : 'BRAKE TURN'
+  } else if (recent) prompt = call(recent, i, car.ready <= t)
+  else if (canAct && t < 3400) prompt = 'RAM NOSE FIRST'
+  else if (canAct && t > 4600 && t < 8250) {
+    const brake = f.touch ? 'REV' : gameKeys.label('KeyS').toUpperCase()
+    prompt = 'STEER + ' + brake + ' TO SLIDE'
+  } else if (canAct && t > 9500 && t < 15400 && car.ready > t + 950) prompt = 'BOLTS REFILL BOOST'
+  else if (canAct && t > 16700 && t < 19500 && car.ready <= t) prompt = 'BRACE JUST BEFORE HIT'
+  const pw = Math.min(204, l.phone ? w - 2 * a - 10 : w * 0.4),
+    y = l.phone ? a + h + 59 : a + 7
+  drivers(f, l, v, i, alive, prompt ? { y, w: pw } : undefined)
   if (prompt) {
-    const pw = Math.min(204, l.phone ? w - 2 * a - 10 : w * 0.4),
-      y = l.phone ? a + h + 59 : a + 7
-    const tint = bad
-      ? hot
-      : tide
-        ? mint
-        : danger
-          ? gold
-          : recent?.kind === 'block' && recent.from === i
-            ? mint
-            : recent?.to === i && recent?.kind === 'ram'
-              ? hot
-              : gold
+    let tint = gold
+    if (tide) tint = bad ? hot : mint
+    else if (danger) tint = danger.bearing === 'front' ? gold : hot
+    else if (recent?.kind === 'block' && recent.from === i) tint = mint
+    else if (recent?.kind === 'ram' && recent.to === i) tint = hot
     slab(q, (w - pw) * 0.5, y, pw, 32, ink + 'ec', 10, tint)
     label(q, prompt, w / 2, y + 16, 18, pw - 14, tint, 'center', true)
   }

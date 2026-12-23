@@ -1,9 +1,12 @@
 import { cabinetLayout, cabinetControls, monitor, consoleTop } from './arcade-cabinet'
+import { keys as gameKeys } from '../bindings'
+import { harbours, spouts } from '../../shared/festival/brawl-docks'
 import {
   arena,
   canVault,
   canFinish,
   pickup,
+  rising,
   springRest,
   type BrawlState,
   type Fighter,
@@ -176,9 +179,11 @@ function touchPanel(f: Frame, pressed: Set<Pad>, stick?: Finger) {
     const text =
       id === 'jump' && vault
         ? 'VAULT'
-        : id === 'smash' && p.deck < 0 && stick && stick.dy > 0.6
-          ? 'DIVE'
-          : captions[id]
+        : id === 'jab' && rising(p, t)
+          ? 'UPPER'
+          : id === 'smash' && p.deck < 0 && stick && stick.dy > 0.6
+            ? 'DIVE'
+            : captions[id]
     label(c, text, x, yy + r * 0.39, r * 0.465, ink, r * 1.57)
     if (id === 'jump') {
       const count = p.deck >= 0 ? 2 : p.air ? 1 : 0
@@ -189,12 +194,12 @@ function touchPanel(f: Frame, pressed: Set<Pad>, stick?: Finger) {
 }
 
 const shortcuts = [
-  ['A D', 'MOVE'],
-  ['SPACE', 'JUMP ×2'],
-  ['J', 'JAB'],
-  ['K', 'SMASH'],
-  ['F', 'DODGE'],
-  ['S', 'DROP'],
+  ['KeyA', 'MOVE'],
+  ['Space', 'JUMP ×2'],
+  ['KeyJ', 'JAB'],
+  ['KeyK', 'SMASH'],
+  ['KeyF', 'DODGE'],
+  ['KeyS', 'DROP'],
 ]
 function keyPanel(f: Frame, l: Framing, pressed: Set<Pad>) {
   const { ctx: c, w, h } = f
@@ -205,24 +210,33 @@ function keyPanel(f: Frame, l: Framing, pressed: Set<Pad>) {
   const row = h - rail * 0.48
   c.fillStyle = '#0e173459'
   box(c, 5, h - rail + 2, w - 10, rail, 13, c.fillStyle)
-  shortcuts.forEach(([key, title], j) => {
+  const p = f.event.data.fighters[f.me]
+  shortcuts.forEach(([code, title], j) => {
     const x = w / 2 - width / 2 + j * slot + slot * 0.5
-    const id = keys[key === 'SPACE' ? 'Space' : 'Key' + key]
+    const id = keys[code]
+    const key = (gameKeys.label(code) + (code === 'KeyA' ? ' ' + gameKeys.label('KeyD') : '')).toUpperCase()
+    if (id === 'jab' && rising(p, f.time)) title = 'UPPER'
+    if (id === 'jump' && canVault(p, f.time)) title = 'VAULT'
     const highlighted = pressed.has(id)
     const color = id ? colors[id] : cream
-    const kw = key.length === 5 ? 48 : key.length === 3 ? 34 : 23
+    const kw = Math.min(slot - 6, Math.max(23, 10 + key.length * 8))
     const kh = compact ? 19 : 26
-    const split = slot < 100 || (key.length === 5 && slot < 158)
-    const keyX = split ? x : x - slot * 0.22,
-      keyY = split ? row - 10 : row
+    const split = slot < 100 || kw > slot * 0.34
+    const keyX = split ? x : x - slot * 0.28,
+      keyY = split ? row - (compact ? 11 : 13) : row
     box(c, keyX - kw / 2, keyY - kh / 2 + 2, kw, kh, 4, ink, color, 1.2)
     box(c, keyX - kw / 2, keyY - kh / 2 + (highlighted ? 2 : 0), kw, kh, 4, highlighted ? cream : color)
     label(c, key, keyX, keyY, compact ? 11 : 13, ink, kw - 3, undefined, true)
+    if (id === 'dash' && p.dashAt > f.time) {
+      const k = clamp(1 - (p.dashAt - f.time) / 1150)
+      box(c, keyX - kw / 2, keyY + kh / 2 - 3, kw, 4, 2, ink)
+      box(c, keyX - kw / 2, keyY + kh / 2 - 3, kw * k, 4, 2, mint)
+    }
     label(
       c,
       title,
       split ? x : x + slot * 0.13,
-      split ? row + 10 : row,
+      split ? row + (compact ? 10 : 14) : row,
       compact ? 13 : 17,
       highlighted ? color : cream,
       slot * (split ? 0.9 : 0.52),
@@ -249,7 +263,7 @@ function scoreboard(f: Frame, a: Camera) {
 
   alive.forEach((i, k) => {
     const p = d.fighters[i],
-      hero = i === me
+      hero = i === me || (me < 0 && i === f.follow)
     const x = w / 2 - width / 2 + slot * (k + 0.5),
       color = paint(i)
     const r = narrow ? Math.min(slot * 0.273, h * 0.184) : Math.min(slot * 0.14, h * 0.326)
@@ -284,7 +298,7 @@ function scoreboard(f: Frame, a: Camera) {
       stroke(c, pink, 3.5, [fx - r * 0.69, fy - r * 0.71, fx + r * 0.69, fy + r * 0.71])
       stroke(c, pink, 3.5, [fx + r * 0.69, fy - r * 0.71, fx - r * 0.69, fy + r * 0.71])
     }
-    const title = hero ? 'YOU' : nick(i).toUpperCase()
+    const title = i === me ? 'YOU' : nick(i).toUpperCase()
     const score = p.out ? '#' + place : p.damage + '%'
     label(
       c,
@@ -312,7 +326,6 @@ function scoreboard(f: Frame, a: Camera) {
 function hints(f: Frame, a: Camera) {
   const {
     w,
-    h,
     ctx: c,
     touch,
     time: t,
@@ -330,10 +343,10 @@ function hints(f: Frame, a: Camera) {
   let hint = '',
     color = cream
   if (!watching && canVault(p, t, a.scene.decks[0].half)) {
-    hint = touch ? 'Steer in + Vault!' : 'Steer in + Space to vault!'
+    hint = touch ? 'Steer in + Vault!' : gameKeys.prompt('Steer in + Space to vault!')
     color = mint
   } else if (!watching && t < (p.counterUntil ?? -Infinity)) {
-    hint = touch ? 'Perfect dodge · Turn and hit back!' : 'Perfect dodge · Turn and press J or K!'
+    hint = touch ? 'Perfect dodge · Turn and hit back!' : gameKeys.prompt('Perfect dodge · Turn and press J or K!')
     color = mint
   } else if (latest) {
     const last = victim.last
@@ -349,17 +362,22 @@ function hints(f: Frame, a: Camera) {
         : 'Steer back toward the dock'
     color = gold
   } else if (d.jetAt - t < 1750 && d.jetAt > t) {
-    hint = 'Geyser! Clear the red stripe'
+    const jets = spouts(d)
+    hint = jets.length > 1 ? 'Twin jets · Middle lane is clear' :
+      jets[0].top < 100 ? 'Low wave · Jump the stripe!' : 'Geyser! Clear the red stripe'
     color = gold
+  } else if (t - (p.spikeAt ?? -Infinity) < 870) {
+    hint = 'Spike! Steer back on the bounce'
+    color = mint
   } else if (t - (p.counterAt ?? -Infinity) < 710 || t - (p.comboAt ?? -Infinity) < 710) {
     hint =
-      (p.comboAt ?? -Infinity) >= (p.counterAt ?? -Infinity) ? 'Jab combo! +5 damage' : 'Counter! +5 damage'
+      (p.comboAt ?? -Infinity) >= (p.counterAt ?? -Infinity) ? 'Combo! +5 damage' : 'Counter! +5 damage'
     color = mint
   } else if (t - (p.vaultAt ?? -Infinity) < 720) {
     hint = 'Dock vault! Steer in to land'
     color = mint
   } else if (d.fighters.some((q) => canFinish(q, me, t))) {
-    hint = touch ? 'Smash the gold target for +5!' : 'Press K on the gold target for +5!'
+    hint = touch ? 'Smash the gold target for +5!' : gameKeys.prompt('Press K on the gold target for +5!')
     color = gold
   } else if (t - p.healAt < 1210) {
     hint = 'Life ring · Damage reduced'
@@ -367,15 +385,15 @@ function hints(f: Frame, a: Camera) {
   } else if (a.scene.tide > 0.81) hint = 'Sudden death · Stay in the middle!'
   else if (t >= 23700 && t < 27800) hint = 'High tide · Docks are shrinking!'
   else if (pickup(d, t) && t - d.ringAt < 3300) hint = 'Grab the ring to heal 28%'
-  else if (t < 4500) hint = 'Higher damage sends you farther'
+  else if (t < 3400) hint = 'Higher damage sends you farther'
+  else if (t < 6050)
+    hint = touch ? 'Jump + Jab for an uppercut' : gameKeys.prompt('Jump with Space, then J to uppercut')
   else if (t < 7900)
-    hint = touch
-      ? 'Jump twice to recover · Hold Jab for punches'
-      : 'Jump twice to recover · Hold J to keep punching'
+    hint = touch ? 'Hold Jab to keep punching' : gameKeys.prompt('Hold J to keep punching')
   else if (t > 16600 && t < 20700)
-    hint = touch ? 'Airborne? Hold down and Smash to dive' : 'In the air, hold S and press K to dive'
+    hint = touch ? 'Down + Smash to spike a jumper' : gameKeys.prompt('Over a jumper? Hold S and press K to spike')
   else if (t > 11600 && t < 15500)
-    hint = touch ? 'Dodge into a swing to counter' : 'Press F into a swing to counter'
+    hint = touch ? 'Dodge into a swing to counter' : gameKeys.prompt('Press F into a swing to counter')
   else if (t > 21000 && t < 23500)
     hint = touch ? 'Last chance · Steer in and Jump at the lip' : 'Steer in and jump to vault the edge'
   else hint = remain + (p.kos ? ' · ' + p.kos + (p.kos === 1 ? ' KO' : ' KOs') : '')
@@ -383,12 +401,28 @@ function hints(f: Frame, a: Camera) {
   const yy = a.hud + (a.short ? 10 : a.portrait ? 17 : 21)
   const max = w * (a.portrait ? 0.91 : 0.67)
   label(c, hint, w / 2, yy, size, color, max, ink, true)
-  if (!watching && !touch && !a.short && p.dashAt > t) {
-    const k = clamp(1 - (p.dashAt - t) / 1150)
-    const x = w / 2 + Math.min(w - 8, 1025) * 0.25
-    box(c, x - 38, h - 58, 76, 5, 3, ink)
-    box(c, x - 38, h - 58, k * 76, 5, 3, mint)
+}
+
+// Reuse the cabinet console after a knockout. Players still fighting
+// keep their controls in exactly the same place.
+function resultsPanel(f: Frame, panel: ReturnType<typeof cabinetLayout>) {
+  const { ctx: c, w, event: { data: d } } = f
+  const seats = d.fighters.filter((q) => q.out >= 0).length
+  const placed = d.winner >= 0 ? [...d.order, d.winner] : d.order
+  const y = panel.lip + panel.panel * 0.57
+  if (!placed.length) {
+    label(c, 'WATCHING  ·  ' + seats + ' AFLOAT', w * 0.5, y, 17, gold)
+    return
   }
+  const slot = Math.min((w - 12) / placed.length, 138)
+  const height = Math.min(60, panel.panel * 0.68)
+  placed.forEach((i, k) => {
+    const x = w * 0.5 + (k + 0.5 - placed.length / 2) * slot
+    const winner = i === d.winner
+    box(c, x - slot * 0.46, y - height / 2, slot * 0.92, height, 6, ink, winner ? gold : paint(i), 1.5)
+    label(c, winner ? 'WIN' : '#' + (seats - k), x, y - height * 0.2, height * 0.37, gold)
+    label(c, i === f.me ? 'YOU' : nick(i).toUpperCase(), x, y + height * 0.2, height * 0.33, cream, slot * 0.81)
+  })
 }
 
 interface Body extends Position {
@@ -435,10 +469,10 @@ function animation() {
       event: { data: d, elapsed },
     } = f
     const l = framing(w, h, touch)
-    const key = [w, h, low, touch].join('/')
+    const key = [w, h, low, touch, d.layout].join('/')
     if (!backdrop || key !== backdrop.key) {
       const dpr = low ? 1 : Math.min(1.62, globalThis.devicePixelRatio || 1)
-      backdrop = background(l, dpr, key)
+      backdrop = background(l, dpr, key, d.layout)
     }
     c.lineCap = c.lineJoin = 'round'
     const dt = t - last
@@ -480,12 +514,12 @@ function animation() {
       }
       if (a.land !== p.landAt && !p.out) show('land', p.landAt, p.y - 4)
       if (a.hit !== p.hitAt) {
-        const amount = Math.max(0, p.damage - a.damage)
+        const amount = p.impact ?? Math.max(0, p.damage - a.damage)
         show(amount > 15 ? 'smash' : 'jab', p.hitAt, p.y + 39, amount)
         emit(i === me ? 'bad' : 'hit', i === me ? 3 : 1)
       }
       if (a.heal !== p.healAt) {
-        show('heal', p.healAt, p.y + 43, Math.max(0, a.damage - p.damage))
+        show('heal', p.healAt, p.y + 43, p.healed ?? Math.max(0, a.damage - p.damage))
         emit('good', 3)
       }
       a.jump = p.jumpAt
@@ -510,8 +544,9 @@ function animation() {
       // Finish that arc on the closest dock for the celebration.
       const p = d.fighters[d.winner],
         actor = actors[d.winner]
-      const ledges = arena(cameraTime).decks.filter((k) => Math.abs(k.x - p.x) < k.half && k.y <= p.y)
-      const deck = ledges.at(-1) ?? arena(cameraTime).decks[0]
+      const { decks } = arena(cameraTime, d.layout)
+      const ledges = decks.filter((k) => Math.abs(k.x - p.x) < k.half && k.y <= p.y)
+      const deck = ledges.at(-1) ?? decks[0]
       const progress = reduced ? 1 : clamp((t - cameraTime) / 475)
       actor.x = mix(p.x, clamp(p.x, deck.x - deck.half + 17, deck.x + deck.half - 17), progress)
       actor.y = mix(p.y, deck.y, progress * progress) + 79 * Math.sin(Math.PI * progress)
@@ -528,7 +563,10 @@ function animation() {
     zoom = mix(zoom, zoomTo, adjust)
     pan = mix(pan, panTo, adjust)
     rise = mix(rise, riseTo, adjust)
-    const a = camera(l, reduced ? 1 : zoom, reduced ? 0 : pan, reduced ? 0 : rise, cameraTime)
+    const a = camera(
+      l, reduced ? 1 : zoom, reduced ? 0 : pan, reduced ? 0 : rise,
+      cameraTime, d.layout, reduced ? 0 : high,
+    )
     const hurt = d.fighters[me]
     const kick = hurt && !reduced ? 1 - clamp((t - hurt.hitAt) / 146) : 0
     c.save()
@@ -538,7 +576,8 @@ function animation() {
     live.sort((x, y) => (x === me ? 1 : y === me ? -1 : actors[y].y - actors[x].y))
     for (const i of live) fighter(f, a, i, actors[i])
     waves(f, a)
-    const hero = me >= 0 && !d.fighters[me]?.out ? actors[me] : undefined
+    const tracked = me >= 0 ? me : f.follow
+    const hero = tracked !== undefined && !d.fighters[tracked]?.out ? actors[tracked] : undefined
     const spots = hero && d.winner < 0 ? [markerSpot(a, hero)] : []
     for (const atom of flashes) effect(f, a, atom, spots)
     if (hero) marker(f, a, hero)
@@ -624,9 +663,15 @@ export default function create(): GameView<BrawlState> {
   return {
     cancelInputs,
     how: ['Knock everyone off the dock', 'Jab fast, smash hard. Jump twice to recover.'],
+    remaining: (f) => (f.event.data.endAt || f.event.duration) - Math.max(0, f.time),
     draw(f) {
       if (f.interrupted && (movement.size || held.size || fingers.size)) cancelInputs(f)
       const { ctx: c, w, h, touch } = f
+      const d = f.event.data
+      this.how[0] = harbours[d.layout ?? 0] + ' · Last on the docks wins'
+      this.how[1] = touch
+        ? 'Jab then Smash. Jump twice to recover.'
+        : 'J jab · K smash · Space jump ×2 · F dodge'
       const view = cabinetLayout(w, h, touch)
       monitor(c, w, h, view)
       const screen = {
@@ -636,12 +681,13 @@ export default function create(): GameView<BrawlState> {
       }
       const l = frames(screen)
       consoleTop(c, w, view)
-      cabinetControls(f, view, pressed(), movement)
       const p = f.event.data.fighters[f.me]
       if (!p || p.out || f.event.data.endAt) {
         if (movement.size || held.size || fingers.size) cancelInputs(f)
+        resultsPanel(f, view)
         return
       }
+      cabinetControls(f, view, pressed(), movement)
       if (f.touch) touchPanel(f, pressed(), stick())
       else {
         const side = w >= 624 ? w * 0.218 : 0

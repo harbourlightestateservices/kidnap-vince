@@ -60,10 +60,28 @@ try {
         const choice = '[data-visit="desk:buy:p' + key + '"]'
         await p.locator(choice).waitFor()
         await snap(k + '-counter')
-        await tap(choice)
+        if (touch) await tap(choice)
+        else {
+          const focus = () => p.evaluate(() => document.activeElement?.dataset.visit)
+          const items = await p.locator('#roomService .roomOptions button:enabled').evaluateAll(list=>list.map(b=>b.dataset.visit))
+          assert.ok(items.length >= 2,'Expected at least two in-stock choices')
+          assert.equal(await focus(),items[0], 'Start at the first available item')
+          await p.keyboard.press('Shift+Tab')
+          assert.ok(await p.locator('#roomService .closeRoom').evaluate(el=>document.activeElement===el))
+          await p.keyboard.press('Shift+Tab')
+          assert.equal(await focus(),items.at(-1),'Wrap within the store, away from the controls behind it')
+          await p.keyboard.press('ArrowDown')
+          assert.equal(await focus(),items[0])
+          for(let j=0;j<items.indexOf('desk:buy:p'+key);j++)await p.keyboard.press('ArrowDown')
+          assert.equal(await focus(),'desk:buy:p'+key)
+          await p.keyboard.press(k===22?'Enter':'e')
+        }
         await p.waitForFunction((price) => window.practiceRoom.game.s.players[0].cash === price, price)
         if (touch) await tap('#roomService .closeRoom')
-        else await p.keyboard.press('Escape')
+        else {
+          await p.waitForFunction(()=>document.querySelector('#roomService')?.contains(document.activeElement))
+          await p.keyboard.press('Escape')
+        }
         await p.locator('[data-visit="visit:leave"]').waitFor()
       }
       await arrive(22, true)

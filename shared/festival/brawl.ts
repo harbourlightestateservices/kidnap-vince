@@ -1,4 +1,7 @@
 import type { Competition, Match } from './index.ts'
+import { crewRoles } from '../crew-roles.ts'
+import { arena, spouts, type Arena, type Harbour } from './brawl-docks.ts'
+export { arena, type Arena, type Deck } from './brawl-docks.ts'
 
 // World coordinates are in dock units, positive y up. All times use the
 // festival clock, so a raid freezes attacks, hazards and recovery windows.
@@ -13,10 +16,11 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const approach = (v: number, to: number, amount: number) => v + clamp(to - v, -amount, amount)
 const dir = (x: number, fallback = 1) => Math.sign(x) || fallback
 
-export type Move = 'idle' | 'jab' | 'smash' | 'dive' | 'dash'
-type Command = Exclude<Move, 'idle' | 'dive'> | 'jump'
+export type Move = 'idle' | 'jab' | 'upper' | 'smash' | 'dive' | 'dash'
+type Command = 'jab' | 'smash' | 'dash' | 'jump'
 export const moves = {
   jab: { tell: 58, active: 112, recover: 319, damage: 9, reach: 87 },
+  upper: { tell: 43, active: 132, recover: 366, damage: 12, reach: 71 },
   smash: { tell: 246, active: 141, recover: 775, damage: 20, reach: 116 },
   dive: { tell: 100, active: 310, recover: 650, damage: 20, reach: 90 },
   dash: { tell: 0, active: 205, recover: 265, damage: 0, reach: 0 },
@@ -40,10 +44,14 @@ export interface Fighter {
   landAt: number
   hitAt: number
   healAt: number
+  /** A ring and a strike can arrive together, even in one simulation step. */
+  impact?: number
+  healed?: number
   /** Positive windows are in match time. No wall clock elapses during a raid. */
   counterUntil?: number
   counterAt?: number
   comboAt?: number
+  spikeAt?: number
   openUntil?: number
   vaultAt?: number
   damage: number
@@ -65,6 +73,7 @@ interface Driver {
   expires: number
 }
 export interface BrawlState {
+  layout?: Harbour
   fighters: Fighter[]
   /** The first to fall is last in the standings. */
   order: number[]
@@ -78,47 +87,6 @@ export interface BrawlState {
   /** Simulation only. No input buffers or AI plans are broadcast. */
   stage?: { drivers: Driver[]; seed: number; jetMask: number }
 }
-
-export interface Deck {
-  x: number
-  y: number
-  half: number
-  id: number
-}
-export function arena(t: number) {
-  const age = Math.max(0, t)
-  const tide = clamp((age - 26200) / 35900)
-  const retreat = clamp((age - 24300) / 14100)
-  const decks: Deck[] = [{ x: 0, y: 0, half: lerp(357, 67, tide), id: 0 }]
-  if (retreat < 1) {
-    for (const side of [-1, 1]) {
-      decks.push({
-        x: side * (210 + Math.sin(age / 2360) * 29 + retreat * 211),
-        y: 110 + side * Math.sin(age / 1160) * 8,
-        half: 85 * (1 - retreat),
-        id: side === -1 ? 1 : 2,
-      })
-    }
-  }
-  if (tide < 0.57)
-    decks.push({
-      x: Math.sin(age / 3450) * 44,
-      y: 201 + Math.sin(age / 1650) * 7,
-      half: 84 * (1 - clamp((tide - 0.24) / 0.33)),
-      id: 3,
-    })
-  const fenders =
-    tide < 0.39 ? [-1, 1].map((sign) => ({ x: sign * (405 - tide * 292), y: -65 + tide * 89, half: 47 })) : []
-  return {
-    decks,
-    fenders,
-    tide,
-    water: lerp(-135, -36, tide),
-    edge: lerp(508, 227, tide),
-    sky: lerp(526, 421, tide),
-  }
-}
-export type Arena = ReturnType<typeof arena>
 
 // A spent jumper must be close enough to grab the edge and be falling.
 // Keep the trigger identical for the button, keyboard, AI and simulation.
@@ -143,9 +111,13 @@ export function canFinish(p: Fighter, attacker: number, t: number) {
   return !p.out && p.last === attacker && t < (p.openUntil ?? -Infinity)
 }
 
+export function rising(p: Fighter, t: number) {
+  return p.deck < 0 && p.vy > 80 && p.jumpAt >= 0 && t - p.jumpAt < 267 && t >= p.stun
+}
+
 export function pickup(d: BrawlState, t: number) {
   if (t < d.ringAt || t > d.ringAt + 9000) return
-  const deck = arena(t).decks.find((p) => p.id === d.ringDeck)
+  const deck = arena(t, d.layout).decks.find((p) => p.id === d.ringDeck)
   if (!deck) return
   return { x: deck.x, y: deck.y + 42 + Math.sin(t / 265) * 6 }
 }
@@ -194,6 +166,7 @@ function initial(m: Match): BrawlState {
     }
   })
   return {
+    layout: Math.floor(m.random() * 3) as Harbour,
     fighters,
     order: [],
     winner: -1,
@@ -279,6 +252,8 @@ function execute(d: BrawlState, i: number, command: Command, t: number) {
     p.move = 'dive'
     p.vy = 98
     p.vx *= 0.42
+  } else if (command === 'jab' && rising(p, t)) {
+    p.move = 'upper'
   } else {
     p.move = command
     if (command === 'smash' && p.deck >= 0) p.vx *= 0.21
@@ -309,6 +284,7 @@ function think(d: BrawlState, m: Match, i: number, t: number, scene: Arena) {
     cpu = d.stage!.drivers[i]
   if (t < cpu.next) return
   const skill = m.difficulty
+  const caution = crewRoles[i]?.caution ?? 1
   const speed = skill === 0 ? 1 : skill === 1 ? 0.77 : 0.58
   cpu.next = t + speed * (130 + 170 * m.random())
   const rival = d.fighters[nearest(d, i)]
@@ -317,12 +293,13 @@ function think(d: BrawlState, m: Match, i: number, t: number, scene: Arena) {
   const dx = rival.x - p.x,
     dy = rival.y - p.y
   const adx = Math.abs(dx)
-  const ring = p.damage >= 36 ? pickup(d, t) : undefined
+  const ring = p.damage >= 52 - 13 * caution ? pickup(d, t) : undefined
   const chase = ring && Math.abs(p.x - ring.x) < 290 && m.random() < 0.48 + 0.19 * skill
   const target = chase ? ring! : rival
   const deltaX = target.x - p.x,
     deltaY = target.y - p.y
-  const danger = d.jetAt - t < 900 && d.jetAt + 330 > t && Math.abs(d.jetX - p.x) < 76 && p.y < 160
+  const danger = d.jetAt - t < 900 && d.jetAt + 330 > t &&
+    spouts(d).find((v) => Math.abs(v.x - p.x) < v.half + 14 && p.y < v.top + 6)
   const adrift = Math.abs(p.x) > floor - 8 && p.deck < 0
   const inside = dir(-p.x)
   cpu.drop = p.deck > 0 && deltaY < -55 && Math.abs(deltaX) < 158
@@ -337,9 +314,15 @@ function think(d: BrawlState, m: Match, i: number, t: number, scene: Arena) {
     return
   }
   if (Math.abs(p.x) > floor - 32 && cpu.steer !== inside && p.deck === 0) cpu.steer = inside
+  // Approach at GO. Leave time to spot your marker before bots swing,
+  // including when all six seats start only one oar's length apart.
+  if (t < 1250) {
+    if (adx < 76) cpu.steer = 0
+    return
+  }
   if (danger && m.random() < 0.41 + skill * 0.27) {
-    cpu.steer = Math.abs(p.x) > floor - 116 ? inside : dir(p.x - d.jetX)
-    if (d.jetAt - t < 450) execute(d, i, 'dash', t)
+    cpu.steer = Math.abs(p.x) > floor - 116 ? inside : dir(p.x - danger.x)
+    if (d.jetAt - t < 450) execute(d, i, danger.top < 100 ? 'jump' : 'dash', t)
     return
   }
   if (
@@ -347,12 +330,31 @@ function think(d: BrawlState, m: Match, i: number, t: number, scene: Arena) {
     Math.abs(dy) < 88 &&
     rival.move === 'smash' &&
     t - rival.start < 239 &&
-    m.random() < 0.08 + skill * 0.15
+    m.random() < 0.06 + skill * 0.13 * caution
   ) {
     cpu.steer = dir(dx)
     if (Math.abs(p.x) > floor - 112) cpu.steer = inside
     execute(d, i, 'dash', t)
     return
+  }
+  if (t < (p.counterUntil ?? 0) && adx < 84 && Math.abs(dy) < 52) {
+    cpu.steer = dir(dx)
+    execute(d, i, 'jab', t)
+    return
+  }
+  // Jump into an opponent on a higher plank. A close launcher can
+  // also set up an air smash, at the cost of giving up the ground.
+  const launch = dy > 56 && dy < 152 || (p.deck >= 0 && Math.abs(dy) < 16 && rival.damage < 46)
+  if (
+    !chase && launch && adx < 66 && !canFinish(rival, i, t) && Math.abs(p.x) < floor - 95 &&
+    m.random() < (dy > 56 ? 0.53 : 0.17) + skill * 0.09 - 0.06 * caution
+  ) {
+    cpu.steer = dir(dx)
+    if (execute(d, i, 'jump', t)) {
+      execute(d, i, 'jab', t)
+      cpu.next = t + moves.upper.recover + 40 * speed
+      return
+    }
   }
   if (deltaY > 78 && Math.abs(deltaX) < 186 && p.vy < 165) {
     execute(d, i, 'jump', t)
@@ -409,7 +411,8 @@ function move(p: Fighter, c: Driver, t: number, dt: number, before: Arena, scene
     const acceleration = pivot ? 8100 : air ? 915 : 1700
     const mobile = p.move === 'idle' || p.move === 'dash'
     const rushing = p.move === 'smash' && age > 196 && age < 330
-    const target = rushing ? p.face * 217 : c.steer * speed * (mobile ? 1 : p.move === 'jab' ? 0.68 : 0.27)
+    const light = p.move === 'jab' || p.move === 'upper'
+    const target = rushing ? p.face * 217 : c.steer * speed * (mobile ? 1 : light ? 0.68 : 0.27)
     p.vx = approach(p.vx, target, acceleration * dt)
     if (Math.abs(c.steer) > 0.13 && mobile) p.face = Math.sign(c.steer)
   }
@@ -425,8 +428,9 @@ function move(p: Fighter, c: Driver, t: number, dt: number, before: Arena, scene
     p.y += p.vy * dt
     if (p.vy <= 0) {
       for (const k of scene.decks) {
-        if ((k.id && c.ignore > t) || Math.abs(k.x - p.x) > k.half + 6 || prevY < k.y - 2 || p.y > k.y)
-          continue
+        if ((k.id && c.ignore > t) || Math.abs(k.x - p.x) > k.half + 6 || p.y > k.y) continue
+        const was = k.id ? before.decks.find((deck) => deck.id === k.id)?.y ?? k.y : 0
+        if (prevY < was - 2) continue
         p.y = k.y
         p.vy = 0
         p.deck = k.id
@@ -452,10 +456,11 @@ function separate(a: Fighter, b: Fighter, dt: number) {
 interface Blow {
   counter?: boolean
   combo?: boolean
+  spike?: boolean
   from: number
   damage: number
   side: number
-  kind: 'jet' | 'jab' | 'smash' | 'dive'
+  kind: 'jet' | 'jab' | 'upper' | 'smash' | 'dive'
   bonus: number
 }
 
@@ -467,6 +472,7 @@ function contacts(d: BrawlState, m: Match, t: number, scene: Arena) {
     if (!existing || existing.damage < b.damage) impacts.set(i, b)
   }
   const ring = pickup(d, t)
+  const jets = d.jetAt <= t && d.jetAt + 425 > t ? spouts(d) : undefined
   let claimant = -1,
     dist = 49
   for (let i = 0; i < d.fighters.length; i++) {
@@ -479,16 +485,10 @@ function contacts(d: BrawlState, m: Match, t: number, scene: Arena) {
         dist = distance
       }
     }
-    if (
-      p.inv <= t &&
-      d.jetAt <= t &&
-      d.jetAt + 425 > t &&
-      p.y < 154 &&
-      Math.abs(p.x - d.jetX) < 62 &&
-      !(sim.jetMask & (1 << i))
-    ) {
+    const jet = jets?.find((v) => p.y < v.top && Math.abs(p.x - v.x) < v.half)
+    if (jet && p.inv <= t && !(sim.jetMask & (1 << i))) {
       sim.jetMask |= 1 << i
-      hit(i, { from: -1, damage: 17, side: dir(p.x - d.jetX, dir(p.x)), kind: 'jet', bonus: 1 })
+      hit(i, { from: -1, damage: 17, side: dir(p.x - jet.x, dir(p.x)), kind: 'jet', bonus: 1 })
     }
     const kind = p.move
     if (kind === 'idle' || kind === 'dash') continue
@@ -506,7 +506,8 @@ function contacts(d: BrawlState, m: Match, t: number, scene: Arena) {
       const connects =
         kind === 'dive'
           ? Math.abs(dx) < move.reach && dy < 24 && dy > -91
-          : dx > -19 && dx < move.reach && Math.abs(dy) < (kind === 'jab' ? 57 : 71)
+          : dx > -19 && dx < move.reach &&
+            (kind === 'upper' ? dy > -43 && dy < 111 : Math.abs(dy) < (kind === 'jab' ? 57 : 71))
       if (!connects) continue
       if (t < q.inv) {
         // Only a real contact in the opening half of a dodge pays out.
@@ -518,13 +519,14 @@ function contacts(d: BrawlState, m: Match, t: number, scene: Arena) {
         continue
       }
       input.hitMask |= 1 << j
-      const combo = kind !== 'jab' && canFinish(q, i, t)
+      const combo = (kind === 'smash' || kind === 'dive') && canFinish(q, i, t)
       const counter = input.counter
       const boost = combo || counter
       hit(j, {
         from: i,
         counter,
         combo,
+        spike: kind === 'dive' && p.deck < 0 && q.deck < 0 && dy < -19,
         damage: move.damage + (boost ? 5 : 0),
         side: kind === 'dive' ? dir(q.x - p.x, p.face) : p.face,
         kind,
@@ -534,7 +536,8 @@ function contacts(d: BrawlState, m: Match, t: number, scene: Arena) {
   }
   if (claimant >= 0) {
     const p = d.fighters[claimant]
-    p.damage = Math.max(0, p.damage - 28)
+    p.healed = Math.min(p.damage, 28)
+    p.damage -= p.healed
     p.healAt = t
     d.ringAt = t + 14700
     d.ringDeck = d.ringAt < 29500 ? 1 + Math.floor(m.random() * 3) : 0
@@ -546,10 +549,12 @@ function contacts(d: BrawlState, m: Match, t: number, scene: Arena) {
   // Simultaneous jabs therefore trade rather than favouring the first seat.
   for (const [i, b] of impacts) {
     const p = d.fighters[i]
+    p.impact = b.damage
     p.damage = Math.min(999, p.damage + b.damage)
     const amount = p.damage
     const scale = (1 + scene.tide * 0.6) * b.bonus * (0.79 + 0.21 * clamp(amount / 102))
     const jab = b.kind === 'jab',
+      upper = b.kind === 'upper',
       dive = b.kind === 'dive',
       jet = b.kind === 'jet'
     const power = jet
@@ -560,6 +565,8 @@ function contacts(d: BrawlState, m: Match, t: number, scene: Arena) {
           ? 198 + 2.42 * amount
           : 249 + 2.9 * amount
     p.vx = power * scale * b.side
+    if (upper) p.vx = (114 + amount * 1.17) * scale * b.side
+    if (b.spike) p.vx *= 0.63
     p.vy = jet
       ? 552 + 1.47 * amount
       : jab
@@ -567,6 +574,8 @@ function contacts(d: BrawlState, m: Match, t: number, scene: Arena) {
         : dive
           ? 435 + 1.33 * amount
           : 288 + 1.74 * amount
+    if (upper) p.vy = 606 + 1.61 * amount
+    if (b.spike) p.vy = -424 - 1.79 * amount
     p.vy *= 1 + scene.tide * 0.18
     p.move = 'idle'
     p.stun = t + (jab ? 114 : jet ? 156 : 204) + Math.min(132, amount * 0.89)
@@ -574,7 +583,7 @@ function contacts(d: BrawlState, m: Match, t: number, scene: Arena) {
     const attribution = b.from >= 0 ? b.from : t - p.hitAt < 3600 ? p.last : -1
     p.last = attribution
     p.hitAt = t
-    p.openUntil = jab ? Math.round(t + linkWindow) : undefined
+    p.openUntil = jab || upper ? Math.round(t + linkWindow) : undefined
     p.counterUntil = undefined
     p.deck = -1
     const c = sim.drivers[i]
@@ -585,6 +594,13 @@ function contacts(d: BrawlState, m: Match, t: number, scene: Arena) {
       source.dealt += b.damage
       if (b.counter) source.counterAt = Math.round(t)
       if (b.combo) source.comboAt = Math.round(t)
+      // A clean spike kicks the attacker back up. No rescue on a miss,
+      // a grounded opponent or a simultaneous trade.
+      if (b.spike && !impacts.has(b.from)) {
+        source.spikeAt = Math.round(t)
+        source.vy = 434
+        source.move = 'idle'
+      }
     }
   }
   if (t > d.jetAt + 600) {
@@ -647,8 +663,8 @@ function resolve(d: BrawlState, m: Match, t: number, scene: Arena) {
 }
 
 function simulate(d: BrawlState, m: Match, t: number, dt: number) {
-  const before = arena(t - dt * 1000),
-    scene = arena(t),
+  const before = arena(t - dt * 1000, d.layout),
+    scene = arena(t, d.layout),
     drivers = d.stage!.drivers
   for (let i = 0; i < d.fighters.length; i++) {
     const p = d.fighters[i],
@@ -658,13 +674,19 @@ function simulate(d: BrawlState, m: Match, t: number, dt: number) {
     if (t >= (p.openUntil ?? Infinity)) p.openUntil = undefined
     if (t >= (p.counterUntil ?? Infinity)) p.counterUntil = undefined
     if (a?.locked) {
+      c.next = 0
+      if (p.move === 'dash') p.inv = 0
+      p.move = 'idle'
       p.counterUntil = undefined
       c.counter = false
       c.steer = 0
       c.drop = false
       c.buffered = undefined
-    } else if (a?.bot || i === buoy) think(d, m, i, t, scene)
-    else {
+    } else if (a?.bot || i === buoy) {
+      c.buffered = undefined
+      think(d, m, i, t, scene)
+    } else {
+      c.next = 0
       c.steer = clamp(a.pad.steer || 0, -1, 1)
       c.drop = a.pad.go < -0.6
       if (a.pad.hold && p.move === 'idle' && !c.buffered) execute(d, i, 'jab', t)

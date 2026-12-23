@@ -6,6 +6,8 @@ import type { Crossing } from './incident.ts'
 import { family, effectText } from './party.ts'
 import { visibility } from './loadout.ts'
 import { intox } from './buzz.ts'
+import { paradeGoal } from './fair.ts'
+import { pendingExtra, weddingExtras, type Request } from './weddingExtras.ts'
 
 export const walletStart = 45,
   allowance = 28,
@@ -77,7 +79,7 @@ export const procured = (s: RoomState, i: number, q: Product) => {
   if (q.key === 'shield') return a.safetyPass ? 'Equipped' : ''
   if (q.key === 'hush') return a.silent ? 'Equipped' : ''
   if (q.key === 'slippers') return a.slippers ? 'Equipped' : ''
-  if (!p.phone) return 'No partner'
+  if (!p.phone && !s.players.some((friend,j) => j!==i && friend.online && active(friend))) return 'No partner'
   return p.gift ? 'Gift packed' : ''
 }
 export function pillHint(s: RoomState, i: number) {
@@ -126,6 +128,12 @@ export const canSendCash = (s: RoomState, i: number, j: number) => {
     q = w.people[j]
   return Math.hypot(p.x - q.x, p.z - q.z) <= 6.5
 }
+export const dinerPrice = 17, boxPrice = 24
+export function pizzaGuests(s: RoomState, i: number) {
+  const city = s.world?.city
+  if (!city || city.sharedPizza !== undefined) return []
+  return s.players.flatMap((_, j) => canSendCash(s, i, j) && !city.guests?.[j] ? [j] : [])
+}
 export const limitUse = (w: World, i: number, id: number) =>
   family(id) === 'push' && (w.people[i].seat >= 0 || w.people[i].inside || w.people[i].kart >= 0 || !!w.city?.guests?.[i])
 export const within = (p: Point, q: Place, riding: boolean) =>
@@ -137,13 +145,14 @@ export function counter(w: World, i: number) {
   return places.find((q) => (q.kind === 'shop' || q.kind === 'job') && within(v, q, p.seat >= 0))
 }
 
-import { citizen } from './locals.ts'
+import { citizen, memory, wary } from './locals.ts'
 import { artist } from './streetActs.ts'
+import { callerCode } from './sidewalk.ts'
 export { citizen, locals } from './locals.ts'
 // The callers at each venue and the free-roaming walkers are rendered by
 // different systems. Keep the caller's phone index local to its block.
-export const witnessId = (w: World, n: number) => 8200 + ((w.watch?.block ?? -1) + 1) * 16 + n
-const asLocal = (w: World, q: import('./sidewalk.ts').Witness): Crossing => ({
+export const witnessId = (w: World, n: number) => callerCode(w.watch?.block ?? -1, n)
+export const asLocal = (w: World, q: import('./sidewalk.ts').Witness): Crossing => ({
   id: witnessId(w, q.id), x: q.x, z: q.z, yaw: Math.PI - q.yaw, style: q.style, pause: q.pause,
 })
 export function streetPerson(w: World, id: number) {
@@ -155,6 +164,7 @@ export function streetPerson(w: World, id: number) {
 
 export function faceGuest(w: World, target: Crossing, p: Driver, until: number) {
   const q = w.watch?.crowd.find((n) => witnessId(w, n.id) === target.id)
+  delete target.routine
   target.pause = until
   target.yaw = Math.atan2(p.x - target.x, target.z - p.z)
   if (q) {
@@ -197,7 +207,7 @@ export function neighbour(w: World, p: Driver, r = talkRange) {
 }
 export function risk(s: RoomState, i: number, q: Crossing) {
   const w = s.world!,
-    base = citizen(w, q).risk
+    base = citizen(w, q).risk + (wary(memory(w, i, q.id)) ? 0.18 : 0)
   const hidden = w.people[i].stance === 'crouch'
   return Math.min(
     0.94,
@@ -206,6 +216,8 @@ export function risk(s: RoomState, i: number, q: Crossing) {
 }
 export const services = ['Dance for tips', 'Ask about the area', 'Pick a pocket']
 export type Errand = {
+  request?: Request
+  sweep?: number
   source?: number
   from: number
   to: number
@@ -268,6 +280,12 @@ export const jobs = [
     goal: 'Pass on the request',
     pay: 18,
   },
+  {
+    clerk: 'Parade marshal',
+    ask: 'Bring supplies back to the waterfront before the parade ends.',
+    goal: 'Collect parade supplies',
+    pay: 20,
+  },
 ]
 export const ribbon = ['Coral', 'Gold', 'Mint']
 export function notes(n: number) {
@@ -292,8 +310,11 @@ export function serviceAction(w: World, i: number): Action | undefined {
     return person ? offer('chat', 'Talk to ' + citizen(w, person).name, person) : undefined
   }
   const a = jobFor(city, i)
+  const extra = a && pendingExtra(a)
+  if (extra && within(v, place(extra.stop), p.seat >= 0))
+    return offer('finish', weddingExtras[extra.kind].title, place(extra.stop))
   if (a && a.kind !== 0 && within(v, place(a.to), p.seat >= 0))
-    return offer('finish', jobs[a.kind].goal, place(a.to))
+    return offer('finish', a.kind === 7 && city.fair ? paradeGoal(city.fair, a) : jobs[a.kind].goal, place(a.to))
   const q = counter(w, i)
   if (q?.kind === 'shop') return offer('shop', 'Shop · ' + q.game, q)
   if (

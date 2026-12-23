@@ -6,16 +6,21 @@ import {
   curve,
   flight,
   heading,
+  powder,
   sample,
   snow,
   surface,
-  surfCrest,
+  foamLine,
+  curlAt,
   towDistance,
+  towLead,
   wakeRidge,
   water,
   type Run,
 } from '../../shared/festival/alpine-course'
 import type { Rider } from '../../shared/festival/alpine'
+import { fjordFloor } from '../../shared/festival/alpine-flight'
+export { fjordFloor }
 import { group } from '../art'
 import { ModelKit } from './kit'
 
@@ -287,16 +292,6 @@ function sky(kit: ModelKit, scene: T.Scene, r: Run, seed: number) {
   return root
 }
 
-export function fjordFloor(r: Run, s: number, x: number) {
-  const start = altitude(r, 0)
-  if (s < 2) return start - 0.8
-  if (s > r.length - 18) return -0.24 + 0.28 * curve((s - r.length + 18) / 9)
-  const ridge = clamp(1 - (s - 2) / 6, 0, 1) * start
-  const b = abs(x)
-  const k = curve((b - 11) / 26) * curve((r.length - s - 8) / 55)
-  const rim = (altitude(r, s) + 27 + 16 * sin(s * 0.05 + x * 0.15) + 8 * sin(s * 0.12 + x * 0.09)) * k
-  return max(0, ridge, rim) - 0.3
-}
 function base(r: Run, s: number, x: number) {
   if (flight(r)) return fjordFloor(r, s, x)
   if (water(r)) return 0
@@ -343,6 +338,8 @@ function ground(kit: ModelKit, scene: T.Scene, r: Run, seed: number) {
       let y = base(r, s, x)
       const d = abs(x)
       if (d > r.edge + 2) y += min(8, (d - r.edge - 2) * 0.23) * (u - 0.48)
+      const loose = powder(r, s, x)
+      if (loose) y += (u - 0.65) * loose * 0.092
       position.push(bend(r, s) + x, y, -s)
       let shade = air ? 0x5d7e73 : 0xddeef9
       if (air) {
@@ -357,6 +354,7 @@ function ground(kit: ModelKit, scene: T.Scene, r: Run, seed: number) {
         if (!air && d > r.edge + 15) shade = 0x6c8999
       }
       const c = new T.Color(shade).multiplyScalar(0.92 + u * 0.1)
+      if (loose) c.lerp(new T.Color(u > 0.22 ? 0xf5fcff : 0xdae8ff), loose * 0.95)
       c.toArray(colors, colors.length)
       if (j && k) {
         const q = j * cols + k
@@ -551,11 +549,21 @@ function coastline(kit: ModelKit, scene: T.Scene, r: Run, seed: number, low: boo
   return g.build(kit, scene, air ? 147 : 79)
 }
 
+// Cross-section from the back of the wave over the crest and down
+// inside the hollow. Both ends tuck below the moving water sheet.
+const lipProfile = [
+  [-1.78, -0.22], [-1.57, 0.25], [-1.26, 0.79], [-0.93, 1.27],
+  [-0.62, 1.52], [-0.31, 1.59], [0.017, 1.42], [0.18, 1.15],
+  [0.24, 0.79], [0.12, 0.62], [-0.08, 0.88], [-0.26, 0.96],
+  [-0.44, 0.86], [-0.53, 0.62], [-0.38, 0.31], [-0.04, -0.28],
+] as const
+
 function sheet(kit: ModelKit, root: T.Object3D, r: Run, scene: T.Scene, low: boolean, barrel = false) {
   const air = flight(r),
     wake = r.stop === 54
-  const rows = air ? 1 : barrel ? 82 : low ? 90 : 132
-  const cols = air ? 1 : barrel ? 12 : low ? 52 : 78
+  const rows = air ? 1 : barrel ? low ? 108 : 152 : low ? 90 : 132
+  const crestSpacing = 72 / rows
+  const cols = air ? 1 : barrel ? lipProfile.length - 1 : low ? 52 : 78
   const count = (cols + 1) * (rows + 1)
   const positions = new T.BufferAttribute(new Float32Array(count * 3), 3)
   const uv = new T.BufferAttribute(new Float32Array(count * 2), 2)
@@ -642,15 +650,22 @@ function sheet(kit: ModelKit, root: T.Object3D, r: Run, scene: T.Scene, low: boo
         #else
           float tide=smoothstep(.05,2.62,world.y);
           light+=.59*tide-.186;
-          float crest=1.-smoothstep(.46,2.48,abs(x-local.y)+.71*(swell-.5));
-          foam=crest*(.57+.35*tide)*(.85+.15*sin(s*.43+t));
+          float crest=1.-smoothstep(.28,2.32,abs(x-local.y)+.84*(swell-.5)+.42*(detail-.5));
+          foam=crest*(.43+.31*tide)*(.84+.16*sin(s*.43+t));
           freshness=.32*tide;
           // Both sides of the rolling lip meet the same foam field.
           // Only the raised, steep edge produces additional whitewater.
           #if BARREL==1
-            float lip=smoothstep(.12,.8,abs(n.x)) * (.33+.67*lace);
-            foam=max(foam,.48+lip*.58);
-            freshness+=.11*lip;
+            float lip=smoothstep(.12,.8,abs(n.x));
+            float roll=field(vec2(world.y*6.39+t*2.36+swell,s*4.82-t*1.83+detail));
+            float bubbles=smoothstep(.32,.67,.53*roll+.28*fleck+.19*detail);
+            float high=smoothstep(.26,1.,n.y);
+            float over=smoothstep(-.13,.16,x-local.y+.28*(roll-.5));
+            float hollow=smoothstep(.06,.73,-n.y)*(1.-over);
+            lace=mix(lace,roll,.44*fade);
+            foam=max(foam*.61,.14+.16*lip+.43*bubbles+.32*high+.18*over)*(1.-.67*hollow);
+            light+=.12*high-.21*lip*(1.-bubbles)-.43*hollow;
+            freshness+=.11*lip-.23*hollow;
           #endif
         #endif
         #if AIR==0 && BARREL==0
@@ -705,26 +720,37 @@ function sheet(kit: ModelKit, root: T.Object3D, r: Run, scene: T.Scene, low: boo
       )
     material.uniforms.clock.value = t
     material.uniforms.progress.value = progress
+    const lead = wake && p ? towLead(r, progress, p.x, p.y) : towDistance
+    material.uniforms.towLength.value = lead
+    // Keep short breaking sections anchored in the water while the
+    // character passes them, and taper out the far end beneath the sea.
+    const start = Math.floor((progress - 13) / crestSpacing)
     for (let j = 0; j <= rows; j++) {
       const row = j / rows
       const s = air
         ? (r.length + 130) * row - 55
-        : progress - 21 + row * (barrel ? 80 : 99) + row ** 5 * (barrel ? 0 : 123)
+        : barrel ? (start + j) * crestSpacing : progress - 21 + row * 99 + row ** 5 * 123
       const origin = bend(r, s)
-      const crest = surfCrest(s, t)
-      const curveAt = 0.16 + 0.84 * curve(0.5 + 0.68 * sin(s * 0.084 - t * 0.38))
+      const strength = r.stop === 53 ? curlAt(s, t) : 0
+      const crest = r.stop === 53 ? foamLine(s, t, strength) : 0
+      const curveAt = barrel ? (0.113 + 0.887 * strength) * curve((56 - s + progress) / 17) : 0
+      const ripple = barrel ? 0.12 * sin(1.19 * s - 2.1 * t) + 0.077 * sin(2.43 * s + 2.4 * t) : 0
+      const spill = barrel ? curve(0.34 + 0.54 * sin(1.74 * s - 2.53 * t) + 0.33 * sin(3.2 * s - 1.2 * t)) : 0
       for (let k = 0; k <= cols; k++) {
         const u = k / cols,
           q = j * (cols + 1) + k
         let x: number, y: number
         if (barrel) {
-          const turn = u * PI * 0.91
-          x = crest - 0.47 + (0.87 - 0.87 * cos(turn)) * curveAt
-          y = surface(r, s, x, t) - 0.172 + curveAt * (1.19 * sin(turn) - u * 0.71)
+          const section = lipProfile[k]
+          // As each tongue of whitewater spills down the face it fills
+          // the hollow briefly. Leave the back of the swell intact.
+          const drop = Math.max(0, 1 - Math.abs(k - 9) * 0.32) * spill
+          x = crest + (section[0] + 0.38 * ripple - 0.16 * drop) * curveAt
+          y = surface(r, s, x, t) - 0.168 + (section[1] * (1 + 0.85 * ripple) - 0.88 * drop) * curveAt
         } else {
           const dx = u * 2 - 1
           x = air ? dx * 200 : dx * 15 + dx ** 7 * 108
-          y = air ? -0.192 : surface(r, s, x, t, progress + towDistance - s)
+          y = air ? -0.192 : surface(r, s, x, t, progress + lead - s)
         }
         positions.setXYZ(q, origin + x, y, -s)
         uv.setXY(q, x, crest)

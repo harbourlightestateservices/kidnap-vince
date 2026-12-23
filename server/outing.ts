@@ -4,12 +4,14 @@ import { eventByStop, isEvent } from '../shared/city.ts'
 import type { Street } from './street.ts'
 import { intox } from '../shared/buzz.ts'
 import { names, active } from '../shared/data.ts'
+import { chores } from '../shared/bedrooms.ts'
 import { openBedrooms, sneak, useBedroom } from './bedrooms.ts'
-import { releaseTarget, rivalTag } from './tag.ts'
+import { releaseTarget, rivalTag, visitStation } from './tag.ts'
+import { beamMode, floors, shieldDuration } from '../shared/signal.ts'
 import { plantAxe, rivalThrow } from './axe.ts'
-import { fightFish, rivalCast } from './fishing.ts'
+import { pinPatterns } from '../shared/timber.ts'
+import { castLine, fish } from './fishing.ts'
 import { rideBull } from './bull.ts'
-import { onSchool } from '../shared/charter.ts'
 import {
   arrestAge,
   local,
@@ -32,8 +34,8 @@ import {
   facingBoard,
   axePitch,
   axePreview,
+  targetZ,
   throwZ,
-  castDistance,
   dockZ,
   laserCountdown,
   laserCooldown,
@@ -71,6 +73,7 @@ export class Outing {
     }
     w.sign = stops[w.stop]
     w.trackStart = 0
+    delete w.signal
     w.goal = 0
     w.delay = 0
     w.parked = false
@@ -90,10 +93,13 @@ export class Outing {
         extra: 0,
         firedAt: undefined,
         beam: undefined,
+        blaster: undefined,
         saddle: undefined,
         throws: undefined,
         axeStep: undefined,
+        axePattern: undefined,
         line: undefined,
+        tackle: undefined,
         pose: 'idle',
       })
   }
@@ -105,6 +111,11 @@ export class Outing {
       this.street.say('Shhh • wake your wife or baby and SWAT takes you away')
     } else {
       this.street.step('activity', w.stop % 2 ? 45000 : 90000)
+      if (w.stop === 2) w.signal = (this.game.seed >>> 0) % floors.length
+      if (w.stop === 4) {
+        const pattern = (this.game.seed >>> 0) % pinPatterns
+        for (const p of w.people) p.axePattern = pattern
+      }
       this.street.say('Parked • walk into ' + w.sign)
       if (isEvent(w.stop)) {
         this.s.event = eventByStop[w.stop]
@@ -166,9 +177,13 @@ export class Outing {
       const snack = w.stop % 2 === 1
       p.carry = snack || w.stop === 6 ? -1 : w.stop
       p.tag = snack ? 'At the counter' : 'Ready'
-      if (w.stop === 2) Object.assign(p, laserSpawn(x, i))
+      if (w.stop === 2) Object.assign(p, laserSpawn(x, i), { blaster: undefined })
       else if (w.stop === 6 || w.stop === 8) {
         const t = station(w, i)
+        if (w.stop === 6) {
+          p.firedAt = this.now
+          p.tackle = { lure: 'Bait' }
+        }
         p.x = w.stop === 6 ? x + (i - 2.5) * 0.92 : t.x
         p.z = w.stop === 6 ? dockZ : t.z
         p.yaw = pi
@@ -192,7 +207,7 @@ export class Outing {
     }
     if (id === 'fire' && w.stop === 2) {
       p.firedAt = this.now
-      p.until = this.now + laserCooldown(p)
+      p.until = this.now + laserCooldown(p, beamMode(w, p, this.now))
       p.tries++
       const beam = (p.beam = laserTrace(w, this.s, i, this.now))
       if (beam.kind === 'hit' || beam.kind === 'drone') {
@@ -201,7 +216,7 @@ export class Outing {
         p.progress++ // Consecutive hits change the readout only.
         if (beam.kind === 'hit') {
           const other = w.people[beam.target]
-          other.extra = this.now + 1400
+          other.extra = this.now + shieldDuration
           other.angle = toward(other, p) // Bearing at impact, never live opponent tracking.
           other.tag = 'Tagged by ' + names[i]
           other.until = Math.max(other.until, this.now + 650)
@@ -225,21 +240,7 @@ export class Outing {
       p.tag = ''
     }
     if (id === 'cast' && w.stop === 6 && !p.work && voyage(w, this.now).casting) {
-      if (-Math.cos(p.yaw) < 0.52) {
-        p.tag = 'Face open water'
-        return
-      }
-      p.tries++
-      p.work = 1
-      p.firedAt = this.now
-      p.line = { school: onSchool(p, (this.now - w.goal) / 1000), rod: 0 }
-      const wait = 1900 + this.game.pick(2200)
-      p.until = this.now + (p.line.school ? Math.max(1340, wait - 910) : wait) + (me.status === 'Brain Freeze' ? 1400 : 0)
-      p.angle = p.yaw
-      p.extra = castDistance(p.pitch)
-      p.progress = (p.extra < 7 ? 2 : p.extra < 12 ? 4 : 7) + this.game.pick(3)
-      p.energy = 0.14
-      p.tag = 'Watch the float'
+      castLine(this.street, i)
     }
   }
   private ingredient(i: number) {
@@ -318,6 +319,7 @@ export class Outing {
   }
   lose(i: number, where: string) {
     const a = this.s.players[i]
+    if (!a.caught) this.street.game.creditMoment(i, 'busted')
     a.caught = where
     a.last = 'Caught'
     if (!this.s.first) this.s.first = a.id
@@ -348,6 +350,7 @@ export class Outing {
     const skill = this.s.skill,
       boosted = (p.boostUntil || 0) > this.now
     if (w.stop === 2) {
+      visitStation(this.street, p)
       if (!bot) {
         releaseTarget(p)
         move()
@@ -359,11 +362,12 @@ export class Outing {
       if (hit && t >= hit.landing) {
         p.work++
         me.score += hit.points
-        const radius = Math.hypot(hit.dx, hit.dy)
+        const radius = hit.pin ?? Math.hypot(hit.dx, hit.dy, targetZ - (hit.endZ ?? targetZ))
         me.secondary -= Math.min(3, radius)
-        p.tag = radius < 0.208 && hit.points
-          ? 'Bullseye +' + hit.points + ' · ' + Math.round(radius * 100) + ' cm'
-          : (hit.points ? 'Ring +' + hit.points : 'Wide') + ' · aim ' + axeCorrection(hit)
+        const precision = hit.pin !== undefined ? 'Violet pin' : radius < 0.208 ? 'Bullseye' : ''
+        p.tag = precision && hit.points
+          ? precision + ' +' + hit.points + ' · ' + Math.round(radius * 100) + ' cm'
+          : (hit.points ? 'Ring +' + hit.points : 'Miss') + ' · aim ' + axeCorrection(hit)
       }
       if (p.tries >= axeCount) {
         p.axeStep = undefined
@@ -372,22 +376,7 @@ export class Outing {
         if (rivalThrow(p, q.x, i, skill, t, dt)) this.use(i, 'throw')
       } else if (t >= 0.4) plantAxe(p, q.x, u.go, u.steer, dt)
     }
-    if (w.stop === 6) {
-      const boat = voyage(w, this.now)
-      p.z = boat.z
-      p.carry = boat.casting || (boat.fishing && p.work) ? 6 : -1
-      if (!boat.fishing) {
-        p.work = p.energy = 0
-        p.line = undefined
-        p.tag = ''
-        return
-      }
-      if (!p.work && boat.casting && bot && this.now > p.until + 740 - 215 * skill) {
-        rivalCast(p, i, skill, t)
-        this.use(i, 'cast')
-      }
-      if (p.work && this.now > p.until) fightFish(this.street, i, dt, bot, u, boosted)
-    }
+    if (w.stop === 6) fish(this.street, i, dt, bot, u, boosted)
     if (w.stop === 8) rideBull(this.street, i, dt, bot, u)
   }
   after() {
@@ -396,7 +385,11 @@ export class Outing {
       due = this.now >= w.limit
     const done = (f: (i: number) => boolean) => s.players.every((a, i) => !active(a) || f(i))
     if (w.step === 'house') {
-      if (due) for (let i = 0; i < 6; i++) if (active(s.players[i])) this.lose(i, 'Bedroom')
+      if (due) for (let i = 0; i < 6; i++) if (active(s.players[i])) {
+        this.lose(i, 'Bedroom')
+        const r = w.bedrooms?.[i], task = r?.tasks[r.done]
+        s.players[i].last = 'Out of time · ' + (task ? chores[task.kind].title : 'Get into bed')
+      }
       if (!this.game.live.length && !w.people.some((p) => arrestAge(p, this.now) >= 0)) this.game.morning()
       return
     }

@@ -2,6 +2,8 @@ import * as T from 'three'
 import type { PersonalStyle } from '../shared/style'
 import { names } from '../shared/data'
 import { swatches } from './stylist-colors'
+import { shapeFit } from './stylist-fit'
+import { inkShader, inkUniforms, setInk } from './stylist-ink'
 
 // The cast exports are one skinned primitive each. These are the starts of
 // separate surfaces in the append order from tools/sculpt-crew.mjs. Keep the
@@ -119,6 +121,7 @@ type Buffers = {
   head: number
   hem: number
   hidden: number
+  mood: number
 }
 const originals = new WeakMap<T.BufferGeometry, Buffers>()
 const longSleeves = 1 << 14
@@ -176,13 +179,22 @@ function sleeveSeams(mesh: T.SkinnedMesh, count: number) {
 // for vertex-colour checks and stripes. It bends with the cloth as usual.
 function printShader(mesh: T.SkinnedMesh, parts: Uint8Array, head: number, hem: number, markers: Int8Array) {
   const material = mesh.material as T.MeshStandardMaterial
+  const centre = (joint: number) =>
+    new T.Vector3().setFromMatrixPosition(mesh.skeleton.boneInverses[joint]).negate()
+  const wrist = centre(14), line = centre(13).sub(wrist)
+  line.y = 1 / line.y
   const uniforms = {
+    ...inkUniforms(),
+    inkWrist: { value: wrist },
+    inkLine: { value: line },
     printCode: { value: 0 },
     shirtNumber: { value: 1 },
     printTrim: { value: new T.Color() },
     trackTrim: { value: new T.Color() },
     track: { value: false },
     expression: { value: new T.Vector2() },
+    acting: { value: new T.Vector4() },
+    smirk: { value: 0 },
     printSize: { value: new T.Vector2(head + 0.03, 1 / (head + 0.03 - hem)) },
   }
   for (let i = 0; i < parts.length; i++) {
@@ -192,12 +204,27 @@ function printShader(mesh: T.SkinnedMesh, parts: Uint8Array, head: number, hem: 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader =
-      'attribute vec3 cloth; varying vec4 shirt; uniform vec2 printSize; uniform vec2 expression;\n' +
+      'uniform int inkCode; uniform vec3 inkWrist; uniform vec3 inkLine;\n' +
+      'attribute vec3 cloth; attribute vec2 articulation; varying vec4 shirt; uniform vec2 printSize; uniform vec2 expression; uniform vec4 acting; uniform float smirk;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\ntransformed.y+=dot(cloth.yz,expression);\nshirt=vec4(position.x,(printSize.x-position.y)*printSize.y,cloth.x,position.z);',
+        `#include <begin_vertex>
+        transformed.y+=dot(vec2(cloth.y,max(0.,cloth.z)),expression);
+        if(articulation.y<0.){
+          float grip=articulation.x<0.?acting.z:acting.w;
+          transformed.xy+=articulation*vec2(.001,-.001)*grip;
+        }else{
+          transformed.y+=dot(articulation*vec2(.01,-.01),acting.xy)*(1.+smirk*sign(position.x));
+        }
+        shirt=vec4(position.x,(printSize.x-position.y)*printSize.y,cloth.x,position.z);
+        if(inkCode>0 && cloth.z<0.){
+          float t=(position.y-inkWrist.y)*inkLine.y;
+          vec2 centre=inkWrist.xz+inkLine.xz*t;
+          shirt=vec4(abs(position.x)-centre.x,t,2.,position.z-centre.y);
+        }`,
       )
     shader.fragmentShader =
+      inkShader +
       `
       varying vec4 shirt;
       uniform int printCode;
@@ -237,7 +264,8 @@ function printShader(mesh: T.SkinnedMesh, parts: Uint8Array, head: number, hem: 
         float ribbon=edge(.006-abs(abs(shirt.w-centre)-.011));
         diffuseColor.rgb=mix(diffuseColor.rgb,trackTrim,ribbon);
       }
-      if(printCode>0 && shirt.z>.5){
+      if(inkCode>0 && shirt.z>1.5) diffuseColor.rgb=tattoo(diffuseColor.rgb,shirt.xyw);
+      else if(printCode>0 && shirt.z>.5){
         float x=shirt.x,w=abs(x),v=shirt.y;
         vec3 paint=printTrim;
         float ink=0.;
@@ -291,9 +319,14 @@ function regions(mesh: T.SkinnedMesh, name: string, p: Sculpt): Buffers {
     joints = g.getAttribute('skinIndex')
   const parts = new Uint8Array(base.count)
   const markers = new Int8Array(base.count * 3)
+  // Two signed bytes per vertex. On the hands store the displacement
+  // from an open palm to a fist in mm. Elsewhere store masks for the
+  // corners of the mouth and jaw. Skinning follows this small deformation.
+  const articulation = new Int8Array(base.count * 2)
   const head = -mesh.skeleton.boneInverses[6].elements[13] - 0.127
   const brandon = name === 'Brandon'
   const hem = -mesh.skeleton.boneInverses[0].elements[13] + (brandon || name === 'Dominic' ? 0.035 : 0.025)
+  const elbow = -mesh.skeleton.boneInverses[13].elements[13]
   const range = (start: number, end: number, part: Part) => parts.fill(part, start, end)
   for (let i = 0; i < p.neck; i++) {
     const bone = joints.getX(i),
@@ -301,7 +334,20 @@ function regions(mesh: T.SkinnedMesh, name: string, p: Sculpt): Buffers {
     const r = base.getX(i),
       green = base.getY(i),
       b = base.getZ(i)
+    if (bone === 14 || bone === 22) {
+      const reach = -mesh.skeleton.boneInverses[bone].elements[13] - y
+      const finger = reach - (brandon ? 0.071 : 0.079)
+      if (finger > 0.003) {
+        const arc = Math.min(3.13, finger * 39.8)
+        const flex = Math.max(1, Math.round(16.4 * (1 - Math.cos(arc))))
+        articulation[i * 2] = bone === 14 ? -flex : flex
+        articulation[i * 2 + 1] = -Math.min(118, Math.max(1, Math.round(finger * 1000 - 22 * Math.sin(arc))))
+      }
+    }
     const arm = bone === 12 || bone === 13 || bone === 14 || bone >= 20
+    // Reuse the negative half of the brow byte on the forearms. A jacket
+    // rolls just above the ink so that the same markings show on every rig.
+    if (arm && bone !== 14 && bone !== 22 && y < elbow + 0.067) markers[i * 3 + 2] = -1
     const limb = (bone >= 8 && bone <= 11) || (bone >= 16 && bone <= 19)
     const skin = r > 0.09 && green > r * 0.22 && green < r * 0.74 && b < green
     if (limb || (bone === 0 && y < hem)) parts[i] = y < 0.14 ? Part.Shoes : Part.Pants
@@ -363,6 +409,15 @@ function regions(mesh: T.SkinnedMesh, name: string, p: Sculpt): Buffers {
     range(beard, p.hair, Part.Beard)
   }
   for (const start of p.moustache) range(start, start + (brandon ? 844 : 819), Part.Moustache)
+  const smooth = T.MathUtils.smoothstep
+  for (let v = p.neck; v < p.vertices; v++) {
+    const x = Math.abs(position.getX(v)), y = position.getY(v) - head, z = position.getZ(v)
+    if (z < 0.033 || x > 0.074 || y > 0.132) continue
+    const edge = (1 - smooth(x, 0.034, 0.074)) * smooth(z, 0.033, 0.079)
+    articulation[2 * v] = Math.round(100 * edge * smooth(x, 0.003, 0.028) * (1 - smooth(Math.abs(y - 0.096), 0.004, 0.035)))
+    articulation[2 * v + 1] = Math.round(100 * edge * (1 - smooth(y, 0.078, 0.098)) * smooth(y, 0, 0.041))
+  }
+  g.setAttribute('articulation', new T.Int8BufferAttribute(articulation, 2))
   const result = {
     base,
     triangles: g.index!.clone(),
@@ -370,6 +425,7 @@ function regions(mesh: T.SkinnedMesh, name: string, p: Sculpt): Buffers {
     head,
     hem,
     hidden: 0,
+    mood: 0,
     ...sleeveSeams(mesh, p.neck),
     print: printShader(mesh, parts, head, hem, markers),
   }
@@ -411,13 +467,46 @@ export function hasCap(name: string, s: PersonalStyle) {
   return s.hat > 1 || (!s.hat && !!sculpts[name]?.cap)
 }
 
+export function acting(mesh: T.SkinnedMesh) {
+  return originals.get(mesh.geometry)?.print.acting.value
+}
+
 export function expression(mesh: T.SkinnedMesh, time: number, index: number, mode: string) {
-  const pair = originals.get(mesh.geometry)?.print.expression.value
-  if (!pair) return
+  const data = originals.get(mesh.geometry)
+  if (!data) return
+  const print = data.print
+  const pair = print.expression.value, face = print.acting.value
+  // The saved expression is the resting face. Scripted reactions and
+  // phone calls always own the mouth, brows and hand grips for their turn.
+  const mood = mode === 'portrait' || mode === 'idle' || mode === 'jog' ? data.mood : 0
+  print.smirk.value = mood === 4 ? 0.96 : 0
+  face.set(0, 0, 0, 0)
+  pair.set(0, 0)
+  if (mood === 1) {
+    face.x = 0.009
+    pair.y = 0.0021
+  } else if (mood === 2) {
+    face.x = -0.004
+    pair.set(0.000038, -0.0053)
+  } else if (mood === 3) {
+    face.y = index === 0 ? 0.003 : 0.009
+    pair.y = 0.007
+  } else if (mood === 4) {
+    face.x = 0.006
+    pair.y = 0.003
+  }
   if (mode === 'portrait' || !time) {
-    pair.set(0, 0)
     return
   }
+  const breath = 0.5 + 0.5 * Math.sin(time * 4.3 + index)
+  if (mode === 'wave') face.set(0.0055, 0.0012 + breath * 0.0011, 0.083, -0.375)
+  else if (mode === 'cheer') face.set(0.0079, 0.0051 + 0.0037 * breath, 0.38, 0.38)
+  else if (mode === 'caught') face.set(-0.0063, 0.0049, 0, 0)
+  else if (mode === 'blush') face.set(-0.0069, 0.0015, 0, 0)
+  else if (mode === 'phone') face.set(-0.0019, 0.0017, 0.473, 0)
+  else if (mode === 'jog') face.set(face.x - 0.0015, face.y + 0.0011 + 0.003 * breath, 0.471, 0.471)
+  else if (mode === 'fish' || mode === 'throw' || mode === 'tag' || mode === 'bull') face.z = 0.587
+  else face.x += 0.0009 * Math.sin(1.867 * time + 1.743 * index)
   const cycle = 3.43 + 0.231 * index
   const phase = (time + 0.73 * index + 0.43) % cycle
   const shut =
@@ -432,7 +521,7 @@ export function expression(mesh: T.SkinnedMesh, time: number, index: number, mod
         : mode === 'cheer'
           ? 0.0036
           : 0.00054 * Math.sin(time * 1.8 + index)
-  pair.set(0.0002 * shut, brow - 0.0018 * shut)
+  pair.set(pair.x + (0.0002 - pair.x) * shut, pair.y + brow - 0.0018 * shut)
 }
 
 export function applyColors(
@@ -447,14 +536,17 @@ export function applyColors(
   const out = g.getAttribute('color') as T.BufferAttribute
   if (!p || !out || p.vertices !== out.count || !g.index) return
   const data = originals.get(g) ?? regions(mesh, name, p)
+  data.mood = s.expression
+  shapeFit(g, mesh.skeleton, s, p.neck)
+  setInk(data.print, s)
   const { parts, base, head } = data
   const hidden =
-    (s.jacket ? longSleeves : teamColor ? shortSleeves : 0) |
+    (s.jacket && !s.tattoo ? longSleeves : teamColor || s.jacket ? shortSleeves : 0) |
     (s.hat ? 1 << Part.Cap : 0) |
     (s.glasses ? 1 << Part.Glasses : 0) |
     (s.ears ? 1 << Part.Earbud : 0) |
     (s.beard ? 1 << Part.Beard : 0) |
-    (s.beard === 1 || s.beard === 2 ? 1 << Part.Moustache : 0) |
+    (s.beard === 1 || s.beard === 2 || s.beard >= 6 ? 1 << Part.Moustache : 0) |
     (s.cut || (s.hat > 1 && !p.cap) ? 1 << Part.Hair : 0)
   filter(g, data, hidden | (data.hidden & reaching))
   const skin = new T.Color(swatches.skin[s.skin] || p.skin)
@@ -469,14 +561,15 @@ export function applyColors(
     pants = new T.Color(swatches.pants[s.pants])
   const shoes = new T.Color(swatches.shoes[s.shoes]),
     trim = new T.Color(
-      s.shirt === 2 || s.shirt === 5 || (!s.shirt && name === 'Dominic') ? 0x253851 : 0xfff2d8,
+      swatches.trim[s.trim] ||
+        (s.shirt === 2 || s.shirt === 5 || (!s.shirt && name === 'Dominic') ? 0x253851 : 0xfff2d8),
     )
-  const xyz = g.getAttribute('position'),
+  const xyz = g.getAttribute('position'), cloth = g.getAttribute('cloth'),
     c = new T.Color()
   data.print.printCode.value = outfit < 0 ? s.print : 10 + outfit
   data.print.shirtNumber.value = Math.max(1, names.indexOf(name) + 1)
   data.print.track.value = s.legs === 1
-  data.print.trackTrim.value.setHex([2, 5, 12].includes(s.pants) ? 0x192841 : 0xfff2d8)
+  data.print.trackTrim.value.setHex(swatches.trim[s.trim] || ([2, 5, 12].includes(s.pants) ? 0x192841 : 0xfff2d8))
   data.print.printTrim.value.copy(outfit < 0 ? trim : new T.Color(outfit === 2 ? 0x162840 : 0xfff6da))
   out.array.set(base.array)
   for (let i = 0; i < out.count; i++) {
@@ -489,6 +582,13 @@ export function applyColors(
       green = base.getY(i),
       b = base.getZ(i)
     const light = 0.9 + 0.08 * Math.sin(17 * x + 34 * y) + 0.045 * Math.cos(z * 34 + y * 13)
+    if (s.tattoo && cloth.getZ(i) < 0) {
+      // Brandon and Brody have baked long sleeves. Expose the skin under
+      // the rolled cuff without replacing the original vertex colours.
+      c.copy(skin).multiplyScalar(light)
+      out.setXYZ(i, c.r, c.g, c.b)
+      continue
+    }
     switch (part) {
       case Part.Skin:
       case Part.Jaw: {
@@ -514,8 +614,9 @@ export function applyColors(
           const line = 67 + 73 * Math.pow(a / (74 * p.width), 3)
           const goatee = 1 - T.MathUtils.smoothstep(a, 20, 34)
           const coverage =
-            s.beard === 4
+            s.beard === 4 || s.beard === 8
               ? goatee * clamp((83 - h) / 12, 0, 1)
+              : s.beard === 7 ? clamp((line - h - 16) / 11, 0, 1)
               : s.beard === 2 || s.beard === 5
                 ? clamp((line - h) / 13, 0, 1)
                 : 0

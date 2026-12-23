@@ -1,3 +1,4 @@
+import {keys as gameKeys} from '../bindings'
 import { flickKeys, type Stroke } from '../../shared/festival/flick'
 import { atPeak, freestyleMove, linkOffer, loadCharge, type Freestyle } from '../../shared/festival/freestyle'
 import {
@@ -139,7 +140,7 @@ export class FreestylePad {
     }
     print(-1, ['Flick', 'Key', 'Air', 'Rail / box'])
     tricks.forEach((key, j) =>
-      print(j, [gestures[j], keys[j], moveName(r, false, key), moveName(r, true, key)]),
+      print(j, [gestures[j], gameKeys.prompt(keys[j]), moveName(r, false, key), moveName(r, true, key)]),
     )
     if (!flat)
       text(
@@ -190,11 +191,11 @@ export class FreestylePad {
             ? 'POP'
             : 'LOAD'
     const charge = loadCharge(p, t)
-    gesturePad(c, o, this.wheel, caption, f.touch ? 'Flick' : 'Space', charge)
+    gesturePad(c, o, this.wheel, caption, f.touch ? 'Flick' : gameKeys.label('Space'), charge)
     if (!held) {
       const b = button(o)
       panel(c, b.x, b.y, b.w - 5, b.h - 5, deep, 10, '#b0c3d0')
-      text(c, f.touch ? 'Tricks' : 'H  Tricks', b.x, b.y, b.w - 13, 14, cream, true)
+      text(c, f.touch ? 'Tricks' : gameKeys.prompt('H  Tricks'), b.x, b.y, b.w - 13, 14, cream, true)
     }
     const flat = f.h < 402
     const w = min(f.w - o.r * 4 - 78, flat ? 203 : 284)
@@ -245,7 +246,7 @@ export class FreestylePad {
     } else if (t - this.recent < 650 && t - p.move > 850 && t - p.at > 550)
       status = small ? 'Early' : 'Wait for the lip'
     else if (!small && p.next === 0 && t < r.start + 4300)
-      status = f.touch ? '↖ Grab    → Spin' : 'J  Grab    L  Spin'
+      status = f.touch ? '↖ Grab    → Spin' : gameKeys.prompt('J  Grab    L  Spin')
     if (status) {
       panel(c, x, y, w, active ? 41 : 29, deep, 10)
       text(c, status, x, y - (active ? 6 : 0), w - 8, small ? 13 : 16, tint, true)

@@ -47,3 +47,14 @@ it('keeps the supporting foot on the front bolts and plants the other beside the
   expect(switched.left.y).toBeLessThan(-0.1)
   expect(skateMotion(p, 1601).left.y).toBeCloseTo(0.026, 2)
 })
+
+it('continues leveling the board through a delayed kickflip instead of snapping the tail again', () => {
+  const p = startRider()
+  pop(p, 'pop', false, 500)
+  const before = skateMotion(p, 683)
+  pop(p, 'kick', false, 683)
+  const justAfter = skateMotion(p, 684)
+  expect(Math.abs(before.pitch - justAfter.pitch)).toBeLessThan(0.012)
+  expect(skateMotion(p, 746).snap).toBeLessThan(0.02)
+  expect(skateMotion(p, 881).roll).toBeLessThan(-1.2)
+})

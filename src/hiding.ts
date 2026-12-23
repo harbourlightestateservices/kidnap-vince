@@ -99,6 +99,7 @@ function build(kind: Spot['kind']) {
   glow.position.y = kind === 'Closet' ? 2.04 : 1.35
   root.add(glow)
   const pin = group(root, 0, glow.position.y + 0.42, 0)
+  pin.name = 'Shelter marker'
   for (const d of [-1, 1]) box(pin, 0x72ffe2, 0.105 * d, 0, 0, 0.28, 0.087, 0.078).rotation.z = d * 0.62
   const pill = kind === 'Closet' || kind === 'Dumpster' ? group(root) : undefined
   return { root, glow, pin, pivots, pill }
@@ -106,7 +107,11 @@ function build(kind: Spot['kind']) {
 export class Scenery {
   private models = new Map<Spot['kind'], ReturnType<typeof build>[]>()
   constructor(private scene: T.Group) {}
-  update(w: World, cam: T.Camera, now: number, reduced: boolean) {
+  update(w: World, cam: T.Camera, now: number, reduced: boolean, viewer = -1, film = false) {
+    const raid = w.raid
+    const onFoot = raid?.pursuit?.kind === 'road' && w.people[viewer]?.seat < 0 &&
+      !!raid.routes[viewer] && !raid.escaped?.[viewer]
+    const seeking = !!raid && !film && w.zone !== 3 && (!raid.pursuit || onFoot)
     const counts = new Map<Spot['kind'], number>()
     for (const models of this.models.values()) for (const m of models) m.root.visible = false
     for (const c of landmarks()) {
@@ -155,10 +160,10 @@ export class Scenery {
       glow.material.color.setHex(marked?0xffbd44:0x51ffdb)
       pin.visible = glow.visible = marked ||
         (q?.phase === 'body' && !!q.carrying && c.kind === 'Dumpster' && dist(c, cam.position) < 42) ||
-        (!h && !!w.raid && !w.raid.pursuit && w.zone !== 3 && dist(c, cam.position) < 24 && !guarded(w, c))
+        (!h && seeking && dist(c, cam.position) < 24 && !guarded(w, c))
       if (!pin.visible) continue
       const k = reduced ? 0 : Math.sin(now * 0.004 + c.x)
-      pin.quaternion.copy(cam.quaternion)
+      pin.quaternion.copy(root.quaternion).invert().multiply(cam.quaternion)
       glow.scale.setScalar(2.5 + k * 0.38)
       glow.material.opacity = 0.66 + k * 0.14
     }

@@ -404,7 +404,14 @@ export function bedroom(g: T.Group) {
 }
 export function wedding(g: T.Group) {
   const a = group(g)
-  box(a, 0x809466, 0, -0.111, 1, 36, 0.21, 14)
+  // Continue past the nearest bench so the portrait lens sees a full aisle.
+  box(a, 0x809466, 0, -0.111, 17, 46, 0.21, 46)
+  box(a, 0xe7d2ad, 0, -.001, 19.51, 2.17, .006,32)
+  for(const d of [-1,1])box(a,0xb16d5c,d*.993,.003,19.51,.036,.003,32)
+  for(let j=0;j<62;j++){
+    const x=Math.sin(j*33.2)*1.52, z=2.1+j*.227
+    box(a,j%3===0?0xef986e:0xfff1df,x,z<3.5?.013:.006,z,.063,.008,.098).rotation.y=j*2.9
+  }
   box(a, 0x40889b, 0, -0.29, -18, 89, 0.3, 28)
   box(a, 0xb58d68, 0, -0.011, 0.872, 6.12, 0.02, 5.32)
   for (let i = 0; i < 18; i++)

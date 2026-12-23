@@ -157,7 +157,7 @@ export function animateKart(
   flame.scale.z = power * (0.99 + 0.13 * Math.sin(elapsed * 0.079))
   flame.position.z = 0.884 * (1 - flame.scale.z)
   sparks.visible = !reduced && skid > 0.18
-  jet.color.setHex(turbo ? 0x8efaff : 0xffc238)
+  jet.color.setHex(c?.source === 'gold' ? 0xffb832 : c?.source === 'pass' ? 0xb0a6ff : turbo ? 0x8efaff : 0xffc238)
   if (sparks.visible)
     sparks.children.forEach((spark, j) => {
       const f = (((elapsed * 0.0047 + j * 0.37) % 1) + 1) % 1

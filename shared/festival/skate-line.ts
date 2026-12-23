@@ -3,6 +3,7 @@ import { clamp } from './sports-rules'
 // d is distance in metres along the direction of travel. Zero is the lip.
 export type Feature = 'stairs' | 'ledge' | 'rail' | 'hip' | 'pipe' | 'gap' | 'launch'
 export interface Spot {
+  marker: number
   kind: Feature
   name: string
   x: number
@@ -13,17 +14,17 @@ export interface Spot {
 const right = -Math.PI / 2,
   back = -Math.PI
 export const spots: readonly Spot[] = [
-  { kind: 'stairs', name: 'Seven stair', x: -28, z: 29, yaw: 0, height: 1.19 },
-  { kind: 'ledge', name: 'Picnic box', x: -28, z: 6, yaw: 0, height: 0.61 },
-  { kind: 'rail', name: 'Flat bar', x: -28, z: -17, yaw: 0, height: 0.6 },
-  { kind: 'hip', name: 'Pyramid hip', x: -28, z: -40, yaw: 0, height: 1.22 },
-  { kind: 'launch', name: 'Harbour kicker', x: -14, z: -56, yaw: right, height: 0.97 },
-  { kind: 'stairs', name: 'Double set', x: 0, z: -37, yaw: back, height: 1.44 },
-  { kind: 'pipe', name: 'Halfpipe', x: 0, z: -6, yaw: back, height: 2.66 },
-  { kind: 'ledge', name: 'Hubba ledge', x: 0, z: 24, yaw: back, height: 0.83 },
-  { kind: 'rail', name: 'Long grind', x: 14, z: 42, yaw: right, height: 0.72 },
-  { kind: 'gap', name: 'Dock gap', x: 28, z: 28, yaw: 0, height: 1.2 },
-  { kind: 'pipe', name: 'Vert final', x: 28, z: -10, yaw: 0, height: 3.47 },
+  { marker: 1, kind: 'stairs', name: 'Seven stair', x: -28, z: 29, yaw: 0, height: 1.19 },
+  { marker: 2, kind: 'ledge', name: 'Picnic box', x: -28, z: 6, yaw: 0, height: 0.61 },
+  { marker: 3, kind: 'rail', name: 'Flat bar', x: -28, z: -17, yaw: 0, height: 0.6 },
+  { marker: 6, kind: 'hip', name: 'Pyramid hip', x: -28, z: -40, yaw: 0, height: 1.22 },
+  { marker: 7, kind: 'launch', name: 'Harbour kicker', x: -14, z: -56, yaw: right, height: 0.97 },
+  { marker: 11, kind: 'stairs', name: 'Double set', x: 0, z: -37, yaw: back, height: 1.44 },
+  { marker: 4, kind: 'pipe', name: 'Halfpipe', x: 0, z: -6, yaw: back, height: 2.66 },
+  { marker: 8, kind: 'ledge', name: 'Hubba ledge', x: 0, z: 24, yaw: back, height: 0.83 },
+  { marker: 9, kind: 'rail', name: 'Long grind', x: 14, z: 42, yaw: right, height: 0.72 },
+  { marker: 5, kind: 'gap', name: 'Dock gap', x: 28, z: 28, yaw: 0, height: 1.2 },
+  { marker: 10, kind: 'pipe', name: 'Vert final', x: 28, z: -10, yaw: 0, height: 3.47 },
 ]
 const { PI, cos, max } = Math
 const smooth = (v: number) => clamp(v) ** 2 * (3 - 2 * clamp(v))

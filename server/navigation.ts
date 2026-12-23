@@ -1,13 +1,17 @@
+import {roadPace} from '../shared/crew-roles.ts'
 import { pinFor } from '../shared/city.ts'
+import { roadSpeed } from './handling.ts'
 import { touchingTraffic, driveable, trafficBuffer, trafficHull } from '../shared/road.ts'
 import { cityEnd } from '../shared/blocks.ts'
 import { cityPath, place } from '../shared/city.ts'
+import { detour, paradePace } from '../shared/fair.ts'
 import { angle, clamp, dist, local, rel, rideHandling, toward, type Point, type Body } from '../shared/sim.ts'
 import type { Street } from './street.ts'
 
 type Goal = { x: number; road: number; id: number }
 type Plan = {
   pin: number
+  avoid?: number
   points: Point[]
   at: number
   goal: Point
@@ -31,11 +35,15 @@ export class Navigation {
   }
   private route(k: number, v: Body, q: Goal) {
     const pin = q.id
+    const avoid = pin >= 0 ? detour(this.t.w.city) : undefined
     let plan = this.paths.get(k)
-    if (!plan || plan.pin !== pin || dist(v, plan.prev) > 6) {
+    // Respect a new slowdown immediately. Once it clears, a moving driver
+    // can finish the turn before considering a route that may double back.
+    const changed = plan?.avoid !== avoid && (avoid !== undefined || Math.abs(v.speed) < 1.2)
+    if (!plan || plan.pin !== pin || dist(v, plan.prev) > 6 || changed) {
       const h = rideHandling[this.t.s.ride],
         count = this.t.w.fleet!.length
-      let points = cityPath(v, q)
+      let points = cityPath(v, q, Infinity, avoid)
       if (q.id >= 0 && count > 1 && Math.abs(q.x - v.x) + Math.abs(q.road - v.z) > 13) {
         // The back of the line becomes the front when the group makes a
         // U-turn. Aim the first arrival just beyond the door and let the
@@ -43,9 +51,9 @@ export class Navigation {
         const last = points[Math.max(0, points.length - 3)]
         const dir = Math.sign(q.x - last.x) || Math.sign(q.x - v.x) || 1
         const x = q.x + dir * ((count - 1) * (h.halfLength + 0.6) + 1.55)
-        points = cityPath(v, { ...q, x })
+        points = cityPath(v, { ...q, x }, Infinity, avoid)
       }
-      plan = { pin, points, at: 0, prev: { x: v.x, z: v.z }, goal: points[points.length - 1], pause: 0 }
+      plan = { pin, avoid, points, at: 0, prev: { x: v.x, z: v.z }, goal: points[points.length - 1], pause: 0 }
       this.paths.set(k, plan)
     }
     return plan
@@ -190,7 +198,8 @@ export class Navigation {
     const after = points[Math.min(points.length - 1, plan.at + 2)]
     const corner = target !== after ? Math.abs(angle(toward(target, after) - aim)) : 0
     let speed = Math.min(
-      ride.speed * 0.88,
+      q.id >= 0 ? paradePace(w.city, v) : Infinity,
+      Math.min(ride.speed * roadPace(i,human,s.skill), roadSpeed(v, ride.speed)),
       Math.sqrt(Math.max(0, gap - 1.15) * 10),
       ride.speed / (1 + 1.15 * Math.abs(rot) + 0.62 * corner),
     )

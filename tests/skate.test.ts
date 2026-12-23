@@ -11,7 +11,7 @@ import {
   surfaces,
   world,
 } from '../shared/festival/park-layout'
-import { gridScore, spinError, landingGuide } from '../shared/festival/skater'
+import { gridScore, spinError, landingGuide, popOutWindow } from '../shared/festival/skater'
 import skate from '../shared/festival/skate'
 
 function park(spot = 0, dt = 20, count = 1) {
@@ -553,4 +553,302 @@ it('keeps a stationary player from banking an infinite line of flat tricks', () 
   expect(p.speed).toBeLessThan(1)
   expect(p.best).toBeLessThanOrEqual(1)
   expect(p.points).toBeLessThan(300)
+})
+
+it.each([10, 40, 75])('can flick out of an Ollie without resetting the jump, %i ms', (dt) => {
+  const { act, p, run } = park(0, dt)
+  Object.assign(p, { x: 10, z: 60, y: 0 })
+  act('load')
+  run(540)
+  act('nose:pop')
+  run(260)
+  const { takeoff, y, vy } = p
+  act('pop:varial')
+  expect(p.move).toBe('varial')
+  expect(p.nose).toBe(true)
+  expect([p.takeoff, p.y, p.vy]).toEqual([takeoff, y, vy])
+  run(680)
+  expect(p.bails).toBe(0)
+  expect(p.tricks).toBe(1)
+  expect(p.reason).toMatch(/late/i)
+  expect(p.points).toBeGreaterThan(250)
+})
+
+it('makes a late flick risk the line when a low Ollie leaves too little time', () => {
+  const { act, p, run } = park()
+  Object.assign(p, { x: 10, z: 60, y: 0 })
+  act('pop:pop')
+  run(260)
+  act('pop:varial')
+  run(460)
+  expect(p.points).toBe(0)
+  expect(p.bails).toBe(1)
+  expect(p.reason).toMatch(/earlier|more pop/i)
+})
+
+it('protects a caught board against a late flick and still allows a single buffered trick', () => {
+  const { act, a, p, run } = park()
+  Object.assign(p, { x: 10, z: 60, y: 0 })
+  act('pop:pop')
+  a.pad.hold = true
+  run(244)
+  act('pop:heel')
+  expect(p.move).toBe('pop')
+  a.pad.hold = false
+  run(310)
+  act('pop:shove')
+  run(240)
+  expect(p.move).toBe('shove')
+  expect(p.air).toBe(true)
+  expect(p.bails).toBe(0)
+})
+
+it('counts a clean stair clearance only across both edges of the set', () => {
+  const attempt = (yaw: number) => {
+    const { act, p, run } = park()
+    Object.assign(p, { x: -28, z: 30, y: 1.19, yaw, speed: 8 })
+    act('pop:kick')
+    run(920)
+    expect(p.air).toBe(false)
+    expect(p.bails).toBe(0)
+    return p
+  }
+  const across = attempt(0)
+  const side = attempt(Math.PI / 2)
+  expect(across.points).toBeGreaterThan(side.points + 100)
+  expect(across.reason).toContain('Seven stair')
+  expect(across.visits).toHaveLength(1)
+  expect(side.visits).toEqual([])
+})
+
+it('recognises the dock gap when the wheels land on the high receiving bank', () => {
+  const { act, p, run } = park()
+  Object.assign(p, { x: 28, z: 28.5, y: 1.2, yaw: 0, speed: 6.7 })
+  act('pop:kick')
+  run(690)
+  expect(p.z).toBeLessThan(25.1)
+  expect(p.y).toBeGreaterThan(0.9)
+  expect(p.air).toBe(false)
+  expect(p.reason).toContain('Dock gap')
+  expect(p.visits).toHaveLength(1)
+})
+
+it('keeps the line alive while balancing a manual begun just before the combo timer ran out', () => {
+  const { act, p, run } = park()
+  Object.assign(p, { x: 10, z: 60, y: 0, speed: 4.6 })
+  act('pop:kick')
+  run(3720)
+  expect(p.streak).toBe(1)
+  act('tail')
+  run(920)
+  expect(p.manual).toBe(true)
+  expect(p.bails).toBe(0)
+  act('flat')
+  run(40)
+  expect(p.streak).toBe(2)
+  expect(p.combo).toEqual(['Kickflip', 'Manual'])
+  act('pop:shove')
+  run(730)
+  expect(p.streak).toBe(3)
+})
+
+it('does not pay out for tapping Manual repeatedly for a fraction of a second', () => {
+  const { act, p, run } = park()
+  Object.assign(p, { x: 10, z: 60, y: 0, speed: 11.7 })
+  for (let i = 0; i < 6; i++) {
+    act('tail')
+    run(70)
+    act('flat')
+    run(40)
+  }
+  expect(p.tricks).toBe(0)
+  expect(p.points).toBe(0)
+})
+
+it.each([
+  ['shove', 1, 'Bigspin'],
+  ['front', -1, 'Bigspin'],
+  ['varial', 1, 'Big flip'],
+  ['hard', -1, 'Big flip'],
+] as const)('matches body rotation to a %s to earn the compound trick', (key, steer, trick) => {
+  const attempt = (turn: number) => {
+    const { act, a, p, run } = park()
+    Object.assign(p, { x: 10, z: 60, y: 0 })
+    act('load')
+    run(550)
+    act('pop:' + key)
+    a.pad.steer = turn
+    run(415)
+    a.pad.steer = 0
+    run(500)
+    expect(p.stance).toBe(-1)
+    expect(p.bails).toBe(0)
+    return p
+  }
+  const linked = attempt(steer)
+  const counter = attempt(-steer)
+  expect(linked.reason).toContain(trick)
+  expect(counter.reason).not.toContain(trick)
+  expect(linked.points).toBeGreaterThan(counter.points)
+})
+
+it('rewards a switch takeoff without treating every repeat as a new trick', () => {
+  const jump = (stance: number) => {
+    const { act, p, run } = park()
+    Object.assign(p, { x: 10, z: 60, y: 0, stance })
+    act('pop:kick')
+    run(710)
+    return p
+  }
+  const regular = jump(1)
+  const switched = jump(-1)
+  expect(switched.reason).toContain('Switch')
+  expect(switched.points).toBeGreaterThan(regular.points)
+  expect(switched.past).toEqual(regular.past)
+})
+
+it('cannot use retry to take gold by looping four uncharged keys in one place', () => {
+  const { act, p, run } = park(1, 75)
+  for (let i = 0; i < 90; i++) {
+    act('retry')
+    act('pop:' + ['kick', 'heel', 'hard', 'tre'][i % 4])
+    run(1220)
+  }
+  expect(p.best).toBe(1)
+  expect(p.points).toBeLessThan(2500)
+})
+
+function catchBar(offset: number, dt = 20) {
+  const ride = park(2, dt)
+  const { act, a, p, run } = ride
+  p.x += offset
+  act('load')
+  run(900)
+  act('pop:pop')
+  a.pad.hold = true
+  run(800)
+  expect(p.style).toBe('Nosegrind')
+  a.pad.hold = false
+  return ride
+}
+
+it('treats holding Grab to lock onto a bar as a rail entry and plants the front truck', () => {
+  const { p } = catchBar(0.28)
+  expect(p.reason).not.toContain('Late release')
+  expect(p.x).toBeCloseTo(-28, 3)
+  expect(p.balance).toBeGreaterThan(0.1)
+})
+
+it.each([-1, 1])('makes an off-centre catch recoverable by leaning opposite the miss, side %i', (side) => {
+  for (const dt of [10, 40, 75]) {
+    for (const correct of [false, true]) {
+      const { p, a, run } = catchBar(0.66 * side, dt)
+      expect(p.balance * side).toBeGreaterThan(0.38)
+      if (correct) a.pad.steer = -side
+      run(330)
+      a.pad.steer = 0
+      run(980)
+      expect(p.bails).toBe(correct ? 0 : 1)
+      if (correct) {
+        expect(p.streak).toBeGreaterThanOrEqual(2)
+        expect(p.visits).toHaveLength(1)
+      } else {
+        expect(p.reason).toMatch(/balance/i)
+        expect(p.visits).toEqual([])
+        expect(p.streak).toBe(0)
+      }
+    }
+  }
+})
+
+it.each([
+  [1, 'Noseslide'],
+  [-1, 'Tailslide'],
+] as const)('sets a %s end slide by turning across a bar and committing one foot', (go, name) => {
+  const { act, p, a, run } = park(2)
+  act('load')
+  run(900)
+  act('pop:pop')
+  run(530)
+  a.pad.hold = true
+  a.pad.steer = 1
+  a.pad.go = go
+  run(260)
+  expect(p.style).toBe(name)
+  expect(Math.abs(p.slide)).toBeCloseTo(Math.PI / 2)
+  a.pad.steer = a.pad.go = 0
+  a.pad.hold = false
+  run(200)
+  expect((p.x + 28) * go).toBeCloseTo(-0.4, 1)
+  expect(p.grind).toBeGreaterThanOrEqual(0)
+  act('pop:heel')
+  expect(p.past[0]).toBe(name)
+  run(900)
+  expect(p.bails).toBe(0)
+  expect(p.best).toBeGreaterThanOrEqual(3)
+})
+
+it('scores a balanced pop out towards the end of the rail only after landing the exit trick', () => {
+  const attempt = (bail: boolean) => {
+    const { p, a, run, act } = catchBar(0)
+    run(850)
+    expect(p.grind).toBeGreaterThanOrEqual(0)
+    act('pop:heel')
+    const bank = p.points
+    if (bail) a.pad.steer = 1
+    run(920)
+    return { p, bank }
+  }
+  const success = attempt(false)
+  const miss = attempt(true)
+  expect(success.bank).toBe(miss.bank)
+  expect(success.p.reason).toMatch(/pop out/i)
+  expect(success.p.streak).toBe(3)
+  expect(miss.p.bails).toBe(1)
+  expect(miss.p.points).toBe(miss.bank)
+  expect(miss.p.streak).toBe(0)
+})
+
+it.each([20, 40, 50])(
+  'lets a player follow the Picnic box lesson with a thumb flick after the cue (%i ms ticks)',
+  (dt) => {
+    const { p, m, a, act, run } = park(1, dt)
+    run(40)
+    act('load')
+    while (m.elapsed < 3000 && landingGuide(p, m.elapsed)?.rail !== 'Picnic box') run(dt)
+    expect(m.elapsed).toBeLessThan(3000)
+    run(320)
+    act('pop:kick')
+    while (m.elapsed < 5000 && p.air) run(dt)
+    expect(p.style).toBe('50-50')
+    while (m.elapsed < 6000 && p.grind >= 0 && !popOutWindow(p)) {
+      a.pad.steer = Math.abs(p.balance) > 0.2 ? -Math.sign(p.balance) : 0
+      run(dt)
+    }
+    expect(popOutWindow(p)).toBe(true)
+    a.pad.steer = 0
+    // Read the cue, sweep the gesture, then deliver the tip on the next tick.
+    run(320)
+    expect(p.grind).toBeGreaterThanOrEqual(0)
+    act('pop:heel')
+    run(1200)
+    expect(p.combo).toEqual(['Kickflip', '50-50', 'Heelflip'])
+    expect(p.reason).toMatch(/pop out/i)
+    expect(p.bails).toBe(0)
+  },
+)
+
+it('marks a blocked landing and never scores a trick that hits the fence', () => {
+  const { p, m, act, run } = park()
+  Object.assign(p, { x: 10, z: 61, y: 0, yaw: Math.PI, speed: 8 })
+  act('load')
+  const guide = landingGuide(p, m.elapsed)
+  expect(guide?.blocked).toBe(true)
+  act('pop:kick')
+  run(880)
+  expect(p.bails).toBe(1)
+  expect(p.points).toBe(0)
+  expect(p.reason).toMatch(/barrier|wall/i)
+  run(1050)
+  expect(p.z).toBeLessThan(61)
 })

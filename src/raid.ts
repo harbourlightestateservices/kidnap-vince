@@ -3,6 +3,9 @@ import { cityEntrances,escapeDoor,entrances, closestEntrance, nearbyEntrance, tu
 import { vehicleIndex, atWheel } from '../shared/fleet'
 import { stopX } from '../shared/road'
 import { Scenery, jetSki, skiHeight } from './hiding'
+import { RaidSignals } from './raidSignals'
+import { mapSignals, raidCue } from './raidIntel'
+import { keys } from './bindings'
 import { nearbySpot, enclosed, guarded, occupant, enterMs, searchDoorMs } from '../shared/hiding'
 import * as T from 'three'
 import { ball, batch, box, group, line, ring, shade, softMask, tube } from './art'
@@ -274,6 +277,7 @@ export function buildTransport(mode: Vehicle) {
   const root = new T.Group(),
     frame = group(root),
     body = group(frame)
+  root.userData.onRoad = mode === 'van'
   const move =
     mode === 'van'
       ? armoredVan(body, frame)
@@ -365,15 +369,11 @@ function member(root: T.Group, id: number) {
   const actor = new StreetPerson('officer', id % 3)
   const shaft = beam(actor.root),
     splash = pool(actor.root)
-  shaft.position.set(0.16, 1.004, 2.878)
-  shaft.rotation.x = -1.33
-  shaft.scale.set(0.815, 5.16, 0.815)
-  splash.scale.set(1.52, 3.1, 1)
-  splash.position.set(0.16, 0.036, 5.82)
+  splash.name = 'SWAT torch pool'
   const torch = box(actor.head, white, 0.089, 0.074, 0.136, 0.036, 0.034, 0.054)
   torch.material = new T.MeshBasicMaterial({ color: 0xfff6b2 })
   root.add(actor.root)
-  return { actor, shaft, splash }
+  return { actor, shaft, splash, aimAt: -1, yaw: 0 }
 }
 
 // Maintain one small pool of actors, shadow cards and transport meshes.
@@ -386,8 +386,7 @@ export class RaidView {
   // Only players present on the boat get a ski. Keep their original crew indices.
   private skis = new Map<number, ReturnType<typeof jetSki>>()
   private chasing = new Map<string, ReturnType<typeof buildTransport>>()
-  private searchlight = beam(this.root)
-  private spot = pool(this.root)
+  private signals = new RaidSignals(this.root)
   private shadow = shade(this.root, 0, 0, 1.992, 3.311)
   private initialized = -1
   private lastTime = 0
@@ -407,11 +406,12 @@ export class RaidView {
     return craft
   }
   prepare() {
+    this.signals.prepare()
     this.chaseVehicle('van0','road')
   }
-  update(w: World, now: number, cam: T.PerspectiveCamera, reduced: boolean, film: boolean) {
+  update(w: World, now: number, cam: T.PerspectiveCamera, reduced: boolean, film: boolean, viewer = -1) {
     const r = w.raid
-    this.scenery.update(w, cam, now, reduced)
+    this.scenery.update(w, cam, now, reduced, viewer, film)
     this.root.visible = !!r && !film
     if (!r || film) return
     const age = (now - r.started) / 1000,
@@ -420,7 +420,7 @@ export class RaidView {
     this.lastTime = now
     this.initialized = r.started
     for (const a of this.transports.values()) a.root.visible = false
-    for (const a of this.team) a.actor.root.visible = false
+    for (const a of this.team) if (a) a.actor.root.visible = false
     for (const m of this.skis.values()) m.root.visible = false
     for (const m of this.chasing.values()) m.root.visible = false
     const chase = r.pursuit
@@ -447,13 +447,15 @@ export class RaidView {
       })
     }
     const airborne = r.mode === 'helicopter'
-    this.spot.visible = this.searchlight.visible = airborne
+    this.signals.update(w, r, now, cam.position, reduced, w.zone === 3)
     this.shadow.visible = !chase && (airborne || r.mode === 'van')
     if (!chase && r.mode !== 'foot') {
       let craft = this.transports.get(r.mode)
       if (!craft) {
-        craft = buildTransport(r.mode)
-        this.root.add(craft.root)
+        craft = r.mode === 'helicopter'
+          ? buildTransport(r.mode)
+          : this.chaseVehicle(r.mode + '0', r.mode === 'boat' ? 'sea' : 'road')
+        if (!craft.root.parent) this.root.add(craft.root)
         this.transports.set(r.mode, craft)
       }
       craft.root.visible = true
@@ -461,29 +463,20 @@ export class RaidView {
       const v = transport(r, now)
       this.shadow.position.set(v.x, 0.032, v.z)
       this.shadow.rotation.z = -v.yaw
-      if (airborne) {
-        const sway = reduced ? 0 : 1.55 * Math.sin(age * 1.59)
-        const h = v.y - 0.88,
-          x = v.x + 1.83 * Math.sin(v.yaw),
-          z = v.z - 1.83 * Math.cos(v.yaw)
-        this.searchlight.position.set(x + sway * 0.5, h * 0.5, z)
-        this.searchlight.rotation.z = Math.atan2(sway, h)
-        this.searchlight.scale.set(1.952, Math.hypot(h, sway), 1.952)
-        this.spot.scale.set(2.78, 2.78, 1)
-        this.spot.position.set(x + sway, 0.036, z)
-      }
     }
     for (const [i, q] of r.officers.entries()) {
-      const { actor, shaft, splash } = (this.team[i] ??= member(this.root, i))
-      const g = actor.root
-      g.visible =
+      const visible =
         (!chase || q.deployed) &&
         dist(cam.position, q) > 0.55 &&
         dist(cam.position, q) < 55 &&
         (q.deployed ||
           r.mode === 'boat' ||
           (r.mode === 'helicopter' ? age > 4.65 : r.mode === 'van' && age > 4.72))
-      if (!g.visible) continue
+      if (!visible) continue
+      const unit = this.team[i] ??= member(this.root, i)
+      const { actor, shaft, splash } = unit
+      const g = actor.root
+      g.visible = true
       const k = dist(g.position, q) > 3 ? 1 : f
       g.position.x += (q.x - g.position.x) * k
       g.position.z += (q.z - g.position.z) * k
@@ -509,7 +502,26 @@ export class RaidView {
         actor.shins[1].rotation.x = 0.701
       }
       shaft.visible = splash.visible = q.deployed && search && w.zone !== 3
-      shaft.material.color.setHex(q.alert ? 0xff694a : 0xfff1bf)
+      if (!shaft.visible) continue
+      // Clip the centre ray against the same cover as the radar. Resample
+      // on a turn or once per short interval, reusing the pooled meshes.
+      if (now >= unit.aimAt || now < unit.aimAt - 140 || Math.abs(angle(q.yaw - unit.yaw)) > 0.32) {
+        unit.aimAt = now + 140
+        unit.yaw = q.yaw
+        const max = q.task === 'track' ? 3.4 : 5.82
+        const limit = beamRange(w, q, q.yaw, true, max)
+        const length = limit < max ? limit * 0.82 : max
+        const radius = length * 0.147
+        const forward = Math.max(0, length - 0.14)
+        shaft.position.set(0.11, 0.876, (length + 0.14) * 0.5)
+        shaft.rotation.x = -Math.atan2(forward, 1.68)
+        shaft.scale.set(radius, Math.hypot(1.68, forward), radius)
+        splash.position.set(0.11, 0.036, length)
+        splash.scale.set(radius * 1.78, radius * 3.4, 1)
+      }
+      if (splash.position.z < 0.42) shaft.visible = splash.visible = false
+      shaft.material.color.setHex(q.alert ? 0xff694a : q.task === 'decoy' ? 0xd59bff :
+        q.task === 'listen' || q.task === 'track' || q.task === 'check' ? 0xffb83d : 0xfff1bf)
       splash.material.color.copy(shaft.material.color)
     }
   }
@@ -525,7 +537,7 @@ function radar(w: World, i: number, yaw: number, now: number) {
   ctx.translate(150, 100)
   const chase = r.pursuit
   const walking = chase?.kind === 'road' && p.seat < 0
-  const scale = chase && !walking ? 2.4 : 9
+  const scale = chase && !walking ? chase.kind === 'road' ? 2 : 2.4 : 9
   ctx.scale(scale, scale)
   if (chase?.kind === 'sea') yaw += chase.boarded[i] ? chase.craft[i].yaw : Math.PI
   ctx.rotate(-yaw)
@@ -585,19 +597,35 @@ function radar(w: World, i: number, yaw: number, now: number) {
   }
   for (const fx of w.effects ?? []) if (fx.id === 28) dot(fx, 3.1, '#deecf89a')
   for (const o of r.officers) {
-    if (!o.deployed) continue
+    if (!o.deployed || dist(o, p) > 16 + 182 / scale) continue
     ctx.beginPath()
     ctx.moveTo(o.x, o.z)
-    for (let j = -6; j <= 6; j++) {
-      const a = o.yaw + (viewAngle * j) / 6,
+    for (let j = -4; j <= 4; j++) {
+      const a = o.yaw + (viewAngle * j) / 4,
         d = beamRange(w, o, a, !!p.stance)
       ctx.lineTo(o.x + d * Math.sin(a), o.z - d * Math.cos(a))
     }
-    ctx.fillStyle = o.alert ? '#ff554848' : '#ffa06427'
+    const path = o.next && (w.scanUntil??0)>now ? o.next : null
+    const diverted = o.task === 'decoy'
+    const investigating = o.task === 'listen' || o.task === 'check' || o.task === 'track'
+    ctx.fillStyle = o.alert ? '#ff554857' : diverted ? '#ca95ff42' : investigating ? '#ffbf434c' : '#ffa06427'
     ctx.fill()
-    dot(o, 0.55, '#ff7160')
+    if(path) {
+      ctx.save()
+      ctx.beginPath()
+      ctx.setLineDash([1.1,0.68])
+      ctx.lineWidth=.46
+      ctx.strokeStyle='#fff1ae'
+      ctx.moveTo(o.x,o.z)
+      ctx.lineTo(path.x,path.z)
+      ctx.stroke()
+      ctx.restore()
+      dot(path,.48,'#ffda6a')
+    }
+    dot(o, 0.55, diverted ? '#e7afff' : investigating ? '#ffcc58' : '#ff7160')
   }
   for (const c of r.cover) {
+    if (dist(c, p) > 2 + 182 / scale) continue
     ctx.save()
     ctx.translate(c.x, c.z)
     ctx.rotate(c.facing || 0)
@@ -632,6 +660,7 @@ function radar(w: World, i: number, yaw: number, now: number) {
     dot(q, 0.47, '#f64f39')
   }
   for (const a of w.people) if (a !== p && !a.arrestedAt) dot(a, 0.383, '#9ac5c6')
+  if (w.zone !== 3) mapSignals(ctx, w, r, i, now, scale)
   if ((!chase || walking) && !r.hidden[i]) {
     const q = raidTarget(w, i)
     ctx.setLineDash([0.36, 0.35])
@@ -686,6 +715,10 @@ function alertBanner(parent: HTMLElement) {
     #raid i{display:block;height:100%;background:var(--signal);transform-origin:left}
     #raid em{display:block;position:absolute;left:50%;top:28%;transform:translateX(-50%);border-radius:6px;background:#142336e3;color:#ffcf47;padding:5px 10px;font:800 18px/1.1 'Barlow Condensed',sans-serif;white-space:nowrap}
     #raid em:empty{display:none}
+    #raid small{white-space:nowrap}
+    #fp.raiding #raid[data-state=search]{--signal:#ffca5f;box-shadow:inset 0 4px var(--signal)}
+    #raid[data-state=search] section{background:#382615f5}
+    #raid em{width:max-content;max-width:calc(100vw - 24px);white-space:normal;text-align:center;text-wrap:balance}
     #fp.raiding #raid[data-state=hidden]{--signal:#6df0c7;box-shadow:inset 0 4px #41c9ad}
     #fp.raiding #raid[data-state=seen]{--signal:#ff705d;box-shadow:inset 0 0 100px #f32c2557,inset 0 5px #f23d37}
     #raid[data-state=seen] section{background:#481d25f5}
@@ -701,9 +734,17 @@ function alertBanner(parent: HTMLElement) {
       #raid section>div{padding:8px 10px 10px}
     }
     @media(max-width:710px) and (min-height:476px){
-      #fp.raiding #journey{max-width:calc(100% - 153px)}
-      #raid section{top:calc(var(--top) + 136px)}
-      #raid em{top:max(calc(var(--top) + 204px),31%)}
+      #fp.raiding #journey{max-width:calc(100% - 198px)}
+      #fp.raiding #where{display:block;line-height:1.25;margin-bottom:3px}
+      #raid section{top:calc(var(--top) + 148px)}
+      #raid em{top:calc(var(--top) + 212px)}
+    }
+    @media(max-width:360px) and (orientation:portrait){
+      #fp.raiding #journey{max-width:calc(100% - 186px);padding:7px}
+      #fp.raiding #task{font-size:18px}
+    }
+    @media(max-height:475px) and (orientation:landscape){
+      #fp.touch.driving.raiding.carChase:has(#rideToggle) #gauge{right:calc(var(--right) + 142px)}
     }
     @media(max-height:475px){
       #raid section>div{padding:6px 8px 9px}
@@ -743,18 +784,18 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
     road && p.seat < 0 ? 'foot' : r.mode
   ]
   const seconds = Math.max(0, Math.ceil(((warning ? r.searchAt : w.limit) - now) / 1000))
-  const text = (selector: string, value: string) => {
-    const el = a.querySelector(selector)!
-    if (el.textContent !== value) el.textContent = value
-  }
+  // Compose the final cue before touching the DOM. The generic countdown,
+  // pursuit and special-case hints otherwise overwrite each other each frame.
+  const fields: Record<string, string> = {}
+  const text = (selector: string, value: string) => { fields[selector] = value }
   const chase = r.pursuit,
     sea = chase?.kind === 'sea',
     escaped = r.escaped?.[i],
     spot = nearbySpot(w, p)
-  const state =
+  let state =
     hide?.officer !== undefined ? 'seen' : done || hidden || escaped ? 'hidden' : warning ? 'warning' : 'seen'
-  if (a.dataset.state !== state) a.dataset.state = state
-  text('small', done ? 'SWAT' : warning ? 'SWAT  /  ' + mode : 'Detection  /  ' + Math.round(exposure) + '%')
+  const level = r.tier === 2 ? 'High Sus' : r.tier === 1 ? 'On alert' : 'SWAT'
+  text('small', done ? 'SWAT' : warning ? level + '  /  ' + mode : 'Detection  /  ' + Math.round(exposure) + '%')
   text(
     'strong',
     done
@@ -773,7 +814,7 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
     : done
       ? 1
       : exposure / 100
-  a.querySelector('i')!.style.transform = 'scaleX(' + gauge.toFixed(3) + ')'
+  let fill = gauge
   const to = raidTarget(w, i),
     diff = angle(toward(p, to) - yaw),
     gap = dist(p, to)
@@ -784,7 +825,7 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
       : gap < 0.46
         ? fp.classList.contains('touch')
           ? 'Tap Crouch or Lie down'
-          : 'C  Crouch   ·   Z  Lie down'
+          : keys.prompt('C  Crouch   ·   Z  Lie down')
         : (diff < -0.5 ? '◀ ' : diff > 0.5 ? '▶ ' : '▲ ') + 'Cover  ·  ' + Math.ceil(gap) + ' m',
   )
   if (chase && !sea && p.seat >= 0 && !done) {
@@ -798,7 +839,7 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
     const turnHint = !driver
       ? 'Tell the driver to turn'
       : !fp.classList.contains('touch')
-        ? 'Steer in or press E'
+        ? keys.prompt('Steer in or press E')
         : fp.querySelector('#use.pressed')
           ? 'Release assist · tap Take alley'
           : 'Steer in or tap Take alley'
@@ -808,7 +849,7 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
     const progress = chase.progress[i]
     const close = chase.gap[i] < 12
     const heading = angle(toward(v, target) - v.yaw)
-    a.dataset.state = warning ? 'warning' : escaped || haveCover ? 'hidden' : 'seen'
+    state = warning ? 'warning' : escaped || haveCover ? 'hidden' : 'seen'
     text(
       'strong',
       escaped
@@ -838,7 +879,7 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
       escaped
         ? 'All clear'
         : warning
-          ? 'Armoured van'
+          ? r.tier ? level + ' · roadblocks' : 'Armoured van'
           : haveCover
             ? 'Escape  /  ' + Math.round(progress * 100) + '%'
             : 'Risk ' + Math.round(exposure) + '%  ·  ' + chase.gap[i] + 'm',
@@ -876,8 +917,7 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
                     Math.round(dist(v, target)) +
                     ' m',
     )
-    a.querySelector('i')!.style.transform =
-      'scaleX(' + (warning ? gauge : haveCover || escaped ? progress : exposure / 100).toFixed(3) + ')'
+    fill = warning ? gauge : haveCover || escaped ? progress : exposure / 100
   } else if (chase && sea && !done) {
     const moving = chase.boarded[i]
     text('strong', escaped ? 'Lost them!' : !moving ? 'Board jet ski' : 'Lose the boats')
@@ -894,12 +934,12 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
       escaped
         ? 'Waiting for crew'
         : !moving
-          ? 'Tap Board jet ski or press E'
+          ? fp.classList.contains('touch') ? 'Tap Board jet ski' : keys.prompt('Press E to board')
           : hidden
             ? 'Keep the gap! · ' + Math.round(chase.progress[i] * 100) + '%'
             : 'Get ' + (32 + ((p.phoneNoise || 0) > now ? 8 : 0)) + ' m ahead · hold for 3s',
     )
-    a.querySelector('i')!.style.transform = 'scaleX(' + (hidden ? chase.progress[i] : exposure / 100) + ')'
+    fill = hidden ? chase.progress[i] : exposure / 100
   } else if (!done) {
     const ringing = (p.phoneNoise || 0) > now
     if (hide?.inside) {
@@ -945,7 +985,7 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
         'em',
         occupant(w, spot)
           ? 'Occupied · find other cover'
-          : (fp.classList.contains('touch') ? 'Tap Hide' : 'E') + ' · Enter ' + spot.kind,
+          : (fp.classList.contains('touch') ? 'Tap Hide' : keys.label('KeyE')) + ' · Enter ' + spot.kind,
       )
     else if (spot && !p.stance) text('em', 'Hide · ' + spot.kind + ' · crouch')
     else if (spot && hidden) text('em', 'Hidden · ' + spot.kind)
@@ -964,16 +1004,30 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
       text('strong', warning ? 'Crew targeted' : 'Lost them!')
       text('em', 'Waiting for crew')
       text('b', '')
-      a.querySelector('i')!.style.transform = 'scaleX(1)'
-    } else if (!warning && hidden && hide?.officer === undefined && (p.phoneNoise || 0) <= now) {
+      fill = 1
+    } else if (!warning && hidden && !r.clues?.[i] && hide?.officer === undefined && (p.phoneNoise || 0) <= now) {
       const progress = chase.progress[i]
       text('small', 'Escape in')
       text('b', Math.max(1, Math.ceil(7.2 * (1 - progress))) + 's')
-      a.querySelector('i')!.style.transform = 'scaleX(' + progress.toFixed(3) + ')'
+      fill = progress
       if (!hide?.inside) text('em', 'Stay out of sight')
     }
   }
-  if (now - Number(a.dataset.drawn || -200) > 80 || now < Number(a.dataset.drawn)) {
+  const cue = raidCue(w, i, now, yaw, fp.classList.contains('touch'))
+  if (cue) {
+    if (cue.heading) text('strong', cue.heading)
+    if (cue.state) state = cue.state
+    text('em', cue.note)
+  }
+  if (a.dataset.state !== state) a.dataset.state = state
+  for (const [selector, value] of Object.entries(fields)) {
+    const el = a.querySelector(selector)!
+    if (el.textContent !== value) el.textContent = value
+  }
+  const progress = 'scaleX(' + fill.toFixed(3) + ')'
+  const bar = a.querySelector('i')!
+  if (bar.style.transform !== progress) bar.style.transform = progress
+  if (now - Number(a.dataset.drawn || -200) > 90 || now < Number(a.dataset.drawn)) {
     radar(w, i, yaw, now)
     a.dataset.drawn = String(now)
   }

@@ -99,7 +99,7 @@ export function describe(prop: Rule) {
       return text(['Shove at ' + prop.range + ' m', prop.speed + 's pace'])
     case 'scout':
       return text([
-        'Spot calls ' + prop.scan + 's',
+        'Spot calls and patrol paths ' + prop.scan + 's',
         prop.speed ? prop.speed + 's pace' : prop.hide ? prop.hide + 's cover' : undefined,
       ])
     case 'boost':

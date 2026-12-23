@@ -1,8 +1,18 @@
 import * as T from 'three'
 import { box, ball, tube, group, shade } from '../art'
 import type { ViewFrame } from './view'
-import { cap, groundAt, hitWall, wrap, grade, direction } from '../../shared/festival/park-layout'
-import { landingGuide, type Rider } from '../../shared/festival/skater'
+import {
+  cap,
+  groundAt,
+  hitWall,
+  wrap,
+  grade,
+  direction,
+  forward,
+  surfaces,
+  type Ground,
+} from '../../shared/festival/park-layout'
+import { landingGuide, slideEnd, type Rider } from '../../shared/festival/skater'
 import type { ParkState } from '../../shared/festival/skate'
 import { colors, names } from '../../shared/data'
 import {
@@ -40,6 +50,29 @@ function coping(g: ReturnType<typeof groundAt>, margin: number) {
   if (distance > margin) return g.h
   const weight = cap((margin - distance) / max(0.001, margin - 0.083))
   return max(g.h, g.h + weight * (q.h(lip) + (q.kind === 'pipe' ? 0.142 : 0.109) - g.h))
+}
+// Resolve the wheel hubs against the same curved bed that is drawn. Using
+// only the centre slope buries a pair of wheels during a diagonal carve.
+function wheelHeight(g: Ground, along: number, rotation: T.Quaternion, hub: T.Vector3) {
+  const q = g.part
+  const u = sin(along),
+    v = cos(along)
+  // At the lip the coping can be between the trucks. Leave room for
+  // the underside of the deck even when neither wheel touches the bar.
+  let height = coping(g, 0.245) + 0.046
+  for (let s = -1; s <= 1; s += 2) {
+    for (let t = -1; t <= 1; t += 2) {
+      hub.set(s * 0.102, -0.064, t * 0.241).applyQuaternion(rotation)
+      if (!q) height = max(height, 0.047 - hub.y)
+      else {
+        const d = cap(g.d + hub.x * u - hub.z * v, q.start, q.end)
+        const bed = coping({ part: q, d, h: q.h(d) }, 0.145)
+        const radius = 0.047 * Math.hypot(1, grade(q, d))
+        height = max(height, bed + 0.013 + radius - hub.y)
+      }
+    }
+  }
+  return height
 }
 function deck(parent: T.Object3D) {
   const root = group(parent)
@@ -138,7 +171,7 @@ function jersey(stage: Arena, root: T.Group) {
     m = new T.Matrix4()
   const left = new T.Vector3(),
     right = new T.Vector3()
-  return (rig: PlayerRig | undefined, sign: number) => {
+  const dress = (rig: PlayerRig | undefined, sign: number) => {
     if (rig) {
       root.worldToLocal(rig.joints.thighL.getWorldPosition(left))
       root.worldToLocal(rig.joints.thighR.getWorldPosition(right))
@@ -159,6 +192,32 @@ function jersey(stage: Arena, root: T.Group) {
     z.crossVectors(x, y).normalize()
     x.crossVectors(y, z)
     cloth.quaternion.setFromRotationMatrix(m.makeBasis(x, y, z))
+  }
+  return { cloth, dress }
+}
+
+// As the hand comes in from outside the frame, the cuff follows the real
+// elbow. Connect it to the view shirt instead of stretching the forearm
+// all the way from the edge of the lens down to the deck.
+function grabSleeve(stage: Arena, root: T.Group, shirt: T.Group) {
+  const sleeve = group(root)
+  tube(sleeve, stage.shirt, 0, 0.5, 0, 0.067, 1, 1.23)
+  ball(sleeve, stage.shirt, 0, 0, 0, 0.066, 0.104, 0.066)
+  pack(sleeve)
+  const up = new T.Vector3(0, 1, 0),
+    shoulder = new T.Vector3(),
+    aim = new T.Vector3()
+  return (side: number, elbow: T.Vector3, grab: number) => {
+    sleeve.visible = grab > 0
+    if (!sleeve.visible) return
+    root.worldToLocal(shirt.localToWorld(shoulder.set(-side * 0.163, 0.429, 0.028)))
+    aim
+      .set(side * 0.57, -0.536, 0.087)
+      .lerp(shoulder, grab)
+      .sub(elbow)
+    sleeve.position.copy(elbow)
+    sleeve.scale.y = aim.length()
+    sleeve.quaternion.setFromUnitVectors(up, aim.normalize())
   }
 }
 
@@ -191,6 +250,7 @@ export function skateRider(stage: Arena, initial: Frame, i: number) {
         elbow: new T.Vector3(),
       }))
     : []
+  const sleeve = waist ? grabSleeve(stage, firstArms, waist.cloth) : undefined
   const target = new T.Vector3()
   let launch = -1000,
     last = -1000,
@@ -225,20 +285,37 @@ export function skateRider(stage: Arena, initial: Frame, i: number) {
     const { impact: thud, before, grab, push, pump, slide: hold, tip, stance, lift: stunt } = motion
     const bail = p.stun > t ? sin(pi * cap((p.stun - t) / 950)) : 0
     const grinding = p.grind >= 0
-    const surface = !p.air && !grinding ? ground.part : undefined
-    const slope = surface ? grade(surface, ground.d) : 0
+    const rail = grinding ? surfaces[p.grind] : undefined
+    const surface = rail ?? ground.part
+    const d = rail ? cap(forward(rail, xx, zz), rail.start, rail.end) : ground.d
+    const slope = surface ? grade(surface, d) : 0
     const along = surface ? direction(surface) - heading : 0
-    const tilt = surface ? Math.atan(slope * cos(along)) : p.pitch
-    const cross = Math.atan(slope * sin(along) * cos(tilt))
+    const bedTilt = Math.atan(slope * cos(along))
+    const bedCross = Math.atan(slope * sin(along) * cos(bedTilt))
+    const tilt = p.air ? p.pitch : bedTilt
+    const cross = p.air ? 0 : bedCross
     const lean = -0.084 * p.lean - 0.148 * p.balance
-    // The low truck is the pivot during a manual. A boardslide rests on
-    // the underside of the deck, a grind on the axle.
-    const clearance = grinding ? (p.style === 'Boardslide' ? 0.034 : 0.075) : 0.112
-    const y =
-      (grinding ? altitude : p.air ? max(altitude, coping(ground, 0.17)) : coping(ground, 0.375)) +
-      clearance * Math.hypot(1, slope) +
-      abs(sin(tip)) * 0.241 +
-      abs(sin(lean)) * 0.102
+    deckRoot.rotation.set(
+      tilt * cos(stance) - (cross + lean) * sin(stance) + (motion.pitch + tip) * p.stance,
+      stance,
+      (cross + lean) * cos(stance) + tilt * sin(stance),
+      'YXZ',
+    )
+    let y: number
+    if (p.air) y = max(altitude, coping(ground, 0.17)) + 0.112
+    else if (rail?.kind === 'rail') {
+      // Bars support a truck, the underside of the deck, or a raised end.
+      // The pivot follows the pose even when the rider is in switch stance.
+      const end = slideEnd(p.style)
+      if (end) target.set(0, 0.011, -end * p.stance * 0.408)
+      else if (p.style === 'Boardslide') target.set(0, -0.037, 0)
+      else target.set(0, -0.074, Math.sign(tip) * p.stance * 0.241)
+      target.applyQuaternion(deckRoot.quaternion)
+      y = rail.h(d) - target.y - target.z * Math.tan(tilt)
+    } else {
+      const floor = rail ? { part: rail, d, h: rail.h(d) } : ground
+      y = wheelHeight(floor, along, deckRoot.quaternion, target)
+    }
     for (const [j, spark] of sparks.entries()) {
       spark.visible = grinding && !f.reduced
       if (!spark.visible) continue
@@ -251,17 +328,13 @@ export function skateRider(stage: Arena, initial: Frame, i: number) {
       spark.rotation.set(0.32 * sin(j * 0.72), sin(j * 0.44) * 0.32, 0)
     }
     deckRoot.position.set(0, y, center)
-    deckRoot.rotation.set(
-      (tilt + tip) * cos(stance) - (cross + lean) * sin(stance) + motion.pitch * p.stance,
-      stance,
-      (cross + lean) * cos(stance) + tilt * sin(stance),
-      'YXZ',
-    )
     board.position.set(bail * 0.63, 0, 0.31 * bail)
     board.rotation.set(0, motion.spin + bail * 2.45, motion.roll + 0.54 * bail, 'YXZ')
-    shadow.visible = abs(p.pitch) < 0.47 && !grinding
+    shadow.visible = abs(slope) < 0.95 && !grinding
     shadow.position.y = ground.h + 0.049
-    shadow.rotation.y = board.rotation.y
+    shadow.rotation.set(bedTilt, 0, bedCross, 'YXZ')
+    shadow.rotateX(-pi / 2)
+    shadow.rotateZ(board.rotation.y + stance)
     const first = me && (f.firstPerson || !contact)
     firstLegs.visible = !!first
     firstArms.visible = !!first
@@ -386,7 +459,7 @@ export function skateRider(stage: Arena, initial: Frame, i: number) {
     }
     previousView = !!first
     stage.projection(f, fov)
-    if (first) waist?.(contact ? rig : undefined, p.stance)
+    if (first) waist?.dress(contact ? rig : undefined, p.stance)
     const hh = Math.tan((pi * fov) / 360),
       hw = (hh * w) / h
     if (first)
@@ -406,6 +479,15 @@ export function skateRider(stage: Arena, initial: Frame, i: number) {
         }
         palm.rotation.set(-0.627 - 0.238 * air - 1.94 * near, s * 0.418, s * 0.54)
         elbow.set(s * 0.936 * hw * far, -0.696 * hh * far, -0.235)
+        if (s > 0 === (handSide === 'R')) {
+          if (near && contact && rig) {
+            stage.cam.worldToLocal(rig.joints['forearm' + handSide].getWorldPosition(target))
+            elbow.lerp(target, near)
+          } else if (near) {
+            elbow.sub(palm.position).clampLength(0, 0.4).add(palm.position)
+          }
+          sleeve?.(s, elbow, near)
+        }
         arm(elbow, palm.position, 0.81)
       }
     if (p.began > 0 && p.began !== launch) {
@@ -466,7 +548,7 @@ export function parkScene(f: Frame) {
     const center = pixel(estimate)
     if (center) {
       const { x, y } = center
-      const tint = estimate.rail ? '#54ffcb' : '#ffd354'
+      const tint = estimate.blocked ? '#ff826b' : estimate.rail || estimate.clear ? '#54ffcb' : '#ffd354'
       c.beginPath()
       c.ellipse(x, y, 16, 6, 0, 0, tau)
       c.strokeStyle = '#081a2fe6'
@@ -528,6 +610,7 @@ export function parkScene(f: Frame) {
         c.textBaseline = 'middle'
         c.fillText(names[a.i], q.x, q.y, 65)
       }
+      return estimate
     },
     dispose() {
       for (const a of all) a.dispose()

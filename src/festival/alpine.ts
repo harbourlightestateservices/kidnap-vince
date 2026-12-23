@@ -1,6 +1,7 @@
 import { effectsOutput } from '../audio'
 import { FreestylePad } from './freestyle'
 import { canMove, type AlpineState, type Rider } from '../../shared/festival/alpine'
+import { offWater, recovery, ropeLoad } from '../../shared/festival/alpine-water'
 import { clamp, flight, jumps, park, runAt, water, type Run } from '../../shared/festival/alpine-course'
 import { effectsContext, prefs } from '../audio'
 import { hud, layout, type Stick } from './alpine-hud'
@@ -48,15 +49,17 @@ class Weather {
       speed = p.speed / r.pace,
       tilt = Math.abs(p.vx / r.steer)
     const gain = this.gain!.gain
-    const spray = (time - p.hit < 320 ? 1.52 : 1) * (jumps(r) && p.y > 1.1 ? 0.56 : 1)
+    const airborne = water(r) ? offWater(r, p, time) : !flight(r) && p.y > 1.1
+    const splash = water(r) && p.landed !== undefined ? clamp(1 - (time - p.landed) / 480, 0, 1) : 0
+    const spray = (time - p.hit < 320 ? 1.52 : 1) * (airborne ? 0.4 : 1 + 0.67 * splash)
     const target =
       (water(r) ? 0.00076 : flight(r) ? 0.00103 : 0.00056) * (speed + tilt * 0.37) * prefs.effects * spray
-    const cutoff = water(r) ? 962 : flight(r) ? 355 : 1419
+    const cutoff = water(r) ? 962 + 297 * splash - 644 * recovery(p, time) : flight(r) ? 355 : 1419
     this.filter!.frequency.setTargetAtTime(cutoff * (0.61 + 0.61 * speed + 0.65 * tilt), t, 0.127)
     gain.cancelScheduledValues(t)
     gain.setTargetAtTime(target, t, 0.038)
     gain.setTargetAtTime(0, t + 0.14, 0.071)
-    this.motor?.frequency.setTargetAtTime(71 * speed, t, 0.113)
+    this.motor?.frequency.setTargetAtTime(71 * speed + 16 * ropeLoad(r, p), t, 0.113)
   }
   dispose() {
     this.source?.stop()
@@ -80,11 +83,13 @@ class Alpine implements GameView<AlpineState> {
   private sceneSeed = -1
   private watch = -1
   private waterPress?: string | number
+  private waterReset = true
   private stroke(f: MountainFrame, origin: string | number, phase: 'down' | 'up' | 'cancel') {
     const p = f.event.data.crew[f.me]
     if (!p || p.finish) return false
     if (phase === 'down') {
       if (this.waterPress !== undefined) return true
+      this.waterReset = false
       this.waterPress = origin
       f.sound('tap')
       f.send('water:down')
@@ -96,6 +101,7 @@ class Alpine implements GameView<AlpineState> {
     return true
   }
   private release = () => {
+    this.waterReset = true
     if (this.waterPress !== undefined && this.frame) this.stroke(this.frame, this.waterPress, 'cancel')
     this.waterPress = undefined
     if (this.stick) this.frame?.axis(0, 0)
@@ -121,21 +127,27 @@ class Alpine implements GameView<AlpineState> {
         : 'A / D to steer'
     if (water(r)) {
       const key = touch ? 'the button' : 'Space'
+      const drive = touch ? 'stick up' : 'W'
       return (
         controls +
-        ' · ' +
+        ' · Hold ' + key +
         (r.stop === 53
-          ? 'Hold ' + key + ' before a gate. Release on gold for a cutback or bottom turn.'
-          : 'Hold ' + key + ' before the ramp. Release in the air, then centre your steering to land.')
+          ? ' and release on gold. Add ' + drive + ' at the crest for air.'
+          : ' to the ramp. Release on gold in the air. Centre to land.')
       )
     }
     if (park(r))
       return (
         controls +
         (touch
-          ? ' · Hold and flick at the lip. Flick again in the air.'
-          : ' · Hold Space, tap J for a grab or L for a spin.')
+          ? ' · Hold, then flick at takeoff. Link another in the air. Gold ramps pay extra.'
+          : ' · Hold Space. J grabs, L spins. Land on the gold line for extra points.')
       )
+    if (r.stop === 57)
+      return controls + (touch ? ' · Tap Kick on gold.' : ' · Space kicks on gold.') + ' Dodge red blocks. Land level.'
+    if (flight(r))
+      return controls + ' · ' + (touch ? 'Tap' : 'Space') + ' on gold to ' +
+        (r.stop === 58 ? 'ride the lift.' : 'roll for speed.') + ' Flare at the beach.'
     return (
       controls +
       ' · ' +
@@ -207,6 +219,12 @@ class Alpine implements GameView<AlpineState> {
       r = runAt(d.stop)
     this.frame = f
     const mine = d.crew[f.me]
+    // Settings and the phone can swallow both the keyup and the first
+    // cancellation. Discard any orphaned charge when control returns.
+    if (this.waterReset && !f.interrupted && water(r)) {
+      if (this.waterPress === undefined && mine?.press !== undefined) f.send('water:cancel')
+      this.waterReset = false
+    }
     if (!mine?.finish) this.watch = -1
     if (mine?.finish && this.stick) this.release()
     if (this.watch >= 0 && (!d.crew[this.watch] || d.crew[this.watch]?.finish))

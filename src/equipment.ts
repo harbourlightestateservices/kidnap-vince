@@ -1,14 +1,20 @@
 import { bullFrame, castFrame } from './activityMotion'
+import { moveMachine } from './rodeo-motion'
+import { riderStrap } from './rodeo-ring'
 import { activityGear } from '../shared/party'
 import * as T from 'three'
 import { takeaway, buildBlock } from './stops'
 import { BedroomScene } from './bedroom-scene'
-import { box, ball, line, tube, group, ring } from './art'
+import { box, line, tube, group, ring } from './art'
+import { Hand } from './first-person-hands'
+import { onCall, StreetAction } from './street-action'
+import { strideRate } from './stylist-motion'
 import { prefs, sound } from './audio'
 import { metal, amber } from './town'
 import { type World, station, stopX, clamp, pi } from '../shared/sim'
 
 import { axeCount } from '../shared/activities'
+import { beamMode, gearDuration, shieldDuration } from '../shared/signal'
 import { AxeGuide, axeModel, showAxes } from './axes'
 import { CharterShow, makeRod, TagShow } from './venueEffects'
 import type { RoomState } from '../shared/data'
@@ -17,7 +23,17 @@ import { activityGrip, handColor } from './stylist-grip'
 export class Equipment {
   private bedroom?: BedroomScene
   private otherGear: T.Group[] = []
-  private skin = new T.MeshStandardMaterial({ color: 0xd9946d, roughness: .83 })
+  private skin = new T.MeshStandardMaterial({ color: 0xd9946d, roughness: .83, vertexColors: true })
+  private street = new StreetAction()
+  private walk = 0
+  private last = 0
+  private interrupted(w: World, i: number, now: number) {
+    if (w.step !== 'return') return false
+    const p = w.people[i]
+    if (p.held >= 0 || p.ring || p.stance === 'prone' || w.jail || w.incident || onCall(w, p)) return true
+    this.street.sample(w, i, now, prefs.motion)
+    return this.street.kind !== 'none'
+  }
   private look = ''
   private subject = -1
   otherPlayers(w: World, actors: import('./actors').Actor[], bodies: T.Group[], now: number) {
@@ -28,7 +44,8 @@ export class Equipment {
       const id = activityGear(w,p)
       const mesh = (this.otherGear[i] ??= group(body))
       mesh.visible =
-        body.visible && !!joint && id > 0 && id < 8 && (id !== 4 || (p.tries < axeCount && now > p.until))
+        body.visible && !!joint && id > 0 && id < 8 && !actors[i].holdingPhone && !this.interrupted(w, i, now) &&
+        (id !== 4 || (p.tries < axeCount && now > p.until))
       if (!mesh.visible) continue
       if (mesh.userData.id !== id) {
         mesh.clear()
@@ -66,6 +83,10 @@ export class Equipment {
 
   sight: AxeGuide
   private prepared = -1
+  private blasterRails?: { rapid: T.Group; focus: T.Group }
+  private pickupEnd?: number
+  private axeTool?: T.Group
+  private axeHand?: Hand
 
   item = -1
   constructor(
@@ -78,31 +99,34 @@ export class Equipment {
     this.tag = new TagShow(scene)
     this.sight = new AxeGuide(scene)
   }
+  private poseAxeHand(reach: number, open: number) {
+    this.axeHand?.show(0.042 - reach * 0.046, -0.132 + reach * 0.101, 0.085 - reach * 0.076,
+      -0.335 + 0.26 * reach, 0.132, -1.471 + reach * 0.512, 0.739 - open * 0.66, true)
+  }
   grip(a: T.Group, id: number) {
-    const wide = id === 3 || id === 7
-    const cup = id === 1 || id === 5
-    const h = group(
-      a,
-      wide ? 0.051 : cup ? 0.039 : 0.017,
-      wide ? -0.066 : cup ? -0.033 : id === 6 ? -0.126 : -0.102,
-      id === 2 ? 0.122 : id === 6 ? 0.012 : 0.026,
-    )
-    const skin = 0xd9946d
-    ball(h, skin, 0.018, 0, 0.017, 0.055, 0.061, 0.047)
-    line(h, 0xbf805e, [0.026, -0.019, 0.029], [0.124, -0.245, 0.343], 0.055)
-    for (let j = 0; j < 4; j++) {
-      const x = -0.016 - j * 0.002
-      const y = 0.027 - j * 0.022
-      ball(h, skin, x, y, 0.026, wide || cup ? 0.058 : 0.043, 0.014, 0.018).rotation.z = -0.08
+    const hand = new Hand(a, this.skin, 1)
+    if (id === 4) {
+      this.axeHand = hand
+      this.poseAxeHand(0, 0)
+    } else if (id === 3 || id === 7) {
+      hand.show(0.043, -0.107, 0.031, 0.05, 0.31, -2.89, 0.217, true)
+    } else if (id === 8) {
+      hand.show(0.019, -0.041, 0.031, -0.069, 0.131, -0.069, 0.82, true)
+    } else {
+      const cup = id === 1 || id === 5
+      const y = cup ? -0.042 : id === 2 ? -0.098 : id === 6 ? -0.126 : -0.132
+      const z = id === 2 ? 0.125 : 0
+      hand.show(cup ? 0.066 : 0.042, y, z + 0.034, 0.034,
+        0.132, -1.471, cup ? 0.518 : 0.739, true)
     }
-    ball(h, 0xe5a179, 0.023, 0.041, 0.041, 0.019, 0.042, 0.021).rotation.z = 0.83
-    for(const part of h.children) if(part instanceof T.Mesh) part.material=this.skin
   }
   release() {
     this.bedroom?.root.removeFromParent()
     for (const item of this.otherGear) item?.removeFromParent()
     for (const q of this.blocks.values()) {
       q.charter?.dispose()
+      q.machines?.dispose()
+      q.rodeo?.dispose()
       q.root.removeFromParent()
     }
     this.hand.removeFromParent()
@@ -133,17 +157,19 @@ export class Equipment {
     for (const [j, a] of this.blocks) {
       a.root.visible = Math.abs(stopX(j) - p.x) < 145 && p.z > -175
       if (!a.root.visible) continue
+      a.signal?.(w.signal, k === 2 && w.step === 'activity', this.camera.rotation.y)
       a.charter?.update(w, now, prefs.motion)
       a.targets.forEach((target, n) => {
         const active = k === 4 && !!w.goal && (w.step === 'activity' || w.step === 'places')
-        showAxes(target, w.people[n], active ? (now - w.goal) / 1000 : -1)
+        showAxes(target, w.people[n], active ? (now - w.goal) / 1000 : -1, prefs.motion)
       })
       a.bulls.forEach((q, n) => {
         const motion = bullFrame(w, w.people[n], now)
-        q.rotation.z = prefs.motion ? 0 : motion.roll
-        q.rotation.x = prefs.motion ? 0 : motion.pitch
-        q.rotation.y = prefs.motion ? 0 : motion.roll*.214
+        moveMachine(q, motion, prefs.motion)
       })
+      a.machines?.update(w.stop === 8 && activityGear(w, p) === 8 ? i : -1)
+      const cue = a.rodeo?.update(w, p, a.bulls[i], now, prefs.motion)
+      if (cue) sound(cue)
     }
     const preparing = k<9 && w.step === 'activity' && p.inside && w.goal && k % 2 && p.carry < 0
     const prepared = preparing ? p.tries : 5
@@ -152,6 +178,8 @@ export class Equipment {
       this.prepared = prepared
       this.item = id
       this.hand.clear()
+      this.blasterRails = undefined
+      this.axeTool = this.axeHand = undefined
       this.rod = undefined
       this.brace=undefined
       const a = this.hand
@@ -178,34 +206,38 @@ export class Equipment {
           tube(a, 0x7c48ab, 0, 0, .191, .051,.027).rotation.x=pi/2
           ring(a,0xff3c92,0,0,.206,.035,.006)
           box(a, 0x372c60, 0, -0.098, 0.125, 0.051, 0.157, 0.063, 1)
+          // Snap the attachments on and off without rebuilding the hand.
+          const rapid = group(a), focus = group(a)
+          this.blasterRails = { rapid, focus }
+          for (const side of [-1, 1]) {
+            tube(rapid, 0x202b3f, 0.062 * side, 0.043, -0.089, 0.033, 0.245).rotation.x = pi / 2
+            for (const z of [-0.17, -0.125, -0.08, 0.013])
+              tube(rapid, 0xffbc43, 0.062 * side, 0.043, z, 0.038, 0.019).rotation.x = pi / 2
+          }
+          box(focus, 0x233156, 0, 0.092, 0.048, 0.077, 0.022, 0.081)
+          ring(focus, 0x69ffdd, 0, 0.137, 0.053, 0.046, 0.008)
+          box(focus, 0x69ffdd, 0, 0.137, 0.053, 0.01, 0.01, 0.01)
         }
         if (id === 4) {
           const tool = group(a)
+          this.axeTool = tool
           tool.rotation.set(-.39, 2.65, -.14)
           tool.scale.setScalar(this.camera.aspect < .84 ? .66 : .79)
           axeModel(tool)
         }
         if (id === 6) {
-          this.rod=makeRod(a)
+          this.rod=makeRod(a, this.skin)
           this.charter??=new CharterShow(this.scene)
         }
         if (id === 8) {
           a.position.set(0,-.188,-.568)
-          line(a,0x845035,[-.153,-.09,0],[.153,-.09,0],.026)
-          for(let n=-3;n<=3;n++){
-            const coil=ring(a,n%2?0xc59555:0xf0c28b,n*.015,-.09,0,.026,.008)
-            coil.rotation.y=pi/2-.184
-          }
-          for(const d of [-1,1]){
-            line(a,0x78422e,[d*.21,-.279,-.036],[d*.153,-.09,0],.023)
-            ring(a,amber,d*.147,-.09,0,.029,.007).rotation.y=pi/2
-          }
+          riderStrap(a)
           const grip=group(a,.074,0,0)
           this.grip(grip,id)
           this.brace=group(a,-.074,0,0)
           this.brace.scale.x=-1
           this.grip(this.brace,id)
-        }else this.grip(a, id)
+        } else this.grip(a, id)
       }
     }
     if (preparing) {
@@ -213,35 +245,75 @@ export class Equipment {
       this.hand.position.x = Math.min(0.242, this.camera.aspect * 0.23) + turn * 0.12
       this.hand.rotation.z = !prefs.motion && k === 3 ? 0.17 * Math.sin(p.energy * 2 * pi) : 0
     }
+    if (!preparing && id > 0 && id % 2) {
+      const pace = prefs.motion ? 0 : Math.min(1, p.speed / 3.62)
+      const dt = (now - this.last) * 0.001
+      if (dt > 0 && dt < 0.35) this.walk += 2 * pi * dt * strideRate(i, p.speed) * pace
+      this.last = now
+      this.hand.position.set(
+        Math.min(0.243, this.camera.aspect * 0.25) + 0.018 * pace * Math.sin(this.walk),
+        -0.211 + 0.019 * pace * Math.sin(this.walk * 2) + (prefs.motion ? 0 : 0.006 * Math.sin(now * 0.003)),
+        -0.519 + 0.012 * pace * Math.cos(this.walk),
+      )
+      this.hand.rotation.z = -0.037 * pace * Math.sin(this.walk)
+    }
     const shot = p.firedAt === undefined ? -1 : now - p.firedAt
+    if (k !== 2) this.pickupEnd = undefined
     if (id === 2) {
+      const mode = beamMode(w, p, now)
+      if (mode && p.blaster && p.blaster.end !== this.pickupEnd) {
+        this.pickupEnd = p.blaster.end
+        if (now - w.goal - (this.pickupEnd - gearDuration) < 320) sound('tag-' + mode)
+      }
+      if (this.blasterRails) {
+        this.blasterRails.rapid.visible = mode === 'rapid'
+        this.blasterRails.focus.visible = mode === 'focus'
+      }
       const kick=!prefs.motion&&shot>=0&&shot<175?Math.sin(pi*shot/175):0
-      const x=Math.min(.243, this.camera.aspect*.331)
-      this.hand.position.set(x,-.233+kick*.015,-.568+kick*.044)
-      this.hand.rotation.set(.137+kick*.075,Math.min(.224,x*.94),-.091)
+      const hit = prefs.motion ? 0 : Math.sin(pi * clamp((shieldDuration + now - p.extra) / 380, 0, 1))
+      const x=Math.min(.243, this.camera.aspect*.296)
+      this.hand.position.set(x,-.215+kick*.015-hit*.064,-.659+kick*.044)
+      this.hand.rotation.set(.137+kick*.075-hit*.215,Math.min(.224,x*.94),-.091-hit*.157)
     }
     this.tag.update(w,s,i,now,this.camera,this.hand,this.otherGear,id===2&&!!w.goal)
     if (id === 8) {
       const bull = bullFrame(w, p, now)
       const holding=!!p.saddle?.gripping
       const posture = prefs.motion ? 0 : (p.saddle?.posture ?? 0)
-      this.hand.position.set(prefs.motion?0:-.067*p.energy,-.153+(holding?.014:0) - 0.018 * posture,-.568 + 0.041 * posture)
+      this.hand.position.set(prefs.motion?0:-.067*p.energy,-.153+(holding?.014:0) - 0.018 * posture
+        + (prefs.motion ? 0 : (bull.lift ?? 0) * 0.19), -.568 + 0.041 * posture)
       this.hand.rotation.x = prefs.motion ? 0 : -bull.pitch * 0.62
+      this.hand.rotation.y = prefs.motion ? 0 : (bull.twist ?? 0) * 0.55
       this.hand.rotation.z = prefs.motion ? 0 : -bull.roll * 0.62
       if(this.brace)this.brace.visible=holding
     }
-    this.hand.visible = id !== 4 || (p.until <= now && p.tries < axeCount)
+    this.hand.visible = id > 0 && !this.interrupted(w, i, now)
     if (id === 4) {
+      const release = !prefs.motion && shot >= 0 && shot < 360
+      const loaded = p.until <= now && p.tries < axeCount
+      this.hand.visible = loaded || release
+      if (this.axeTool) this.axeTool.visible = loaded
+      // The fingers open while the wrist follows through. Only the flying
+      // axe is visible between release and picking up the next one.
+      const f = release ? shot / 360 : 0, reach = Math.sin(pi * f)
+      const open = release ? Math.min(1, 0.32 + f * 4.5) : 0
+      this.poseAxeHand(reach, open)
       const ready = prefs.motion ? 1 : clamp((now - p.until) / 235, 0, 1)
       const ratio = this.camera.aspect
-      this.hand.position.set(Math.min(.284, ratio * .343), -.281 - (1 - ready) ** 2 * .28, -.656)
+      // A narrower lane FOV magnifies the tool. Lay the grip near the
+      // lower edge, still clear of the guide and the target centre.
+      const y = ratio < .84 ? -.244 : -.164
+      const drop = release ? f : 1 - ready
+      this.hand.position.set(Math.min(.316, ratio * .386), y - drop ** 2 * .364, -.842)
       this.hand.rotation.z = -.135
     }
     this.sight.update(p, station(w, i).x, (now - w.goal) / 1000, now, this.camera, id === 4 && !!w.goal)
     if(this.charter){
       this.charter.root.visible=false
-      if (id === 6 && this.rod && this.charter.update(p, aim, now, this.camera, this.hand, this.rod, prefs.motion, (now - w.goal) / 1000))
-        sound('splash')
+      if (id === 6 && this.rod) {
+        const cue = this.charter.update(p, aim, now, this.camera, this.hand, this.rod, prefs.motion, w)
+        if (cue) sound(cue)
+      }
     }
   }
 }

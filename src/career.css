@@ -1,0 +1,407 @@
+#crewStrip span:not(.busted):not(.home) { box-shadow: 0 0 0 2px var(--patch,transparent) }
+.standRow .crest {width:16px;height:18px;margin-left:4px}
+@media(max-width:350px){
+ body .careerLaunch{right:max(4px,env(safe-area-inset-right))}
+}
+.careerLaunch {
+  position: absolute;
+  right: max(3vw, env(safe-area-inset-right));
+  top: max(3vh, env(safe-area-inset-top));
+  padding: 7px 15px 7px 10px;
+  background: #112c43f5;
+  color: #fffae8;
+  border-color: #a6d7d7;
+  box-shadow: 0 3px #0f23367a;
+  line-height: 1.15;
+  text-align: left;
+}
+button.careerLaunch:hover:enabled {
+  background: #1d435d;
+}
+.careerLaunch small {
+  font-size: 10px;
+  color: #94e9df;
+  display: block;
+  margin-top: 3px;
+}
+svg.crest {
+  width: 34px;
+  height: 38px;
+  vertical-align: middle;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+.briefing .card .picture {
+  position: relative;
+}
+.briefing .picture .crest {
+  width: 26%;
+  height: auto;
+  max-width: 32px;
+  position: absolute;
+  left: 3%;
+  bottom: 4%;
+  filter: drop-shadow(0 1px 0.75px #fff8de);
+}
+.sheet.careerSheet {
+  width: min(730px, 96vw);
+  padding: 0;
+  max-height: 92dvh;
+  gap: 0;
+  overflow: hidden;
+}
+.careerSheet header {
+  position: static;
+  transform: none;
+  width: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 22px;
+  background: #142f45;
+  color: var(--cream);
+}
+.careerSheet header small {
+  font-weight: 900;
+  color: #a2eed9;
+}
+.sheet.careerSheet h2 {
+  font-size: clamp(29px, 4.6vh, 42px);
+  margin-top: 5px;
+}
+.careerSheet nav,
+.slotPicker {
+  display: flex;
+  gap: 6px;
+  background: #142f45;
+  padding: 3px 18px 14px;
+}
+.careerSheet nav {
+  padding: 9px 14px;
+  background: #ecdfc4;
+  border-bottom: 2px solid #dbcba5;
+}
+.sheet.careerSheet nav button,
+.slotPicker button {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 2px;
+  box-shadow: none;
+  border-radius: 10px;
+  min-height: 44px;
+  line-height: 1;
+  border: 2px solid transparent;
+  color: #1c3547;
+  background: transparent;
+  font-size: 15px;
+}
+.slotPicker button {
+  background: #25465e;
+  color: #f3fbff;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 51px;
+}
+.slotPicker button small {
+  font-size: 11px;
+  color: #caf2e8;
+}
+.slotPicker button:hover:enabled,
+.slotPicker button[aria-pressed='true'] {
+  background: #355972;
+  border-color: #97eedd;
+  color: white;
+}
+.sheet.careerSheet nav button[aria-pressed='true'],
+.sheet.careerSheet nav button:hover:enabled {
+  color: var(--cream);
+  background: var(--ink);
+}
+.sheet.careerSheet button:focus-visible {
+  outline: 3px solid #ef6b37;
+  outline-offset: -2px;
+}
+.careerRows {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  padding: 18px 22px 24px;
+  scroll-padding: 10px;
+}
+.careerRows p {
+  font-size: 14px;
+  line-height: 1.32;
+  font-weight: 680;
+  color: #334b60;
+}
+.careerRows > p {
+  margin: 0 0 14px;
+}
+.patchGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.patch {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  border: 2px solid var(--ink);
+  padding: 12px 10px;
+  border-radius: 12px;
+  background: #fffef5;
+}
+.patch[data-locked='true'] {
+  border-color: #d9cdb6;
+  background: transparent;
+}
+.patch .crest {
+  width: 43px;
+  height: auto;
+}
+.patch[data-locked='true'] .crest {
+  opacity: 0.64;
+}
+.patch > div {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-self: stretch;
+}
+.patch h4 {
+  font-size: 17px;
+  font-weight: 900;
+  line-height: 1.1;
+  margin: 1px 0 0;
+  letter-spacing: -0.02em;
+}
+.patch p {
+  margin-bottom: auto;
+}
+.patchProgress {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.patchProgress meter {
+  width: 100px;
+  flex: 1;
+  height: 13px;
+  accent-color: #277669;
+}
+.patchProgress small {
+  font: 900 12px/1.2 system-ui;
+  color: #465e72;
+}
+.patch button {
+  min-height: 42px;
+  padding: 6px 15px;
+  font-size: 15px;
+  align-self: start;
+  box-shadow: none;
+  background: var(--gold);
+  border-radius: 10px;
+}
+.patch button[aria-pressed='true'] {
+  background: #a1e8cf;
+}
+.circuit {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.circuit span {
+  font-size: 13px;
+  border-radius: 7px;
+  background: #efe1c7;
+  font-weight: 800;
+  padding: 6px 9px;
+}
+.circuit [data-won='true'] {
+  background: #adeace;
+}
+.careerRows .totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 20px;
+  margin: 15px 0;
+}
+.careerRows .totals > div,
+.history li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid #d8caae;
+  gap: 10px;
+  padding: 10px 0;
+}
+.totals dt {
+  font-weight: 700;
+  font-size: 14px;
+}
+.totals dd {
+  font-weight: 900;
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.careerRows .history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.careerRows .history li div {
+  flex: 1;
+}
+.noNights {
+  text-align: center;
+  padding: 32px 0;
+}
+.noNights .crest {
+  width: 64px;
+  height: auto;
+  margin-bottom: 10px;
+}
+.noNights p {
+  margin: 12px auto 0;
+  max-width: 32ch;
+}
+.recap .recapCareer {
+  width: 100%;
+  padding: 6px 10px;
+  gap: 5px;
+  box-shadow: none;
+  min-height: 44px;
+  line-height: 1.1;
+  background: #18384c;
+  color: #ffebaf;
+  font-size: 14px;
+  justify-content: flex-start;
+}
+.recap .recapCareer:hover:enabled {
+  background: #235571;
+}
+.recap .recapCareer b {
+  font-size: 22px;
+  margin-left: auto;
+}
+.recapCareer .crest {
+  width: 23px;
+  height: 28px;
+}
+.recapCareer .crest + .crest {
+  margin-left: -10px;
+}
+.recapCareer > span {
+  margin-left: 4px;
+}
+@media (max-width: 750px), (max-height: 520px) {
+  .careerLaunch {
+    right: max(10px, env(safe-area-inset-right));
+    top: max(10px, env(safe-area-inset-top));
+    padding: 5px 8px;
+    gap: 3px;
+    min-height: 44px;
+  }
+  .careerLaunch .crest {
+    width: 22px;
+    height: auto;
+  }
+  .careerLaunch span {
+    font-size: 12px;
+  }
+  .careerLaunch small {
+    display: none;
+  }
+  .sheet.careerSheet {
+    max-height: 94dvh;
+  }
+  .careerSheet header {
+    padding: 10px 13px;
+  }
+  .careerSheet header small {
+    font-size: 10px;
+  }
+  .careerSheet nav,
+  .slotPicker {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .sheet.careerSheet nav button,
+  .slotPicker button {
+    font-size: 14px;
+  }
+  .careerRows {
+    padding: 13px 14px 18px;
+  }
+  .patch .crest {
+    width: 36px;
+  }
+  .patch {
+    gap: 10px;
+  }
+}
+@media (max-width: 570px) {
+  .patchGrid,
+  .careerRows .totals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .careerRows p {
+    font-size: 13px;
+  }
+  .careerRows .history strong {
+    font-size: 13px;
+  }
+}
+@media (max-width: 410px) {
+  .careerLaunch {
+    min-width: 44px;
+  }
+  .careerLaunch span {
+    display: none;
+  }
+  .careerLaunch .crest {
+    width: 26px;
+  }
+}
+@media (max-height: 430px) {
+  .careerSheet header {
+    padding: 6px 13px;
+  }
+  .careerSheet header > div {
+    display: flex;
+    flex-direction: row-reverse;
+    gap: 14px;
+    align-items: center;
+  }
+  .careerSheet header h2 {
+    margin-top: 0;
+  }
+  .careerSheet header button {
+    min-height: 40px;
+  }
+  .careerSheet nav,
+  .slotPicker {
+    padding: 3px 8px;
+  }
+  .slotPicker button {
+    flex-direction: row;
+    min-height: 40px;
+    gap: 5px;
+  }
+  .sheet.careerSheet nav button {
+    min-height: 40px;
+  }
+  .careerRows {
+    padding-top: 10px;
+  }
+}
+@media (prefers-contrast: more) {
+  .patch[data-locked='true'] {
+    border-color: var(--ink);
+  }
+}

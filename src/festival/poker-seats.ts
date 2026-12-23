@@ -4,6 +4,7 @@ import { ball, box, group, line, tube } from '../art'
 import { CrewMotion } from '../stylist-motion'
 import { freeSleeves } from '../stylist-mesh'
 import { colors } from '../../shared/data'
+import { publicRead } from '../../shared/festival/poker-style'
 import {
   visibleHand,
   type Frame,
@@ -207,6 +208,17 @@ export class Player {
     const push = q.bet && !tap && !q.folded ? move : 0
     const folded = q.folded || !q.dealt,
       out = !q.dealt
+    // A familiar habit for each chair. Tempo follows the last voluntary
+    // decision. A spectator sees the very same gesture as a seated player.
+    const read = publicRead(q)
+    const habit = f.reduced || folded || d.turn !== i
+      ? 0 : sin(PI * clamp(show / (read.pace === 'Quick' ? 610 : 860), 0, 1))
+    const toss = i === 0 ? habit : 0
+    const count = i === 1 ? habit * sin(show * 0.018) : 0
+    const drum = i === 2 ? habit * sin(show * 0.027) : 0
+    const glance = i === 3 ? habit * sin(show * 0.009) : 0
+    const nod = i === 4 ? habit * sin(show * 0.014) : 0
+    const fan = i === 5 ? habit * sin(show * 0.022) : 0
     const peek =
       folded || f.reduced
         ? 0
@@ -232,31 +244,33 @@ export class Player {
         0.116 +
         0.044 * sin(i * 2.3) +
         0.116 * this.focus +
+        0.104 * read.aggression * this.focus +
         0.158 * push -
         0.096 * win -
         0.14 * Number(folded) +
         0.012 * breath
       b.chest.rotation.y += 0.047 * sin(i * 1.74) + 0.112 * push + this.gaze * 0.16
       b.chest.rotation.z += 0.032 * Math.sin(now * 1.47 + i) + 0.062 * wave
-      b.head.rotation.x += -0.072 + peek * 0.366 + 0.191 * tap * move + shrug - 0.122 * win
-      b.head.rotation.y += this.gaze * 0.87 * (1 - peek) - 0.095 * sin(i * 1.63)
+      b.head.rotation.x += -0.072 + peek * 0.366 + 0.191 * tap * move + shrug - 0.122 * win +
+        0.19 * nod - 0.24 * toss + 0.076 * count
+      b.head.rotation.y += this.gaze * 0.87 * (1 - peek) - 0.095 * sin(i * 1.63) + 0.39 * glance
       b.head.rotation.z += 0.029 * sin(now * 1.47 + i) + 0.091 * wave - 0.07 * move
       const blink = (now + i * 0.676) % (3.36 + 0.173 * i)
       this.face.y = f.reduced ? 0 : Math.max(0, 1 - Math.abs(blink - 0.145) / 0.095)
-      this.face.z = wave + 0.45 * peek + 0.345 * move - 0.45 * this.focus
-      this.face.w = wave - 0.56 * this.focus - 0.59 * Number(folded) + 0.15 * breath
+      this.face.z = wave + 0.45 * peek + 0.345 * move - 0.45 * this.focus + 0.62 * habit
+      this.face.w = wave - 0.56 * this.focus - 0.59 * Number(folded) + 0.15 * breath + 0.64 * (toss + nod)
       root.updateWorldMatrix(true, true)
       this.inverse.copy(root.matrixWorld).invert()
       this.pose.copy(root.quaternion)
       this.arms[0].place(
-        -0.166 - 0.062 * wave,
-        0.133 + 0.414 * wave + 0.006 * breath - 0.063 * tap - 0.04 * push,
+        -0.166 - 0.062 * wave - 0.096 * toss + 0.067 * count,
+        0.133 + 0.414 * wave + 0.006 * breath - 0.063 * tap - 0.04 * push + 0.094 * toss + 0.061 * drum,
         0.416 + 0.161 * push - 0.147 * wave - 0.091 * Number(folded),
         this.inverse,
         this.pose,
       )
       this.arms[1].place(
-        0.173,
+        0.173 + 0.036 * fan,
         0.143 + 0.004 * breath + 0.079 * peek - 0.063 * Number(folded),
         0.404 - 0.069 * peek + 0.103 * move * Number(folded),
         this.inverse,
@@ -277,7 +291,7 @@ export class Player {
       if (!card.visible) continue
       card.material = this.pack.material(opening < 0.5 ? -1 : visible[k])
       card.position.set(
-        0.096 + s * (0.037 + opening * 0.024),
+        0.096 + 0.036 * fan + s * (0.037 + opening * 0.024),
         (0.17 + 0.083 * peek + 0.008 * breath) * arriving * (1 - tossing) + 0.006 + 0.012 * opening,
         0.492 - 0.056 * peek + 0.25 * tossing + 0.301 * (1 - arriving) + k * 0.004,
       )
@@ -285,9 +299,10 @@ export class Player {
       card.rotation.set(
         0.113 - 1.644 * (1 - arriving) - 1.645 * tossing + peek * 0.275,
         -0.16 + PI * (1 - opening),
-        0.082 + s * 0.149,
+        0.082 + s * 0.149 + fan * 0.139,
       )
     }
+    return toss
   }
   dispose() {
     for (const o of this.sleeves) freeSleeves(o, false)

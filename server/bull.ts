@@ -1,4 +1,5 @@
-import { bullPush, bullShift, fallLimit, remountMs, type Saddle } from '../shared/activities.ts'
+import { fallLimit, remountMs, type Saddle } from '../shared/activities.ts'
+import { rodeo } from '../shared/rodeo.ts'
 import { intox } from '../shared/buzz.ts'
 import { clamp, type Input } from '../shared/sim.ts'
 import type { Street } from './street.ts'
@@ -17,8 +18,7 @@ export function rideBull(street: Street, i: number, dt: number, bot: boolean, in
     seat.since = seconds
     seat.locked = false
   }
-  const force = bullPush(seconds, seat.since)
-  const shift = bullShift(seconds, seat.since)
+  const { force, shift, buck } = rodeo(w, seconds, seat.since)
   const skill = s.skill
   // Commit each rival to its read of the saddle until the next reaction.
   // The controls for both players and rivals move the same rider mass.
@@ -26,7 +26,7 @@ export function rideBull(street: Street, i: number, dt: number, bot: boolean, in
     // Experts use the same short preview as the gold marker and react
     // before the weight has fully settled. A tired rider responds later.
     const expert = skill === 2
-    const ahead = expert ? 0.68 * force + 0.32 * bullPush(seconds + 0.21, seat.since) : force
+    const ahead = expert ? 0.68 * force + 0.32 * rodeo(w, seconds + 0.21, seat.since).force : force
     const error = Math.sin(seconds * 1.27 + i) * (0.58 - skill * 0.093)
     seat.intent = clamp(-ahead * (expert ? 0.72 : 0.81) - p.energy * (expert ? 1.72 : 1.41) + error, -1, 1)
     // A long unbroken run tires the rider's arms. A remount gives them
@@ -36,7 +36,9 @@ export function rideBull(street: Street, i: number, dt: number, bot: boolean, in
     p.until = now + 595 - 119 * skill + fatigue + 136 * Math.sin(i * 3.51 + seconds * 0.84)
   }
   const side = bot ? (seat.intent ?? 0) : input.steer
-  const forward = bot ? bullShift(seconds - 0.32, seat.since) * skill * 0.41 : input.go
+  const read = buck && seconds > buck.due - 0.32 - skill * 0.21 &&
+    Math.sin(i * 4.38 + buck.id * 3.7) < -0.57 + 0.72 * skill
+  const forward = bot ? (read ? buck.lean : 0) : input.go
   p.work += (side - p.work) * (1 - Math.exp(-dt * 16))
   const posture = seat.posture ?? 0
   seat.posture = posture + (forward - posture) * (1 - Math.exp(-dt * 9))
@@ -50,8 +52,26 @@ export function rideBull(street: Street, i: number, dt: number, bot: boolean, in
   if (p.extra <= 0) seat.locked = true
   else if (p.extra >= 0.25) seat.locked = false
   seat.recovering = (seat.locked && !hold) || undefined
+  // Judge only once at the bell. A clean counterweight freezes neither the
+  // clock nor the rider. Riding one-handed earns some grip back, while a
+  // two-handed save is safer when already near the edge of the mat.
+  if (buck && seconds >= buck.due && seat.beat !== buck.id) {
+    seat.beat = buck.id
+    seat.caught = seat.posture * buck.lean > 0.52 && Math.abs(p.energy) < 0.58
+    if (seat.caught) {
+      seat.chain = (seat.chain ?? 0) + 1
+      seat.clean = (seat.clean ?? 0) + 1
+      if (!hold && !seat.locked) p.extra = Math.min(1, p.extra + 0.11 + 0.03 * Math.min(3, seat.chain))
+      p.tag = 'Clean buck ×' + seat.chain
+    } else {
+      seat.chain = 0
+      me.secondary -= seat.gripping ? 0.08 : 0.22
+      p.tag = seat.gripping ? 'Grip save' : buck.lean > 0 ? 'Missed forward' : 'Missed back'
+    }
+  }
+  const caught = buck && seat.beat === buck.id && seat.caught
   const grip = seat.gripping ? 0.35 : (p.boostUntil || 0) > now ? 0.8 : 1
-  p.angle = force * grip * (1 - 0.22 * support) * (1 + 0.38 * intox(p))
+  p.angle = force * grip * (caught ? 0.55 : 1) * (1 - 0.22 * support) * (1 + 0.38 * intox(p))
   p.energy += dt * (p.angle + p.work * 1.88 + p.energy * (seat.gripping ? -1.65 : 0.16 - 0.28 * support))
   // The scoreboard stays in tenths of a second. Balance settles equal times.
   p.progress += dt
@@ -62,7 +82,8 @@ export function rideBull(street: Street, i: number, dt: number, bot: boolean, in
   if (Math.abs(p.energy) > fallLimit) {
     seat.side = p.energy > 0 ? -1 : 1
     seat.gripping = false
-    seat.posture = seat.intent = seat.centred = 0
+    seat.posture = seat.intent = seat.centred = seat.chain = 0
+    seat.caught = false
     p.finish = 1
     p.tries++
     p.until = now + remountMs

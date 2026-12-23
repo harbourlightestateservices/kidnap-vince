@@ -4,6 +4,8 @@ import type { Actor } from './actors'
 import type { RoomState } from '../shared/data'
 import { decodeStyle, encodeStyle, normalizeStyle, styleOptions, type StyleField } from '../shared/style'
 import { swatches } from './stylist-colors'
+import { career, earned } from './career'
+import { availableStyle, rewards, shuffled } from './stylist-looks'
 import './stylist.css'
 
 type Send = (type: 'style', value: string) => void
@@ -11,10 +13,11 @@ type Notify = (message: string) => void
 type Look = { name: string; style: string }
 
 const tabs = {
-  Face: ['skin', 'eyes', 'glasses', 'ears'],
+  Face: ['skin', 'eyes', 'expression', 'glasses', 'ears'],
   Hair: ['cut', 'hair', 'beard', 'whiskers'],
+  Body: ['build', 'fit', 'idle', 'walk', 'tattoo', 'ink'],
   Gear: ['hat', 'hatColor', 'wrist', 'metal'],
-  Clothes: ['shirt', 'print', 'pants', 'legs', 'shoes', 'footwear'],
+  Clothes: ['shirt', 'print', 'pants', 'legs', 'shoes', 'footwear', 'trim'],
   Layers: ['jacket', 'jacketColor', 'neck'],
   Saved: [],
 } as const
@@ -41,6 +44,14 @@ const labels: Record<StyleField, string> = {
   legs: 'Trouser style',
   footwear: 'Footwear',
   neck: 'Neckwear',
+  build: 'Build',
+  fit: 'Clothing fit',
+  tattoo: 'Forearm tattoos',
+  ink: 'Ink colour',
+  expression: 'Expression',
+  idle: 'Idle stance',
+  walk: 'Walk',
+  trim: 'Trim colour',
 }
 // Outfit shortcuts leave the player's face, hair, headwear and jewellery alone.
 const sets = [
@@ -104,10 +115,14 @@ const sets = [
 const icons: Record<string, string> = {
   Face: 'M5 11V9a7 7 0 0 1 14 0v2m-14 0q-4 0-1 4l1 1q7 12 14 0l1-1q3-4-1-4M9 11v1m6-1v1m-5 4q2 2 4 0',
   Hair: 'M4 18Q1 6 7 6L6 3q4 0 6 2l3-3 1 3q7 1 4 13l-3-7q-5 2-10 0z',
+  Body: 'M9 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M4 17v-5q8-6 16 0v5m-12-3v7m8-7v7M8 20h8',
   Gear: 'M4 14v-3a8 8 0 1 1 16 0v3M3 13h18l-4 5H2zM12 5v4',
   Clothes: 'M8 3q4 6 8 0l6 4-3 5-3-2v11H8V10l-3 2-3-5z',
   Layers: 'M7 5l3-2 2 4 2-4 3 2 3 3 2 11-4 1-2-9v10H8V11L6 20l-4-1 2-11zM12 7v14m-2-6-1 1m5-1 1 1',
   Saved: 'M5 3h14v18l-7-5-7 5z',
+  undo: 'M8 5 3 10l5 5M4 10h10q7 0 7 5t-7 5h-2',
+  turn: 'M16 5l4 4-4 4M20 9H9a5 5 0 1 0 0 10h6',
+  lock: 'M5 11h14v10H5zM8 11V7a4 4 0 1 1 8 0v4m-4 4v2',
   reset: 'M5 5v6h6M5 11a8 8 0 1 1 1 6',
   random: 'M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3',
   close: 'M5 5l14 14M5 19 19 5',
@@ -156,38 +171,6 @@ function looks(): Look[] {
   } catch {
     return []
   }
-}
-
-function shuffled() {
-  const pick = (...values: number[]) => values[Math.floor(Math.random() * values.length)]
-  const roll = (field: StyleField) => Math.floor(Math.random() * styleOptions[field].length)
-  const hair = roll('hair'),
-    hat = pick(1, 1, 1, 2, 3, 4, 5, 6, 7, 8),
-    jacket = roll('jacket'),
-    shirt = pick(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
-  return encodeStyle({
-    skin: roll('skin'),
-    eyes: roll('eyes'),
-    cut: hat === 1 ? roll('cut') : 0,
-    hair,
-    beard: roll('beard'),
-    whiskers: pick(hair, hair, hair, 0),
-    hat,
-    hatColor: pick(shirt, 1, 2, 8),
-    glasses: pick(0, 1, 1, 2, 3, 4, 5),
-    ears: pick(0, 0, 1, 2, 3),
-    metal: roll('metal'),
-    wrist: roll('wrist'),
-    shirt,
-    print: roll('print'),
-    pants: pick(1, 1, 6, 8, 11, 12),
-    shoes: pick(1, 2, shirt),
-    jacket,
-    jacketColor: jacket ? pick(0, 1, 1, 2, 6, 8, 11, 12) : 0,
-    legs: roll('legs'),
-    footwear: roll('footwear'),
-    neck: pick(0, 0, 1, 2, 3),
-  })
 }
 
 function lightStage(stage: Stage) {
@@ -249,7 +232,7 @@ export function restoreStyle(state: RoomState, me: string, room: string, send: S
   if (seat === id) return
   seat = id
   if (!seat) return
-  const saved = normalizeStyle(read(wornKey(me)))
+  const saved = availableStyle(read(wornKey(me)), earned(career()).length)
   const current = state.players.find((p) => p.id === me)
   if (saved && current && !current.style) send('style', saved)
 }
@@ -275,26 +258,35 @@ export function renderStylist(stage: Stage, t: number, portraits?: Record<string
   return false
 }
 
-function options(field: StyleField, selected: number) {
+const patchCount = (n: number) => n + (n === 1 ? ' patch' : ' patches')
+function options(field: StyleField, selected: number, count: number) {
   const colors = (swatches as Partial<Record<StyleField, number[]>>)[field]
   return `<fieldset class="stylist-field" data-field="${field}"><legend>${labels[field]} <span>${styleOptions[field][selected]}</span></legend>
-  <div class="${colors ? (colors.length === 9 ? 'stylist-swatches auto' : 'stylist-swatches') : 'stylist-choices'}">${styleOptions[
-    field
-  ]
+  <div role="toolbar" aria-label="${labels[field]}" class="${colors ? 'stylist-swatches' : 'stylist-choices'}">${styleOptions[field]
     .map((label, index) => {
       const color = colors?.[index]
-      const light = color && new T.Color(color).getHSL({ h: 0, s: 0, l: 0 }).l > 0.32
-      return `<button type="button" data-option="${index}" title="${label}" aria-label="${label}" aria-pressed="${index === selected}" ${colors ? `style="--paint:${color ? hex(color) : 'transparent'};--tick:${light ? '#0c2132' : 'white'}"` : ''}>${colors ? icon(color ? 'check' : 'reset') : label}</button>`
+      const rgb = new T.Color(color || 0)
+      const light = 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b > 0.216
+      const reward = rewards.find(r => r.field === field && r.index === index)
+      const locked = reward && reward.patches > count ? patchCount(reward.patches) : ''
+      const title = locked ? label + ' · Unlock with ' + locked : label
+      const mark = locked ? `<small>${icon('lock')}${locked}</small>` : ''
+      return `<button type="button" data-option="${index}" title="${title}" aria-label="${title}"
+        aria-pressed="${index === selected}" tabindex="${index === selected ? 0 : -1}" ${locked ? 'disabled' : ''}
+        ${colors ? `style="--paint:${color ? hex(color) : 'transparent'};--tick:${light ? '#0c2132' : 'white'}"` : ''}>${colors ? icon(color ? 'check' : 'reset') : label + mark}</button>`
     })
     .join('')}</div></fieldset>`
 }
 
 class Editor {
+  readonly patches = earned(career()).length
   dialog = document.createElement('dialog')
   scene: T.Scene
   cam = new T.PerspectiveCamera(27, 1, 0.02, 12)
   tab: Tab = 'Face'
   draft: string
+  history: string[] = []
+  savedName = ''
   view: string = 'Face'
   angle = -0.12
   pose = 'idle'
@@ -304,13 +296,15 @@ class Editor {
   lastRect: DOMRect | undefined
   observer: ResizeObserver
   held?: { x: number; angle: number }
+  private centre = new T.Vector3()
+  private elbow = new T.Vector3()
   constructor(
     public stage: Stage,
     public actor: Actor,
     private send: Send,
     private notify: Notify,
   ) {
-    this.draft = normalizeStyle(stage.s?.players.find((p) => p.id === actor.name)?.style)
+    this.draft = availableStyle(stage.s?.players.find((p) => p.id === actor.name)?.style, this.patches)
     this.scene = lightStage(stage)
     this.scene.add(actor.root)
     actor.root.visible = true
@@ -318,24 +312,29 @@ class Editor {
     const d = this.dialog
     d.className = 'stylist'
     d.setAttribute('aria-labelledby', 'stylist-title')
+    d.setAttribute('aria-describedby', 'stylist-help')
     d.innerHTML = `
       <section class="stylist-preview">
-        <div class="stylist-head"><h2 id="stylist-title"><em>${actor.name}</em></h2>
+        <div class="stylist-head"><h2 id="stylist-title"><span class="sr">Customize </span><em>${actor.name}</em></h2>
+        <button data-do="undo" aria-label="Undo change" title="Undo change (Ctrl+Z)" disabled>${icon('undo')}</button>
         <button data-do="close" aria-label="Cancel changes" title="Cancel changes">${icon('close')}</button></div>
-        <div class="stylist-window" aria-label="Character preview. Drag to rotate">
+        <div class="stylist-window" role="group" aria-label="Character preview. Drag to rotate">
           <button data-do="left" aria-label="Turn left">${icon('left')}</button>
           <button data-do="right" aria-label="Turn right">${icon('right')}</button>
         </div>
         <div class="stylist-view">
-          <label>${icon('zoom')}<select aria-label="Zoom" id="stylist-zoom"><option>Face</option><option>Full body</option><option>Shirt</option><option>Shoes</option></select></label>
-          <small>Drag to turn</small>
+          <label>${icon('zoom')}<select aria-label="Zoom" id="stylist-zoom"><option>Face</option><option>Full body</option><option>Shirt</option><option>Arms</option><option>Shoes</option></select></label>
+          <button data-do="turn" aria-label="Turn around" title="Turn around">${icon('turn')}</button>
           <label>${icon('move')}<select id="stylist-pose" aria-label="Pose"><option value="idle">Idle</option><option value="wave">Wave</option><option value="walk">Walk</option><option value="run">Sprint</option><option value="jump">Jump</option><option value="cheer">Cheer</option><option value="phone">Phone</option><option value="sit">Sit</option></select></label>
         </div>
       </section>
       <section class="stylist-tools" aria-label="Appearance">
-        <div class="stylist-top"><h2>Customize</h2><small>Personal look</small></div>
-        <nav aria-label="Customize">${(Object.keys(tabs) as Tab[]).map((key) => `<button data-tab="${key}" aria-pressed="${key === this.tab}">${icon(key)}${key}</button>`).join('')}</nav>
-        <div class="stylist-body"></div>
+        <div class="stylist-top"><h2>Customize</h2><small>Drag to turn · ${patchCount(this.patches)}</small></div>
+        <p class="sr" id="stylist-help">Use arrow keys to change panels and options. Tab moves to the next control. Ctrl+Z undoes a change.</p>
+        <p class="sr" id="stylist-status" role="status"></p>
+        <div class="stylist-tabs" role="tablist" aria-label="Customize">${(Object.keys(tabs) as Tab[]).map((key) =>
+          `<button role="tab" id="style-${key}" aria-controls="stylist-panel" data-tab="${key}" tabindex="${key === this.tab ? 0 : -1}" aria-selected="${key === this.tab}">${icon(key)}${key}</button>`).join('')}</div>
+        <div class="stylist-body" id="stylist-panel" role="tabpanel" aria-labelledby="style-Face"></div>
         <footer>
           <button data-do="reset">${icon('reset')}Reset</button>
           <button data-do="random">${icon('random')}Shuffle</button>
@@ -354,7 +353,7 @@ class Editor {
       e.preventDefault()
       this.close()
     })
-    d.addEventListener('keydown', (e) => e.stopPropagation())
+    d.addEventListener('keydown', e => this.key(e))
     d.addEventListener('change', (e) => {
       const el = e.target as HTMLSelectElement
       if (el.id === 'stylist-zoom') this.zoom(el.value)
@@ -394,7 +393,49 @@ class Editor {
     editor = undefined
     document.querySelector<HTMLButtonElement>('[data-act="style"]')?.focus({ preventScroll: true })
   }
+  key(e: KeyboardEvent) {
+    e.stopPropagation()
+    const target = e.target as HTMLElement
+    if (target.matches('input,select')) return
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault()
+      this.undo()
+      return
+    }
+    const row = target.closest('[role=toolbar],[role=tablist]')
+    if (!row || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+    e.preventDefault()
+    const buttons = [...row.querySelectorAll<HTMLButtonElement>('button:enabled')]
+    const i = buttons.findIndex(b => b === target)
+    const step = e.key === 'ArrowLeft' ? -1 : 1
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + step + buttons.length) % buttons.length
+    buttons[next].focus({ preventScroll: true })
+    buttons[next].scrollIntoView({ block: 'nearest' })
+    buttons[next].click()
+  }
+  change(next: string) {
+    if (next === this.draft) return
+    this.history.push(this.draft)
+    if (this.history.length > 32) this.history.shift()
+    this.dialog.querySelector<HTMLButtonElement>('[data-do=undo]')!.disabled = false
+    this.draft = next
+  }
+  undo() {
+    const previous = this.history.pop()
+    if (previous === undefined) return
+    const undo = this.dialog.querySelector<HTMLButtonElement>('[data-do=undo]')!
+    const focus = document.activeElement
+    const field = focus?.closest<HTMLElement>('[data-field]')?.dataset.field
+    this.draft = previous
+    this.refresh()
+    undo.disabled = !this.history.length
+    if (field) this.body.querySelector<HTMLButtonElement>('[data-field=' + field + '] [aria-pressed=true]')?.focus()
+    else if (undo.disabled && focus === undo) this.dialog.querySelector<HTMLButtonElement>('[aria-selected=true]')?.focus()
+    this.dialog.querySelector('#stylist-status')!.textContent = 'Restored the previous look.'
+  }
   zoom(value: string) {
+    if (value === 'Arms' && this.view !== value) this.angle = -0.49
+    else if (this.view === 'Arms' && value !== this.view) this.angle = -0.12
     this.view = value
     this.dialog.querySelector<HTMLSelectElement>('#stylist-zoom')!.value = value
     if (value !== 'Full body') {
@@ -408,14 +449,36 @@ class Editor {
     if (this.tab === 'Saved') this.saved()
     else {
       this.body.innerHTML =
-        tabs[this.tab].map((key) => options(key, style[key])).join('') +
+        tabs[this.tab].map((key) => options(key, style[key], this.patches)).join('') +
         (this.tab === 'Clothes'
-          ? '<p>The crew vote sets your shirt for the night. Your personal shirt stays saved.</p>'
+          ? '<p>The crew vote sets your shirt for the night. Your personal shirt stays saved. Trim colours carry through to your jacket and shoes.</p>'
           : this.tab === 'Layers'
             ? this.outfits()
             : this.tab === 'Gear'
               ? '<p>Hats cover your haircut. Party gear can take its place during the game.</p>'
+              : this.tab === 'Body'
+                ? '<p>Tattoos roll your sleeves up. Your stance and walk change your moves and keep your speed the same.</p>'
               : '')
+    }
+    this.dirty = true
+  }
+  refresh() {
+    if (this.tab === 'Saved') this.saved()
+    else {
+      // Keep the original controls, scroll position and keyboard focus when
+      // trying on a colour. Update related choices, such as hat and haircut.
+      const style = decodeStyle(this.draft)
+      for (const group of this.body.querySelectorAll<HTMLElement>('[data-field]')) {
+        const key = group.dataset.field as StyleField
+        const active = group.querySelector<HTMLButtonElement>('[aria-pressed=true]')!
+        if (Number(active.dataset.option) === style[key]) continue
+        active.setAttribute('aria-pressed', 'false')
+        active.tabIndex = -1
+        const next = group.querySelector<HTMLButtonElement>('[data-option="' + style[key] + '"]')!
+        next.setAttribute('aria-pressed', 'true')
+        next.tabIndex = 0
+        group.querySelector('legend span')!.textContent = styleOptions[key][style[key]]
+      }
     }
     this.dirty = true
   }
@@ -428,7 +491,8 @@ class Editor {
         return `<button type="button" data-set="${index}"><i style="--coat:${colors[0]};--tee:${colors[1]};--pants:${colors[2]}"></i>${label}</button>`
       })
       .join('')}</div>
-    </fieldset><p>Your jacket stays on over the crew shirt. Prizes take priority over matching accessories.</p>`
+    </fieldset><p>Your jacket stays on over the crew shirt. Prizes take priority over matching accessories.</p>
+    <p><b>Career gear · ${patchCount(this.patches)}</b><br>Finish scored nights to earn patches. Unlock the ship wheel at 1, two-tone shoes at 4 and the Headliner jacket at 8.</p>`
   }
   saved() {
     const current = looks()
@@ -441,7 +505,13 @@ class Editor {
     const message = this.body.querySelector('p')!
     const match = () =>
       current.findIndex((row) => row.name.toLowerCase() === input.value.trim().toLowerCase())
-    input.oninput = () => (form.querySelector('button')!.textContent = match() === -1 ? 'Save' : 'Update')
+    const update = () => {
+      this.savedName = input.value
+      form.querySelector('button')!.textContent = match() === -1 ? 'Save' : 'Update'
+    }
+    input.value = this.savedName
+    input.oninput = update
+    update()
     form.onsubmit = (e) => {
       e.preventDefault()
       const name = input.value.trim().slice(0, 22)
@@ -460,8 +530,10 @@ class Editor {
         message.textContent = 'Storage unavailable. You can still wear this look.'
         return
       }
+      this.savedName = ''
       this.saved()
       this.body.querySelector('p')!.textContent = name + ' saved on this device.'
+      this.body.querySelector<HTMLButtonElement>('[data-look="0"]')!.focus({ preventScroll: true })
     }
     current.forEach((row, i) => {
       const data = decodeStyle(row.style),
@@ -488,23 +560,25 @@ class Editor {
     })
   }
   action(e: MouseEvent) {
+    e.stopPropagation()
     const button = (e.target as HTMLElement).closest<HTMLButtonElement>('button')
-    if (!button) return
+    if (!button || button.disabled) return
     const { tab, option, look, do: act } = button.dataset
     if (tab) {
       this.tab = tab as Tab
-      this.dialog
-        .querySelectorAll<HTMLButtonElement>('[data-tab]')
-        .forEach((b) => b.setAttribute('aria-pressed', String(b === button)))
-      this.zoom(['Clothes', 'Layers', 'Saved'].includes(this.tab) ? 'Full body' : 'Face')
+      for (const b of this.dialog.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
+        b.setAttribute('aria-selected', String(b === button))
+        b.tabIndex = b === button ? 0 : -1
+      }
+      this.body.setAttribute('aria-labelledby', button.id)
+      this.zoom(['Body', 'Clothes', 'Layers', 'Saved'].includes(this.tab) ? 'Full body' : 'Face')
       this.body.scrollTop = 0
       this.fill()
     } else if (button.dataset.set !== undefined) {
       const index = Number(button.dataset.set)
-      this.draft = encodeStyle({ ...decodeStyle(this.draft), ...sets[index].look })
+      this.change(encodeStyle({ ...decodeStyle(this.draft), ...sets[index].look }))
       this.zoom('Full body')
-      this.fill()
-      this.body.querySelector<HTMLButtonElement>('[data-set="' + index + '"]')!.focus({ preventScroll: true })
+      this.refresh()
     } else if (option !== undefined) {
       const field = button.closest<HTMLElement>('[data-field]')!.dataset.field as StyleField
       const style = decodeStyle(this.draft)
@@ -516,70 +590,87 @@ class Editor {
         (style.hat === 1 || (!style.hat && !['Brody', 'Grant', 'Vince'].includes(this.actor.name)))
       )
         style.hat = 2
-      if (field === 'metal' && !style.wrist && !style.ears && style.glasses < 2 && style.hat < 2)
+      const necklace = [1, 4, 5].includes(style.neck)
+      if (field === 'metal' && !style.wrist && !style.ears && style.glasses < 2 && style.hat < 2 && !necklace)
         style.wrist = 1
-      this.draft = encodeStyle(style)
-      if (['wrist', 'pants', 'legs'].includes(field) || (field === 'metal' && style.wrist))
+      if (field === 'ink' && !style.tattoo) style.tattoo = 1
+      if (field === 'trim' && style.trim && !style.jacket && !style.print && !style.footwear && !style.legs)
+        style.print = 1
+      this.change(encodeStyle(style))
+      if (field === 'idle' || field === 'walk') {
         this.zoom('Full body')
+        this.pose = field
+        this.dialog.querySelector<HTMLSelectElement>('#stylist-pose')!.value = field
+      } else if (['build', 'fit', 'pants', 'legs'].includes(field)) this.zoom('Full body')
+      else if (['wrist', 'tattoo', 'ink'].includes(field) || (field === 'metal' && style.wrist)) this.zoom('Arms')
+      else if (field === 'metal' && necklace) this.zoom('Shirt')
+      else if (field === 'trim') this.zoom(style.jacket || style.print ? 'Shirt' : style.footwear ? 'Shoes' : 'Full body')
       else if (['shirt', 'print', 'jacket', 'jacketColor', 'neck'].includes(field)) this.zoom('Shirt')
       else if (field === 'shoes' || field === 'footwear') this.zoom('Shoes')
-      else if (field !== 'metal') this.zoom('Face')
-      const scroll = this.body.scrollTop
-      this.fill()
-      this.body.scrollTop = scroll
-      this.body
-        .querySelector<HTMLButtonElement>('[data-field="' + field + '"] [data-option="' + option + '"]')!
-        .focus({ preventScroll: true })
+      else this.zoom('Face')
+      this.refresh()
     } else if (look !== undefined) {
       const row = looks()[Number(look)]
       if (row) {
-        this.draft = row.style
+        this.change(availableStyle(row.style, this.patches))
         this.zoom('Full body')
-        this.fill()
+        this.refresh()
+        if (row.style !== this.draft) this.body.querySelector('p')!.textContent =
+          'Some gear is locked. Earn more career patches to wear the complete look.'
+        this.body.querySelector<HTMLButtonElement>('[data-look="' + look + '"]')?.focus({ preventScroll: true })
       }
-    } else if (act === 'left' || act === 'right') {
-      this.angle += act === 'right' ? Math.PI * 0.25 : -Math.PI * 0.25
+    } else if (act === 'undo') this.undo()
+    else if (act === 'turn' || act === 'left' || act === 'right') {
+      this.angle += act === 'turn' ? Math.PI : act === 'right' ? Math.PI * 0.25 : -Math.PI * 0.25
       this.dirty = true
     } else if (act === 'close') this.close()
     else if (act === 'wear') {
-      const saved = write(wornKey(this.actor.name), this.draft)
-      this.send('style', this.draft)
+      const style = availableStyle(this.draft, this.patches)
+      const saved = write(wornKey(this.actor.name), style)
+      this.send('style', style)
       this.close()
       if (!saved) this.notify('Applied for this room. Local storage is unavailable.')
     } else if (act === 'reset' || act === 'random') {
-      this.draft = act === 'reset' ? '' : shuffled()
+      this.change(act === 'reset' ? '' : shuffled(this.patches))
+      if (act === 'random') this.zoom('Full body')
       this.angle = -0.12
-      this.fill()
+      this.refresh()
     }
   }
   frame(t: number) {
     const { stage, actor } = this
-    if (!this.dirty && (stage.reduced || (stage.software && this.pose === 'idle'))) return
+    const still = stage.reduced || this.view === 'Arms' || (stage.software && this.pose === 'idle')
+    if (!this.dirty && still) return
     if (this.dirty) this.lastRect = this.window.getBoundingClientRect()
     this.dirty = false
     const { left, bottom, width, height } = this.lastRect!
     if (width < 1 || height < 1) return
     const ratio = width / height,
-      head = actor.height - 0.15
-    const [y, size] =
-      this.view === 'Face'
-        ? [head, 0.535]
-        : this.view === 'Shirt'
-          ? [actor.height * 0.739, 1.246]
-          : this.view === 'Shoes'
-            ? [0.218, 0.548]
-            : this.pose === 'jump'
-              ? [1.22, 2.74]
-              : [actor.height * 0.51, 2.19]
-    const distance =
-      Math.max(size, (this.view === 'Face' ? 0.51 : 1.1) / ratio) /
-      (2 * Math.tan((this.cam.fov * Math.PI) / 360))
+      arms = this.view === 'Arms' && !!actor.j.handL
+    let y = actor.height * 0.51, size = 2.19, minWidth = 1.1
+    if (this.view === 'Face') {
+      y = actor.height - 0.15
+      size = 0.535
+      minWidth = 0.51
+    } else if (this.view === 'Shirt') {
+      y = actor.height * 0.739
+      size = 1.246
+    } else if (this.view === 'Shoes') {
+      y = 0.218
+      size = 0.548
+      minWidth = 0.77
+    } else if (arms) {
+      size = 0.496
+      minWidth = 0.44
+    } else if (this.pose === 'jump') {
+      y = 1.22
+      size = 2.74
+    }
+    const distance = Math.max(size, minWidth / ratio) / (2 * Math.tan((this.cam.fov * Math.PI) / 360))
     // Extend the portrait under the zoom controls, preserving the centre
     // of the drag area and avoiding a hard crop across the shoulders.
     const extra = this.view === 'Face' ? Math.min(74, Math.max(0, innerHeight - bottom)) : 0
     this.cam.setViewOffset(width, height, 0, 0, width, height + extra)
-    this.cam.position.set(0, y + 0.024, distance)
-    this.cam.lookAt(0, y, 0)
     const walking = this.pose === 'walk',
       running = this.pose === 'run',
       jump = this.pose === 'jump'
@@ -589,12 +680,20 @@ class Editor {
     actor.root.position.set(0, lift, 0)
     actor.fit([], -1, this.draft)
     actor.animate(
-      stage.reduced || (stage.software && this.pose === 'idle') ? 0 : t,
-      walking || running ? 'jog' : jump ? 'idle' : this.pose,
+      still ? 0 : t,
+      arms ? 'portrait' : walking || running ? 'jog' : jump ? 'idle' : this.pose,
       0,
       walking ? 1.7 : running ? 5.6 : 0,
       lift,
     )
+    // Track the fitted arm as the player rotates the model. This works
+    // across the six different builds without moving a joint for display.
+    const centre = this.centre.set(0, y, 0)
+    if (arms) actor.j.handL.getWorldPosition(centre).lerp(actor.j.forearmL.getWorldPosition(this.elbow), 0.45)
+    this.cam.position.copy(centre)
+    this.cam.position.y += 0.024
+    this.cam.position.z += distance
+    this.cam.lookAt(centre)
     const gl = stage.gl
     gl.setViewport(left, innerHeight - bottom - extra, width, height + extra)
     gl.render(this.scene, this.cam)

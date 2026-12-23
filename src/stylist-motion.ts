@@ -7,6 +7,66 @@ const { sin, cos, atan2, hypot, PI, max, min } = Math
 const { clamp, lerp, smoothstep, damp } = T.MathUtils
 const tau = PI * 2
 
+// The same cast-specific footfall rate drives the camera hands and the
+// world rig. Stride length compensates for cadence to keep the stance fixed.
+const rhythm = [1, 0.969, 0.957, 1.051, 1.017, 1.032]
+const tempo = [0, -0.091, 0.122, 0.059]
+export const strideRate = (who: number, speed: number, walk = 0) =>
+  Math.min(2.24, (0.83 + speed * 0.212) * (rhythm[who] ?? 1) *
+    (1 + tempo[walk] * (1 - smoothstep(speed, 2, 5.2))))
+
+// Offsets on the upper body keep both planted feet and the reach targets in
+// rig space. A sprint, jump or action hands control back to the normal pose.
+function bearing(b: Rig, idle: number, walk: number, rest: number, step: number, time: number, phase: number) {
+  const pulse = sin(time * 3.45), swing = cos(tau * (phase + 0.036))
+  if (idle === 1) {
+    b.spine01.rotation.z += 0.097 * rest
+    b.head.rotation.z -= (0.112 + 0.031 * pulse) * rest
+    b.chest.rotation.y -= 0.137 * rest
+    b.forearmL.rotation.x -= 0.25 * rest
+    b.upper_armR.rotation.z -= 0.078 * rest
+  } else if (idle === 2) {
+    b.chest.rotation.x += 0.104 * rest
+    b.head.rotation.x -= 0.083 * rest
+    b.upper_armL.rotation.x -= 0.182 * rest
+    b.upper_armR.rotation.x -= 0.095 * rest
+    b.forearmL.rotation.x -= 1.29 * rest
+    b.forearmR.rotation.x -= 1.23 * rest
+    b.forearmL.rotation.z -= 0.395 * rest
+    b.forearmR.rotation.z += 0.395 * rest
+  } else if (idle === 3) {
+    b.spine01.rotation.z += 0.097 * rest * pulse
+    b.chest.rotation.y += 0.207 * rest * cos(time * 3.45)
+    b.head.rotation.x += 0.115 * rest * sin(time * 6.9 - 0.37)
+    b.forearmL.rotation.x -= (0.69 + 0.348 * pulse) * rest
+    b.forearmR.rotation.x -= (0.69 - 0.348 * pulse) * rest
+    b.upper_armL.rotation.z += 0.197 * rest
+    b.upper_armR.rotation.z -= 0.197 * rest
+  }
+  if (walk === 1) {
+    b.spine01.rotation.x -= 0.057 * step
+    b.chest.rotation.z -= 0.052 * step * swing
+    b.upper_armL.rotation.x -= 0.18 * step * swing
+    b.upper_armR.rotation.x += 0.18 * step * swing
+    b.forearmL.rotation.x += 0.14 * step
+    b.forearmR.rotation.x += 0.14 * step
+  } else if (walk === 2) {
+    b.head.rotation.x -= 0.068 * step
+    b.chest.rotation.y -= 0.091 * step * swing
+    b.upper_armL.rotation.x += 0.297 * step * swing
+    b.upper_armR.rotation.x -= 0.297 * step * swing
+    b.forearmL.rotation.x -= 0.543 * step
+    b.forearmR.rotation.x -= 0.543 * step
+  } else if (walk === 3) {
+    b.head.rotation.x -= 0.116 * step
+    b.spine01.rotation.z += 0.102 * step * swing
+    b.chest.rotation.z -= 0.191 * step * swing
+    b.chest.rotation.y += 0.154 * step * swing
+    b.upper_armL.rotation.z += 0.102 * step
+    b.upper_armR.rotation.z -= 0.102 * step
+  }
+}
+
 // A stride has a planted interval and a recovery arc. Work in the rig's
 // sagittal plane. Both the two link lengths and their bind angles differ
 // between cast members, even though the joint names agree.
@@ -144,8 +204,15 @@ class Transition {
 // update cannot restart a footstep at an unrelated point in wall time.
 export class CrewMotion {
   footwear = 0
+  idleStyle = 0
+  walkStyle = 0
   legs?: Leg[]
   private blend?: Transition
+  private greeter?: TwoBoneIK
+  private readonly greeting = new T.Quaternion()
+  private readonly basis = new T.Quaternion()
+  private readonly tilt = new T.Euler()
+  private readonly outside = new T.Vector3(-0.879, -1, 0.06)
   private reader?: TwoBoneIK
   private readonly target = new T.Vector3()
   private readonly pole = new T.Vector3(0.38, -1, -0.2)
@@ -199,7 +266,8 @@ export class CrewMotion {
     const speed = this.speed,
       run = smoothstep(speed, 1.5, 4.95),
       move = smoothstep(speed, 0, 1.15)
-    const cadence = min(2.2, 0.83 + speed * 0.212),
+    const sprint = smoothstep(speed, 3.58, 5.51) * (1 - air)
+    const cadence = strideRate(index, speed, this.walkStyle),
       plant = lerp(0.546, 0.232, smoothstep(speed, 1.3, 4.6))
     const length = min(0.37, (0.5 * speed * plant) / cadence)
     if (!reset) this.phase = (this.phase + cadence * move * dt * (1 - air * 0.84)) % 1
@@ -211,7 +279,7 @@ export class CrewMotion {
     const sway = portrait ? 0 : sin(t * 1.37 + index * 1.73)
     const liftArms = sin(t * 6.6 + index * 0.73)
     const hop = this.cheer * (0.078 * max(0, liftArms) - 0.031 * max(0, -liftArms))
-    let pelvis = bounce - 0.082 * land + min(0, hop)
+    let pelvis = bounce - 0.152 * land + min(0, hop)
     for (const leg of this.legs) {
       const limit = leg.stride(phase, plant, length, move, run, this.footwear)
       // Ease into the reach limit to avoid locking the knee on heel strike.
@@ -219,10 +287,11 @@ export class CrewMotion {
       pelvis = min(pelvis, limit) - 0.0115 * move * ease * ease
     }
     model.position.set(0, seated ? -0.384 : pelvis * (1 - air) + max(0, hop), 0)
-    model.rotation.x = 0
+    model.rotation.set(0, 0, 0)
     const gait = move * (1 - air),
-      turn = 0.112 * stride,
-      lean = 0.034 * gait + 0.17 * run + 0.072 * air + 0.145 * land
+      turn = (0.112 + 0.037 * sprint) * stride,
+      falling = air * (1 - this.rising) * 0.5,
+      lean = 0.034 * gait + 0.162 * run + 0.124 * sprint + 0.072 * air + 0.263 * land
     const shrug = mode === 'caught',
       shy = !reaction && mode === 'blush'
     const look = Math.tanh(1.6 * sin(t * 0.79 + index * 1.21)) + 0.28 * sin(t * 0.43 + index)
@@ -238,7 +307,7 @@ export class CrewMotion {
         ? 0.33
         : mode === 'phone'
           ? 0.245
-          : -0.54 * lean + 0.026 * breath - 0.048 * this.cheer + 0.028 * this.wave * sin(t * 3),
+          : -0.54 * lean + 0.164 * falling + 0.097 * land + 0.026 * breath - 0.048 * this.cheer + 0.028 * this.wave * sin(t * 3),
       portrait ? 0 : look * (0.123 - 0.075 * gait) - 0.9 * turn,
       shrug ? 0.27 : shy ? -0.125 : 0.028 * sway + 0.016 * stride,
     )
@@ -248,30 +317,22 @@ export class CrewMotion {
         hand = b['hand' + side]
       const swing = stride * d
       const wave = d < 0 ? this.wave : 0
-      const salute = sin(t * 5.15 + index * 0.5)
       const raise = shrug ? 1 : this.cheer
       const flex = sin(tau * (phase - 0.14)) * d * move
-      let reach = 0.012 * breath - 0.025 + 0.17 * gait + swing * (0.42 + 0.29 * run)
-      let elbow = -0.105 - 0.29 * gait - 0.73 * run + 0.185 * flex + 0.018 * sway
-      let spread = 0.043 + 0.019 * breath + 0.026 * gait
-      let wrist = 0.025 * breath
-      let twist = 0.034 + 0.056 * gait
+      let reach = 0.012 * breath - 0.025 + 0.17 * gait + swing * (0.42 + 0.29 * run + 0.147 * sprint)
+      let elbow = -0.105 - 0.29 * gait - 0.73 * run - 0.198 * sprint + 0.185 * flex + 0.018 * sway
+      let spread = 0.043 + 0.019 * breath + 0.026 * gait + sprint * (0.055 + 0.027 * swing)
+      const wrist = 0.025 * breath
+      let twist = 0.034 + 0.056 * gait - 0.286 * sprint - 0.078 * run
       if (seated) {
         reach = mode === 'bull' && d < 0 ? -1.77 + 0.21 * breath : -0.8
         elbow = -0.57
         spread = mode === 'bull' && d < 0 ? 0.81 + 0.13 * sway : 0.036
       } else {
         reach = lerp(reach, -0.41 + d * (0.46 + 0.24 * this.rising), air)
-        spread = lerp(spread, 0.46 + 0.22 * this.rising, air) + land * 0.18
-        elbow = lerp(elbow, -0.86 - 0.23 * d, air)
+        spread = lerp(spread, 0.53 + 0.099 * this.rising, air) + land * 0.33
+        elbow = lerp(elbow, -0.86 - 0.23 * d, air) + 0.332 * falling - 0.211 * land
         twist = lerp(twist, 0.17, air)
-      }
-      if (wave > 0.001) {
-        reach = lerp(reach, -0.28 + 0.045 * sway, wave)
-        spread = lerp(spread, 1.07 + 0.072 * salute, wave)
-        elbow = lerp(elbow, -0.27 + 0.077 * salute, wave)
-        twist = lerp(twist, 1.65 + 0.32 * salute, wave)
-        wrist = lerp(wrist, 0.27 * sin(t * 5.15 + index * 0.5 - 0.52), wave)
       }
       if (raise > 0.001) {
         reach = lerp(reach, -0.22 - 0.08 * d * breath, raise)
@@ -299,6 +360,23 @@ export class CrewMotion {
       arm.rotation.set(reach, 0, d * spread)
       fore.rotation.set(elbow, 0, d * twist)
       hand.rotation.set(0.084 * flex - 0.067 * raise, d * 0.14 * wave, d * wrist)
+    }
+    if ((this.idleStyle || this.walkStyle) && (mode === 'idle' || mode === 'jog')) {
+      const free = (1 - air) * (1 - land)
+      bearing(b, this.idleStyle, this.walkStyle, (1 - move) * free, move * (1 - run) * free, t + index, phase)
+    }
+    if (this.wave > 0.001) {
+      this.greeter ??= new TwoBoneIK(b.upper_armR, b.forearmR, b.handR)
+      // The swing starts in the elbow. Let the open palm trail the wrist
+      // while keeping the fingers upright and the thumb toward the face.
+      const beat = t * (6.57 + 0.139 * index) + 0.572 * index
+      const swing = sin(beat)
+      const height = b.pelvis.position.y + 0.634 + 0.021 * cos(beat * 2)
+      model.localToWorld(this.target.set(-0.403 + 0.079 * swing, height, 0.163 + 0.021 * sin(beat + 0.39)))
+      b.clavicleR.getWorldQuaternion(this.greeting).invert()
+        .multiply(model.getWorldQuaternion(this.basis))
+        .multiply(this.basis.setFromEuler(this.tilt.set(-3.052, -1.437, 0.041 - 0.291 * sin(beat - 0.412), 'ZYX')))
+      this.greeter.solve(b.clavicleR.worldToLocal(this.target), this.outside, this.wave, this.greeting)
     }
     if (mode === 'phone') {
       this.reader ??= new TwoBoneIK(b.upper_armL, b.forearmL, b.handL)

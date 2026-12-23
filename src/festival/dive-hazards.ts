@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { ball, box, group, line, ring, tube } from '../art'
-import { distanceFallen, safeInside, tau, type Wave, type Zone } from '../../shared/festival/dive-course'
+import { courseDistance, safeInside, tau, type Wave, type Zone } from '../../shared/festival/dive-course'
 import {
   bake,
   cloud,
@@ -40,10 +40,21 @@ function racers(g: T.Group, w: Zone) {
     const x = d * span * 0.375
     ball(plane, navy, x, 0.128, -0.363, 0.256, 0.264, 0.563)
     ball(plane, orange, x, 0.131, -0.903, 0.153, 0.143, 0.081)
-    box(plane, ink, x, 0.131, -0.917, 0.113, 1.089, 0.066).rotation.z = d * 0.976
     ball(plane, d === 1 ? mint : red, d * span, 0.097, -0.151, 0.086)
   }
   bake(plane)
+  return [-1, 1].map(d => {
+    const propeller = group(plane, d * span * 0.375, 0.131, -0.955)
+    for (let j = 0; j < 3; j++) {
+      const blade = group(propeller)
+      blade.rotation.z = (j * tau) / 3
+      box(blade, ink, 0, 0.316, 0, 0.112, 0.493, 0.052).rotation.y = d * 0.28
+      box(blade, gold, 0, 0.56, 0, 0.109, 0.092, 0.057)
+    }
+    ball(propeller, cream, 0, 0, -0.019, 0.117)
+    propeller.rotation.z = d * 0.41
+    return bake(propeller)
+  })
 }
 function balloon(g: T.Group, w: Zone, i: number) {
   const hull = group(g, 0, 0.198, 0)
@@ -176,13 +187,14 @@ function lane(parent: T.Group, w: Zone, safe: boolean) {
 export class Obstacle {
   readonly root: T.Group
   private items: T.Group[] = []
+  private propellers: T.Group[] = []
   private at: number
   constructor(
     scene: T.Object3D,
     readonly wave: Wave,
   ) {
     this.root = group(scene)
-    this.at = distanceFallen(wave.at)
+    this.at = courseDistance(wave.at)
     wave.zones.forEach((w, i) => {
       lane(this.root, w, safeInside(wave.kind))
       const g = group(this.root, w.x, 0, w.z)
@@ -196,7 +208,7 @@ export class Obstacle {
       }
       switch (wave.kind) {
         case 'plane':
-          racers(g, w)
+          this.propellers.push(...racers(g, w))
           break
         case 'balloon':
           balloon(g, w, i + wave.index)
@@ -216,8 +228,12 @@ export class Obstacle {
   move(t: number, reduced: boolean) {
     const left = this.wave.at - t
     const approach = smoothstep(left, 0, this.wave.at - this.wave.open)
-    this.root.position.y = (distanceFallen(t) - this.at) * 0.184
+    this.root.position.y = (courseDistance(t) - this.at) * 0.184
     const pass = 1 - smoothstep(-left, 27, 310)
+    if (!reduced) {
+      for (const [i, rotor] of this.propellers.entries())
+        rotor.rotation.z = (i % 2 ? -1 : 1) * t * 0.0153 + i * 0.462
+    }
     for (const [i, g] of this.items.entries()) {
       const w = this.wave.zones[i]
       const drift = reduced ? 0 : sin(i * 1.241 + t * 0.00078) * approach
@@ -375,7 +391,7 @@ export function speedStreaks(scene: T.Object3D) {
   stream.frustumCulled = false
   scene.add(stream)
   return {
-    update(fall: number, amount: number) {
+    update(fall: number, amount: number, crossX = 0, crossZ = 0) {
       stream.visible = amount > 0.003
       if (!stream.visible) return
       material.opacity = 0.41 * amount
@@ -383,10 +399,14 @@ export function speedStreaks(scene: T.Object3D) {
         const a = i * 2.39996,
           r = 3.17 + 9.975 * (0.5 + 0.5 * sin(i * 9.731))
         const y = ((fall * 0.737 + i * 4.325) % 51) - 39
-        points[i * 6] = points[i * 6 + 3] = cos(a) * r
+        const stride = 0.853 + 0.38 * cos(i * 9)
+        const slide = (y + 23) * 0.091
+        points[i * 6] = cos(a) * r + crossX * slide
+        points[i * 6 + 3] = points[i * 6] + crossX * stride * 0.091
         points[i * 6 + 1] = y
-        points[i * 6 + 4] = y + 0.853 + 0.38 * cos(i * 9)
-        points[i * 6 + 2] = points[i * 6 + 5] = sin(a) * r
+        points[i * 6 + 4] = y + stride
+        points[i * 6 + 2] = sin(a) * r + crossZ * slide
+        points[i * 6 + 5] = points[i * 6 + 2] + crossZ * stride * 0.091
       }
       coords.needsUpdate = true
     },

@@ -10,6 +10,7 @@ export function betweenEvents(s: RoomState) {
   return !!(
     s.phase === 'WORLD' &&
     !s.solo &&
+    !s.roomLocked &&
     s.host &&
     w?.city &&
     ['road', 'return', 'hunt', 'meet'].includes(w.step) &&

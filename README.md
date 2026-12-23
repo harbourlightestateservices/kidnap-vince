@@ -4,7 +4,15 @@ A first-person bachelor-party game for one to six friends. Vince knows about the
 
 ## [Play online](https://kidnap-vince.vercel.app/)
 
-Read [A night with the crew](docs/crew-update.md) for a quick tour of the shops, jobs, sports and emergency controls.
+Start with the [night guide](docs/night-guide.md) for controls, the opening chase, money, team play, the return home and the wedding. See [A night with the crew](docs/crew-update.md) for a photo tour, or [A walk around Gull Harbour](docs/living-city.md) for the people and festivals around town.
+
+| Competitions | What to practise |
+| --- | --- |
+| [Karts, laser tag and axes](docs/harbour-signal-timber.md) | Different tracks, choosing a marker and moving targets |
+| [Fishing and bull riding](docs/pier-and-rodeo.md) | Choosing tackle, landing a catch, riding out a buck |
+| [Poker and pottery](docs/kiln-and-casino.md) | Reading the table and shaping the clay |
+| [Arcade brawl and bumper karts](docs/arcade-and-bumper.md) | Counters, braking turns and arena hazards |
+| [Golf and skydiving](docs/golf-and-skydiving.md) | Spin, slopes, crosswinds and the final descent |
 
 [Browse 500 game screenshots](https://kidnap-vince.vercel.app/screenshots/) on a phone or computer. Choose a collection or search for a game, tap a screenshot and swipe left or right. In landscape, tap **Details** for tips on a wide shot. Share a single screenshot, a whole collection, or a filtered search.
 
@@ -85,11 +93,11 @@ The ride sets top speed and turning. Each player gets one use of an outfit abili
 
 | Event | How to play |
 |---|---|
-| Harbour Circuit | Wait for the lights to go from red to yellow to green. Drive three clockwise laps through ten ordered gates per lap. Blue chevrons grant short bursts of speed. Braking before a turn lets you hold a tighter line. |
-| Laser tag | Start in separate positions after a countdown. Aim and shoot for one point per tag. Use walls as cover. |
-| Axe throwing | Make nine throws. Aim high to compensate for drop. The middle targets move and the final three throws count double. |
-| Fishing | Board the charter at the pier and sail offshore. Cast higher for heavier fish. Wait for the bite, then reel in pulses to keep tension under control. Total weight wins. |
-| Mechanical bull | Steer against the lean. Hold E to steady yourself and release to recover grip. Each 20-second stage gets harder. A fall costs time before you remount. |
+| [Harbour Circuit](docs/harbour-signal-timber.md#harbour-circuit) | Drive three clockwise laps through ten gates per lap. Drift through bends, slipstream a rival or steer across the narrow gold pads for speed. |
+| [Laser tag](docs/harbour-signal-timber.md#signal-laser-club) | Score one point per tag. Step onto Rapid for faster shots or Focus for a wider shot. Use the walls for cover. |
+| [Axe throwing](docs/harbour-signal-timber.md#timber-lanes) | Make nine throws. Lead moving targets with the gold ring or risk the violet bonus pin on throws 3, 6 and 9. The last three throws count double. |
+| [Fishing](docs/pier-and-rodeo.md#fishing) | Change lure with A or D before casting. Try a spinner in silver ripples for salmon or a jig in the gold ring for bluefin. Reel at the bite and ease off on dives. Total weight wins. |
+| [Mechanical bull](docs/pier-and-rodeo.md#mechanical-bull) | Balance with A and D. Match ↑ with W and ↓ with S as the timer runs out. Hold E for a rescue or meet kicks one-handed to recover grip. Most time aboard wins. |
 | Poker tournament | Read your private hand at the table. Fold, check, call or raise. Press **A** then **Enter** to confirm all-in. **I** opens Pack. Most chips when the clock expires wins. |
 | Pottery class | Shape and decorate as many sculptures as possible. Precision and speed separate close results. |
 | Arcade brawl | Use the arcade cabinet to knock opponents over the edge. The last player on the docks wins. |

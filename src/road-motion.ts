@@ -1,9 +1,22 @@
 import * as T from 'three'
 import { seatHeight, vehicleIndex } from '../shared/fleet'
-import { clamp, rideHandling, type World, type Body } from '../shared/sim'
+import { ridgeZ, rise, slope } from '../shared/blocks'
+import { jointHeight } from '../shared/road'
+import { dentPanel, fitBody } from './road-body'
+import { pool } from '../shared/footing'
+import { angle, clamp, rideHandling, type World, type Body } from '../shared/sim'
 
 // All vehicle effects live below the replayed transforms. Never feed
 // deformation, graphical smoothing or camera recoil back into physics.
+// Use one seat transform for every ride and its camera. Large corrections
+// (rejoin, room change or a fresh spawn) must never sweep through buildings.
+export function followTransform(root: T.Object3D, target: T.Vector3, heading: number, f: number) {
+  const weight = root.position.distanceToSquared(target) > 64 ? 1 : f
+  root.position.lerp(target, weight)
+  root.rotation.y += angle(heading - root.rotation.y) * weight
+  return weight
+}
+
 type Spring = { position: number; velocity: number }
 function spring(a: Spring, goal: number, dt: number, damping: number) {
   // Analytic critically damped spring, independent of display frame time.
@@ -40,7 +53,6 @@ export function chassis(
   const dt = clamp(ms * 0.001, 1 / 240, 0.105)
   if (!state || Math.abs(v.x - state.x) + Math.abs(v.z - state.z) > 6 || reduced) return loadState(v)
   const h = rideHandling[id],
-    bike = id === 2 || id === 7,
     load = clamp(Math.abs(v.speed) / h.speed, 0, 1.25)
   const change = v.speed - state.speed
   // A renderer can see the same snapshot several times before one big
@@ -50,8 +62,8 @@ export function chassis(
   if (state.bumpAt !== v.bumpAt) {
     const lateral = (v.slide ?? 0) - state.slide
     const impulse = Math.max(1, Math.hypot(change, lateral))
-    state.hitSide = lateral / impulse
-    state.hitFront = change / impulse
+    state.hitSide = v.impactX ?? lateral / impulse
+    state.hitFront = v.impactZ !== undefined ? -v.impactZ : change / impulse
     state.bumpAt = v.bumpAt
   }
   state.x = v.x
@@ -59,17 +71,35 @@ export function chassis(
   state.speed = v.speed
   state.slide = v.slide ?? 0
   const kick = age >= 0 && age < 350 ? (v.bump || 0) * Math.exp(-age * 0.011) * Math.sin(age * 0.046) : 0
-  const roll = state.turn * Math.min(1, load * 1.65) * Math.min(load, 1)
-  const damping = 18 - 0.0017 * h.mass
-  const lean = bike ? -0.235 : 0.024 + 0.0000065 * h.mass
-  spring(state.lean, roll * lean + 0.055 * kick * state.hitSide, dt, damping)
-  spring(state.pitch, clamp(state.acc * 0.00265, -0.042, 0.027) + 0.049 * kick * state.hitFront, dt, damping)
-  spring(state.heave, Math.abs(kick) * 0.062, dt, damping)
+  const roll = state.turn * Math.min(1, load * 1.75) * Math.min(load, 1) * (1 - 0.28 * (v.drift || 0))
+  const axle = Math.max(0.5, h.halfLength - 1.92 * tyres[id])
+  const dx = Math.sin(v.yaw) * axle, dz = -Math.cos(v.yaw) * axle
+  const front = jointHeight(v.x + dx, v.z + dz)
+  const rear = jointHeight(v.x - dx, v.z - dz)
+  const dive = clamp(state.acc * (0.00195 + 0.011 * Math.abs(h.roll)), -0.046, 0.03)
+  spring(state.lean, roll * h.roll + 0.07 * kick * state.hitSide, dt, h.spring)
+  spring(state.pitch, dive + 0.065 * kick * state.hitFront + (front - rear) / (2 * axle), dt, h.spring)
+  spring(state.heave, Math.abs(kick) * 0.082 + (front + rear) / 2, dt, h.spring * 1.25)
   return state
 }
 export function slip(v: Body) {
   const speed = Math.abs(v.speed)
   return speed > 2 ? clamp((Math.abs(v.slide || 0) - 0.65) / 1.44 + (v.braking ? 0.06 * speed : 0), 0, 1) : 0
+}
+
+// Seat belts catch a rider after the initial lurch. Keep the displacement
+// local to the car even while a passenger is looking out a side window.
+export function seatRecoil(camera: T.PerspectiveCamera, v: Body, now: number) {
+  const age = now - (v.bumpAt ?? -1000)
+  if (age < 0 || age > 420) return
+  const impulse = 0.148 * Math.sin(age * 0.019) * Math.exp(-age * 0.008)
+  const x = -impulse * clamp(v.impactX || 0, -1.2, 1.2)
+  const z = -impulse * clamp(v.impactZ || 0, -1.2, 1.2)
+  const c = Math.cos(v.yaw), s = Math.sin(v.yaw)
+  camera.position.x += x * c - z * s
+  camera.position.z += x * s + z * c
+  camera.rotation.x += 0.28 * z
+  camera.rotation.z -= 0.31 * x
 }
 
 function batch(n: number, opacity: number, geometry: T.BufferGeometry) {
@@ -90,14 +120,18 @@ const tyres = [0.37, 0.366, 0.214, 0.306, 0.409, 0.337, 0.262, 0.29, 0.278, 0.35
 export class RoadMotion {
   private cars: Array<ReturnType<typeof loadState> | undefined> = []
   private lamps = batch(12, 1, new T.BoxGeometry())
+  private steam = batch(18, 0.24, new T.DodecahedronGeometry(1))
+  private wake = batch(18, 0.38, new T.RingGeometry(0.961, 1, 28).rotateX(-Math.PI / 2))
   private rubber = batch(112, 0.58, new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2))
   private stamp = new T.Object3D()
+  private hillAxis = new T.Vector3(1, 0, 0)
+  private hillPose = new T.Quaternion()
   private color = new T.Color()
   private tracks: Trace[] = []
   private last?: { x: number; z: number; yaw: number; when: number; id: number }
   private ride = -1
   constructor(parent: T.Scene) {
-    parent.add(this.lamps, this.rubber)
+    parent.add(this.lamps, this.rubber, this.steam, this.wake)
   }
   update(
     w: World,
@@ -118,8 +152,23 @@ export class RoadMotion {
       this.tracks.length = 0
       this.last = undefined
     }
-    const { lamps, rubber, stamp } = this
-    lamps.count = rubber.count = 0
+    const { lamps, rubber, stamp, steam, wake } = this
+    lamps.count = rubber.count = steam.count = wake.count = 0
+    if (!reduced) for (const p of w.people) {
+      if (!p.swimming || p.seat >= 0) continue
+      const moving = clamp(p.speed / 2.6, 0, 1)
+      for (let j = 0; j < 3; j++) {
+        const u = (now / 1350 + j / 3) % 1
+        const behind = u * 1.3 * moving
+        const size = (0.31 + u * (0.69 + moving * 0.57)) * Math.min(1, (1 - u) * 6)
+        stamp.position.set(p.x - Math.sin(p.yaw) * behind, pool.water + 0.011, p.z + Math.cos(p.yaw) * behind)
+        stamp.rotation.set(0, -p.yaw, 0)
+        stamp.scale.set(size, 1, size * (1 - moving * 0.32))
+        stamp.updateMatrix()
+        wake.setMatrixAt(wake.count, stamp.matrix)
+        wake.setColorAt(wake.count++, this.color.setHex(0xdcfff9))
+      }
+    }
     const driving = ['hunt', 'road', 'meet', 'park', 'return'].includes(w.step) || !!w.raid?.pursuit?.roads
     const capturing = seat >= 0 && driving && !w.jail
     const bike = id === 2 || id === 7,
@@ -137,8 +186,36 @@ export class RoadMotion {
         now - (v.bumpAt ?? -5000),
       ))
       g.rotation.set(state.pitch.position, g.rotation.y, state.lean.position, 'YXZ')
-      g.position.y += state.heave.position * (1 - Math.exp(-dt / 57))
+      const heave = w.raid?.pursuit?.roads?.[j]?.hide ? 0 : state.heave.position
+      if (!w.raid?.pursuit?.roads?.[j]?.hide) g.position.y = 0.008 + heave
+      fitBody(g, id, v, heave, reduced)
       if (!driving) continue
+      // These batches live in scene space. Follow the transform that
+      // Mountain applies to each vehicle just before drawing both views.
+      const elevated = g.position.z < ridgeZ - 15
+      const height = elevated ? rise(g.position.z) : 0
+      const attitude = elevated
+        ? this.hillPose.setFromAxisAngle(this.hillAxis, -slope(g.position.z)).multiply(g.quaternion)
+        : g.quaternion
+      // Small puffs stay off the driver's sightline. Pedal vehicles,
+      // electric carts and two-wheelers have no engine bay in front.
+      if (!bike && !cart && !reduced && (v.damage || 0) >= 45) {
+        const heat = (v.damage || 0) / 100
+        for (let k = 0; k < 3; k++) {
+          const u = ((now * 0.0011 + k / 3 + 0.19 * j) % 1 + 1) % 1
+          stamp.position.set(
+            b * (0.55 + 0.12 * Math.cos(u * 6.28 + j)),
+            seatHeight[id] - 0.52 + u * 0.91,
+            -l + 0.16 + (0.17 + 0.035 * v.speed) * u,
+          ).applyQuaternion(attitude).add(g.position)
+          stamp.position.y += height
+          stamp.rotation.set(0, u * 2.72, u * 1.47)
+          stamp.scale.setScalar((0.089 + heat * 0.108) * Math.sin(u * Math.PI))
+          stamp.updateMatrix()
+          steam.setMatrixAt(steam.count, stamp.matrix)
+          steam.setColorAt(steam.count++, this.color.setHex(heat < 0.8 ? 0xbccad0 : 0x71838a))
+        }
+      }
       if (v.braking || v.speed < -0.1) {
         const reverse = v.speed < -0.1 && !v.braking
         const side = !id ? 0.888 : cart ? 0.714 : 0.753
@@ -153,11 +230,11 @@ export class RoadMotion {
               : seatHeight[id] - 0.483 - ([4, 9].includes(id) ? 0.379 : 0.274)
         const z = bike ? (id === 7 ? 1.088 : 0.799) : cart ? l - 0.024 : l + 0.04
         for (const d of bike ? [0] : [-1, 1]) {
-          stamp.position
-            .set(d * b * side, y, z)
-            .applyQuaternion(g.quaternion)
-            .add(g.position)
-          stamp.quaternion.copy(g.quaternion)
+          stamp.position.set(d * b * side, y, z)
+          dentPanel(stamp.position, id, v.dents)
+          stamp.position.applyQuaternion(attitude).add(g.position)
+          stamp.position.y += height
+          stamp.quaternion.copy(attitude)
           stamp.scale.set(
             bike ? 0.122 : cart ? 0.17 : !id ? 0.118 : b * 0.348,
             reverse ? 0.052 : bike ? 0.063 : cart ? 0.089 : !id ? 0.135 : 0.127,
@@ -211,14 +288,14 @@ export class RoadMotion {
       this.tracks.shift()
     for (const t of this.tracks) {
       const a = clamp((duration - now + t.born) / 950, 0, 1) * Math.sqrt(t.value)
-      stamp.position.set(t.x, 0.016, t.z)
-      stamp.rotation.set(0, t.yaw, 0)
+      stamp.position.set(t.x, 0.016 + rise(t.z), t.z)
+      stamp.rotation.set(-slope(t.z), t.yaw, 0, 'XYZ')
       stamp.scale.set(t.scale * a, 1, t.length)
       stamp.updateMatrix()
       rubber.setMatrixAt(rubber.count, stamp.matrix)
       rubber.setColorAt(rubber.count++, this.color.setHex(0x181f23))
     }
-    for (const m of [lamps, rubber]) {
+    for (const m of [lamps, rubber, steam, wake]) {
       m.visible = m.count > 0
       if (m.visible) {
         m.instanceMatrix.needsUpdate = true

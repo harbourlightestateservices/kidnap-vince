@@ -1,6 +1,17 @@
 import * as T from 'three'
 import type { Bedroom } from '../shared/bedrooms'
-import { archWidth, archZ, doorWidth, doorZ, frontZ, frontRunner, wall, type Home } from '../shared/homes'
+import { seatPet } from './house-pet'
+import {
+  archWidth,
+  archZ,
+  screenWidth,
+  doorWidth,
+  doorZ,
+  frontZ,
+  frontRunner,
+  wall,
+  type Home,
+} from '../shared/homes'
 import { box, ball, group, batch, line, ring, tube, pools } from './art'
 import { plate } from './town'
 
@@ -344,6 +355,8 @@ export class HomeScene {
   private bedroom: T.Group
   private covers: T.Group
   private sleeve: T.Group
+  private divider: T.Group
+  private pet: ReturnType<typeof seatPet>
   constructor(
     parent: T.Group,
     private h: Home,
@@ -355,6 +368,21 @@ export class HomeScene {
     facade(root, a, h, style)
     inside(root, a, h, style)
     batch(a)
+    this.pet = seatPet(root, h, style)
+    const divider = (this.divider = group(root, h.arch, 0, archZ))
+    divider.name = 'hall-screen'
+    const w = screenWidth
+    box(divider, 0xc69665, 0, 1.51, 0, w, 2.57, 0.089)
+    box(divider, 0x306c6b, 0, 0.68, 0, w - 0.093, 0.699, 0.103)
+    for (const d of [-1, 1]) {
+      box(divider, oak, d * (w / 2 - 0.036), 1.51, 0, 0.079, 2.57, 0.157)
+      box(divider, oak, d * w * 0.185, 1.902, 0, 0.032, 1.67, 0.125)
+      box(divider, brass, d * (w / 2 - 0.124), 1.39, 0, 0.049, 0.27, 0.153)
+    }
+    for (let j = 0; j < 5; j++) box(divider, oak, 0, 1.08 + j * 0.413, 0, w, 0.05, 0.12)
+    for (let j = 0; j < 3; j++)
+      box(divider, brass, (j - 1) * 0.285, 0.68, 0, 0.152, 0.152, 0.11).rotation.z = 0.785
+    batch(divider)
     this.front = makeDoor(root, h, true, paint[style][1], style)
     this.bedroom = makeDoor(root, h, false, 0x92644c, style)
     const covers = (this.covers = group(root, -0.839 * h.side, 1.154, -10.306))
@@ -370,6 +398,9 @@ export class HomeScene {
   update(room: Bedroom, t: number) {
     const state = room.home!
     const d = this.h.side
+    this.pet(state.pet, t)
+    this.divider.visible = !!state.screen
+    this.divider.position.x = this.h.arch + ((state.screen || 0) * (archWidth - screenWidth)) / 2
     this.front.rotation.y = -d * (room.done === 0 ? 0.18 * room.charge : 1.61 * smooth(state.frontOpen))
     this.bedroom.rotation.y = -d * (room.done === 3 ? 0.18 * room.charge : 1.61 * smooth(state.bedroomOpen))
     const u = smooth(Math.min(1, state.tuck * 1.65))

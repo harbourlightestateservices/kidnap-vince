@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { box, group, line, pools, tube } from './art'
 import { finish, metal, plate } from './town'
+import { raceFurniture } from './kart-course'
 import { gates, loop, pi, track, type Driver, type World } from '../shared/sim'
 
 const sea = 0x124864,
@@ -178,7 +179,7 @@ export function decorateHall(root: T.Group, a: T.Group, lit: T.Group, low: boole
 export function trackSignals(root: T.Group, a: T.Group, lit: T.Group, low: boolean) {
   const streamers = finishStreamers(root, low ? 73 : 149)
   const lights: T.MeshBasicMaterial[] = []
-  const rows: T.Group[] = []
+  const furniture = raceFurniture(root)
   const ghost: number[][] = []
   for (let j = 0; j < gates; j++) {
     const t = (j * loop) / gates,
@@ -227,31 +228,7 @@ export function trackSignals(root: T.Group, a: T.Group, lit: T.Group, low: boole
     }
   }
   pools(root, orange, 0.16, ghost)
-  // Use a few batched rows for all animated boost arrows.
-  const beams = Array.from({ length: 3 }, () => new T.MeshBasicMaterial({ color: 0xdffaff }))
-  for (let i = 0; i < 3; i++) rows.push(group(root))
-  const chevrons = (t: number, r: number) => {
-    const q = track(t, r)
-    const m = group(a, q.x, 0.026, q.z)
-    const frame = group(lit, q.x, 0.026, q.z)
-    frame.rotation.y = m.rotation.y = -q.yaw
-    box(m, 0x096496, 0, 0.03, 0, 2.754, 0.031, 3.557)
-    box(m, 0x188ce0, 0, 0.057, 0, 2.459, 0.018, 3.281)
-    for (const d of [-1, 1]) box(frame, cyan, d * 1.337, 0.064, 0, 0.092, 0.044, 3.562)
-    for (let i = 0; i < 3; i++) {
-      const stripe = group(rows[i], q.x, 0, q.z)
-      stripe.rotation.y = -q.yaw
-      for (const d of [-1, 1])
-        box(stripe, paper, d * 0.516, 0.106, i - 1, 1.237, 0.021, 0.24).rotation.y = -d * 0.537
-    }
-  }
   const build = () => {
-    rows.forEach((row, i) => {
-      finish(row, false)
-      const mesh = row.children[0] as T.Mesh<T.BufferGeometry, T.Material>
-      mesh.material.dispose()
-      mesh.material = beams[i]
-    })
     finish(lit, false)
     const mesh = lit.children[0] as T.Mesh<T.BufferGeometry, T.Material>
     mesh.material.dispose()
@@ -263,11 +240,9 @@ export function trackSignals(root: T.Group, a: T.Group, lit: T.Group, low: boole
     for (let j = 1; j < gates; j++) {
       lights[j].color.setHex(j === next ? 0x58ffb0 : 0xe7a338)
     }
-    const phase = (((now % 683) + 683) % 683) / 683
-    for (let i = 0; i < 3; i++)
-      beams[i].color.setHex(reduced || Math.floor(phase * 3) === 2 - i ? 0xeaffff : 0x62dcff)
+    furniture(w, now, reduced)
   }
-  return { chevrons, build, update }
+  return { build, update }
 }
 
 // Two banks of paper streamers arc over the line. All strips share a

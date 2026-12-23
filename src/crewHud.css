@@ -385,6 +385,17 @@
   border-color: var(--mark);
   background: #906525;
 }
+#crewStrip .speaking {
+  box-shadow: 0 0 0 2px white, 0 0 0 4px #092844;
+  z-index: 1;
+}
+#crewStrip .speaking::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 22%;
+  background: repeating-linear-gradient(to right, #fff 0 2px, #174a55 2px 4px);
+}
 #crewStrip .busted {
   border-color: #ff424b;
   background: #392932;
@@ -478,6 +489,14 @@
 #fp #satchel{display:grid;gap:6px;font-size:12px}
 #fp #satchel:empty{display:none}
 #fp #satchel [data-role^="pizza:"]{border-color:#eeb367}
+#fp #pairHelp:not([hidden]) {display:grid;gap:3px;padding:8px 10px;border-radius:8px;background:#223d53;font-size:13px;line-height:1.35}
+#fp #pairHelp.ready {background:#15504d;color:#acffea}
+#fp #pairHelp[hidden]{display:none}
+#fp #activeBenefits {font-size:14px;color:#95ffe3;font-weight:900;line-height:1.3}
+#fp #activeBenefits:empty {display:none}
+#fp #visibilityBreakdown,#fp #bonusHelp {font-size:13px;line-height:1.45;color:#d8edf5}
+#fp #visibilityBreakdown {padding-left:9px;border-left:3px solid #78d7d1}
+#fp #contents[data-page=gear] :is(#visibilityBreakdown,#bonusHelp){display:none}
 #fp #cleanLeg{color:#adead6;font-weight:700;line-height:1.35}
 @media(max-height:470px){#fp #contents{top:6px;max-height:calc(100dvh - 12px)}}
 
@@ -488,3 +507,71 @@
 #fp #inHand [data-role^="stow:"] {min-height:44px}
 #fp #inHand strong {color:#88ffe9}
 #fp #contents :is(#inHand, #curbside)[hidden] {display:none}
+
+/* Meter details share the inventory sheet. Keep conversation and risk outside
+   the scroll area so a player can always get back to the game. */
+#fp #stats { position:relative }
+#fp #stats #inspectMeters {
+  position:absolute; inset:0; width:100%; height:100%;
+  padding:0; border:0; background:transparent; box-shadow:none;
+}
+#fp #stats #inspectMeters:hover {outline:1px solid #ffffff77}
+#fp #stats #inspectMeters:focus-visible {outline:3px solid var(--mark);outline-offset:1px}
+#fp #pack { flex-direction:column; gap:1px; line-height:1.05 }
+#fp #pack small {font:900 12px/1.1 'Nunito Sans',sans-serif;color:#a2f7df;letter-spacing:0}
+#fp #pack[aria-expanded=true] small {color:#184236}
+#fp #pack small:empty{display:none}
+#fp #contents {
+  padding:0 12px 14px;
+  gap:9px;
+  width:min(345px, calc(100vw - var(--gap) - 70px));
+  right:calc(max(var(--gap),env(safe-area-inset-right)) + 54px);
+  top:calc(var(--top) + 80px);
+  max-height:calc(100dvh - var(--top) - var(--bot) - 95px);
+  scroll-padding-block:60px 18px;
+  background:#10273b;
+  box-shadow:0 10px 30px #0011226b;
+  scrollbar-color:#a4bcc8 #10273b;
+  scrollbar-width:thin;
+}
+#fp #contents #bagTabs {
+  display:grid;grid-template-columns:1fr 1.4fr 43px;gap:6px;
+  position:sticky;top:0; padding-block:9px;
+  background:#10273b;border-bottom:1px solid #597188;z-index:2
+}
+#fp #contents #bagTabs button {
+ min-width:0;min-height:42px;align-items:center;justify-items:center;padding:5px 2px;
+ font-size:14px;line-height:1.12; text-align:center;touch-action:manipulation;
+}
+#fp #contents #bagTabs button[aria-pressed=true] {background:#ffda69;color:#12293f}
+#fp #contents #bagTabs #closePack {font-size:24px}
+#fp #contents > strong {margin-top:3px}
+#fp #packRates {border-top:1px solid #597188; padding-top:11px;line-height:1.4;display:grid;gap:6px;font-size:14px}
+#fp #packRates #clockHelp {color:#fff; font-size:16px;margin:0}
+#fp #drinkHelp {color:#ffde90;margin:0}
+#fp #lowerHeat {font-size:13px; padding:9px; background:#1c4450;border-radius:9px; margin:2px 0;color:#cbfbef}
+#fp #npcBrief summary {cursor:pointer; padding:10px 0;color:#91f2d7;font-weight:800}
+#fp #npcBrief p {font-size:13px;line-height:1.35;margin:2px 0 11px;color:#d2e4ed}
+#fp #npcBrief b{display:inline;color:#fff;font-size:14px}
+#fp #contents[data-page=gear] #npcBrief {display:none}
+#fp #nightTrail {padding:0;margin:0;list-style:none}
+#fp #nightTrail li {
+ padding:7px 1px;display:flex;gap:8px;justify-content:space-between;
+ align-items:center;border-bottom:1px solid #ffffff25;font-size:13px;line-height:1.35
+}
+#fp #nightTrail li span {flex:none;font-weight:900;white-space:nowrap}
+#fp #nightTrail .hot {color:#ffbda5}
+#fp #nightTrail .cool {color:#77efd3}
+#fp #satchel strong {font-size:13px}
+#fp #contents button b {overflow-wrap:anywhere}
+#fp #contents #inHand {display:grid;gap:7px}
+@media(max-width:480px),(max-height:510px){
+  #fp #contents {top:var(--top);max-height:calc(100dvh - var(--top) - var(--bot) - 8px);padding-inline:9px}
+  #fp #contents button {font-size:14px;padding:8px}
+  #fp #contents #bagTabs {gap:4px}
+}
+
+#fp #contents #bagTabs button {transition:transform .1s}
+#fp #contents[data-page=risk] > :not(#bagTabs, #packRates) {display:none!important}
+#fp #contents[data-page=risk] #packRates {padding-top:0;border-top:0}
+#fp #contents[data-page=gear] :is(#lowerHeat, #nightTrail, #packRates > strong){display:none}

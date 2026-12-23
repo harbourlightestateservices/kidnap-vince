@@ -14,6 +14,7 @@ import {
   forest,
 } from '../shared/city'
 import type { RoomState } from '../shared/data'
+import { weatherFront } from '../shared/weather'
 import type { Timbre } from './instruments'
 
 export const tempos = {
@@ -118,7 +119,7 @@ export function mixScene(s: RoomState | null, i: number): Mix {
   if (!aboard && p.kart < 0) m.foot = s.season === 2 ? 'sand' : 'boot'
   if (s.season === 3 && w.city) {
     const x = w.city.done.length / w.city.target
-    m.rain = Math.max(0, Math.min(1, (x - 0.124) / 0.165, (0.5 - x) / 0.124))
+    m.rain = w.city.clock ? weatherFront(w.city.clock) : Math.max(0, Math.min(1, (x - 0.124) / 0.165, (0.5 - x) / 0.124))
   }
   return m
 }

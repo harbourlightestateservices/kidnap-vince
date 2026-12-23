@@ -1,0 +1,155 @@
+#harbourStart:has(#graphicsHelp) {
+  overflow-y: auto;
+  align-content: safe center !important;
+  padding: max(10px, env(safe-area-inset-top)) 16px max(10px, env(safe-area-inset-bottom));
+  pointer-events: auto;
+  touch-action: pan-y;
+}
+#harbourStart:has(#graphicsHelp) svg {
+  max-height: 25vh;
+}
+#graphicsHelp {
+  width: min(100%, 415px);
+  margin: 12px auto 0;
+}
+#graphicsHelp h2 {
+  font:
+    800 clamp(19px, 5vmin, 26px)/1.15 system-ui,
+    sans-serif;
+  color: #ffcd4d;
+  margin: 0;
+}
+#graphicsHelp p {
+  color: #dcecee;
+  font-size: 15px;
+  line-height: 1.44;
+  font-weight: 500;
+  margin: 10px 0;
+}
+#graphicsHelp button {
+  margin: 5px;
+  min-height: 46px;
+  padding: 0 18px;
+}
+#graphicsHelp [role='status'] {
+  margin-top: 6px;
+}
+#graphicsHelp input {
+  max-width: 90%;
+  user-select: text;
+}
+@media (max-height: 410px) {
+  #harbourStart:has(#graphicsHelp) svg {
+    display: none;
+  }
+}
+/* Keep game selection live while models are arriving. */
+.home #load {
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: min(52vw, 790px);
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 6vw);
+  transform: translateY(-50%);
+  text-align: center;
+  color: #fff7de;
+}
+.home #load img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 3px solid #fff6db;
+  aspect-ratio: 1248/644;
+  box-shadow: 0 6px 0 #091c2cd9;
+  transform: rotate(1.6deg);
+  margin: 0 auto 6px;
+}
+.home .crewProgress {
+  background: #102b40ee;
+  border-radius: 10px;
+  padding: 6px 15px 8px;
+  font-size: 13px;
+}
+.crewProgress {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 900;
+  color: #fff6df;
+}
+.crewProgress progress {
+  display: block;
+  accent-color: #5fe2ce;
+  width: min(57vw, 212px);
+  height: 8px;
+  appearance: none;
+  background: #35627a;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.crewProgress progress::-webkit-progress-bar {
+  background: #35627a;
+}
+.crewProgress progress::-webkit-progress-value {
+  background: #5fe2ce;
+  border-radius: 6px;
+}
+.crewProgress progress::-moz-progress-bar {
+  background: #5fe2ce;
+  border-radius: 6px;
+}
+@media (max-width: 710px) and (orientation: portrait) {
+  .home #load {
+    position: relative;
+    top: auto;
+    left: auto;
+    transform: none;
+    margin: auto;
+    width: 100%;
+    flex: 1;
+    min-height: 47px;
+  }
+  .home #load img {
+    position: absolute;
+    top: calc(50% - 25px);
+    left: 50%;
+    width: auto;
+    max-width: 91%;
+    height: calc(100% - 66px);
+    max-height: 43vw;
+    object-fit: cover;
+    transform: translate(-50%, -50%) rotate(1.6deg);
+  }
+  .home #load .crewProgress {
+    position: absolute;
+    bottom: 0;
+    font-size: 13px;
+  }
+  .home:has(#load) p {
+    margin-top: 0;
+  }
+}
+@media (max-height: 478px) and (orientation: portrait) {
+  .home #load img {
+    display: none;
+  }
+}
+@media (max-height: 440px) and (orientation: landscape) {
+  .home #load {
+    width: 43vw;
+    left: calc(100% + 7vw);
+    top: 54%;
+  }
+  .home #load img {
+    max-height: 48vh;
+    object-fit: cover;
+  }
+}

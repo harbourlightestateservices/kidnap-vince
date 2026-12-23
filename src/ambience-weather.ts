@@ -16,13 +16,13 @@ export function weather(scene: T.Scene, light: Daylight) {
     seeds[i] = seed / 4294967296
   }
   geometry.setAttribute('wind', new T.InstancedBufferAttribute(seeds, 4))
-  const uniforms = { state: { value: 0 }, clock: { value: 0 }, evening: { value: 0 }, rain: { value: 0 } }
+  const uniforms = { state: { value: 0 }, clock: { value: 0 }, evening: { value: 0 }, rain: { value: 0 }, gust: { value: 0 } }
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     uniforms,
     vertexShader: `
-      uniform float state,clock,evening,rain;
+      uniform float state,clock,evening,rain,gust;
       attribute vec4 wind;
       varying vec2 p;
       varying vec4 tint;
@@ -37,6 +37,7 @@ export function weather(scene: T.Scene, light: Daylight) {
         vec2 drift=vec2(t*(snow?.71:1.12),.41*t);
         drift.x+=.53*sin(t*1.38+u*19.74);
         drift.y+=.659*cos(t*1.11+u*13.87);
+        drift+=gust*vec2(2.55,.68)*sin(t*1.8+wind.z*2.7);
         vec2 delta=mod(wind.xy*extent+drift-cameraPosition.xz,extent)-extent*.5;
         float h=mod(wind.z*13.-t*fall*(1.+.39*u),13.);
         vec3 centre=vec3(cameraPosition.x+delta.x,h,cameraPosition.z+delta.y);
@@ -91,8 +92,10 @@ export function weather(scene: T.Scene, light: Daylight) {
     uniforms.clock.value = t * 0.001
     uniforms.evening.value = light.night
     uniforms.rain.value = season === 3 ? light.rain : 0
+    uniforms.gust.value = light.front
     const dry = low ? 68 : 179
     const storm = low ? 390 : total
-    geometry.instanceCount = season === 2 ? storm : Math.floor(dry + (storm - dry) * uniforms.rain.value)
+    const density = season === 2 ? 0.47 + 0.53 * light.front : season === 1 ? 0.32 * light.front : uniforms.rain.value
+    geometry.instanceCount = Math.floor(dry + (storm - dry) * density)
   }
 }

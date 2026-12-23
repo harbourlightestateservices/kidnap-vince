@@ -6,6 +6,7 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 const minute = 60_000,
   site = 'https://game.example'
 const boxes = []
+let lobbiesRead = 0, invitationsChecked = 0
 // There may be a second installation in cloud/ for standalone builds.
 const sdk = createRequire(new URL('../cloud/api/session.js', import.meta.url))
   .resolve('@vercel/sandbox')
@@ -44,12 +45,18 @@ function machine(age, left, match = true) {
   return box
 }
 beforeEach(async () => {
+  lobbiesRead = invitationsChecked = 0
   vi.useFakeTimers()
   vi.stubEnv('VERCEL_ENV', 'production')
   vi.stubEnv('VERCEL_PROJECT_PRODUCTION_URL', 'game.example')
   vi.stubGlobal('fetch', async (url, options) => {
     const b = boxes.find((b) => url.startsWith(b.domain() + '/'))
+    if (b && url.endsWith('/api/lobbies')) {
+      lobbiesRead++
+      return Response.json(b.listed ? [{ code: 'ABC123', open: 3 }] : [])
+    }
     if (!b || !url.endsWith('/api/has-room/ABC123')) throw new Error('Unreachable')
+    invitationsChecked++
     const offered = new Headers(options.headers).get('x-crew-lease')
     return Response.json({ exists: b.match, renew: b.match && offered === 'a'.repeat(48) })
   })
@@ -120,4 +127,38 @@ it('caps extensions at four hours per group of servers even on a longer plan', a
   const result = await visit('a'.repeat(48))
   expect(result.body).toMatchObject({ remainingMs: 26 * minute, renewal: 'final' })
   expect(box.expiresAt.getTime() - box.createdAt.getTime()).toBe(240 * minute)
+})
+
+it('shares concurrent public directory reads, but never keeps stale listings after a lock', async () => {
+  const box = machine(8, 37)
+  box.listed = true
+  async function directory() {
+    const result = {
+      setHeader() {},
+      status(code) { this.code = code; return this },
+      json(data) { this.body = data },
+    }
+    await handle({ method: 'GET' }, result)
+    return result.body
+  }
+  const rows = await Promise.all(Array.from({ length: 10 }, directory))
+  expect(rows.every(r => r.length === 1 && r[0].code === 'ABC123')).toBe(true)
+  expect(lobbiesRead).toBe(1)
+  box.listed = false
+  expect(await directory()).toEqual([])
+})
+
+it('stops searching other deployments when it finds an invitation and checks the last match first on renewal', async () => {
+  for (let i = 0; i < 4; i++) machine(i + 1, 30, false)
+  const active = machine(8, 35)
+  for (let i = 0; i < 15; i++) machine(i + 10, 30, false)
+  expect((await visit()).body.endpoint).toBe(active.domain())
+  expect(invitationsChecked).toBeLessThan(boxes.length)
+  invitationsChecked = 0
+  expect((await visit('a'.repeat(48))).body.endpoint).toBe(active.domain())
+  expect(invitationsChecked).toBe(1)
+  // A warm handler's hint is never proof of membership or a live room.
+  active.match = false
+  boxes[12].match = true
+  expect((await visit()).body.endpoint).toBe(boxes[12].domain())
 })

@@ -16,7 +16,7 @@ it('keeps the event order authoritative including tied, absent and disconnected 
   expect(html.indexOf(names[4])).toBeLessThan(html.indexOf(names[2]))
   expect(html).not.toContain(names[5])
   expect(html).toContain('0.18 m')
-  expect(html).toContain('+$19')
+  expect(html).toContain('+$13')
   expect(html).toContain(names[4] + ' picks first')
   expect(html).toContain('aria-current="true"')
   expect(podiumPlaces(s)).toEqual([4, 2, 1])

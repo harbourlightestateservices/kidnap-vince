@@ -2,18 +2,22 @@ import * as T from 'three'
 import {
   airRadius,
   clearance,
+  courseDistance,
   distanceFallen,
   safeInside,
   steerAt,
   tau,
   type Wave,
 } from '../../shared/festival/dive-course'
-import { flareTarget, type DiveState } from '../../shared/festival/dive'
+import {
+  aimDuration, crossingMargin, flareTarget, projectDiver, type DiveState, type Diver,
+} from '../../shared/festival/dive'
 import { active } from '../../shared/data'
 import type { ViewFrame } from './view'
 
 export type Flight = ViewFrame<DiveState>
 export type Pix = { x: number; y: number }
+export type Steering = { x: number; z: number; goal?: { x: number; z: number }; braking?: boolean }
 const { min, max, cos, sin, hypot } = Math
 const { smoothstep, lerp, clamp } = T.MathUtils
 
@@ -65,6 +69,7 @@ export function pilotIndex(f: Flight, prior: number) {
   if (d.winner >= 0) return d.winner
   const alive = (i: number) => i >= 0 && !!f.s.players[i] && active(f.s.players[i]) && !d.crew[i].out
   if (alive(f.me)) return f.me
+  if (f.follow !== undefined && alive(f.follow)) return f.follow
   if (alive(prior)) return prior
   return max(
     0,
@@ -113,7 +118,7 @@ export function flightPose(
     const u = clamp((age - trigger) / (4020 + delay - trigger), 0, 1)
     toLand = 1 - (1 - start) * (1 - u) * (1 - soft * 0.67 * u * u)
   }
-  const altitude = lerp(3400 - distanceFallen(t - 817), lerp(13.8, 0, toLand), smoothstep(age, 1020, 1620))
+  const altitude = lerp(3400 - courseDistance(t), lerp(13.8, 0, toLand), smoothstep(age, 1020, 1620))
   const forward = 1 - Math.pow(1 - toLand, 1.27)
   const landY = 1.61 + 13.8 * (1 - toLand) - bob
   const landZ = 29.4 * (1 - forward) - 0.46 * settle
@@ -123,6 +128,43 @@ export function flightPose(
   return { exit, age, fly, open, flare, cabinY, cabinZ, landY, landZ, look, altitude: max(0, altitude) }
 }
 export type FlightPose = ReturnType<typeof flightPose>
+
+// Predict the crossing with the same steering, brake, roll and private
+// radar target as the live room.
+export function sightLine(
+  w: Wave,
+  p: Diver,
+  now: number,
+  edge: number,
+  impairment: number,
+  seat: number,
+  input: Steering,
+  rivals?: readonly Diver[],
+) {
+  const goal = input.braking ? undefined : input.goal
+  const pilot = goal && goal !== p.aim
+    ? { ...p, aim: { ...goal, until: Math.round(now) + aimDuration } }
+    : p
+  const crossing = projectDiver(
+    pilot,
+    goal ? 0 : input.x,
+    goal ? 0 : input.z,
+    now,
+    w.at - now,
+    edge,
+    impairment,
+    input.braking,
+    seat,
+    w,
+  )
+  // The final eye knocks out the farthest pilot, even inside the cloud
+  // opening. Show the mark to beat using only the latest public positions.
+  const final = w.kind === 'eye' && rivals?.length
+  const cutoff = final ? min(...rivals.map((other) => clearance(w, other.x, other.z))) : 0
+  const targetRadius = final ? max(0, w.zones[0].radius - cutoff) : undefined
+  const margin = crossingMargin(w, crossing, edge) - cutoff
+  return { crossing, margin, targetRadius, clear: margin > 0, inside: crossingMargin(w, p, edge) > cutoff }
+}
 
 // A recommendation only. It never changes player input or the server result.
 // Search in expanding rings to prefer a short escape over crossing the arena.

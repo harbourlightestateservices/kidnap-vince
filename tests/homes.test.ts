@@ -220,6 +220,14 @@ it('builds only the local address and reuses it when switching who is watched', 
   scene.update(w, 0, 600)
   const first = scene.root.getObjectByName(homes[0].address)!
   expect(first.visible).toBe(true)
+  const dog = first.getObjectByName('Biscuit')!
+  const screen = first.getObjectByName('hall-screen')!
+  expect(dog.visible).toBe(true)
+  expect(Math.sign(screen.position.x - homes[0].arch)).toBe(rooms[0].home!.screen)
+  const y = dog.children[1].position.y
+  rooms[0].home!.pet!.ears = 1
+  scene.update(w, 0, 700)
+  expect(dog.children[1].position.y).toBeGreaterThan(y + 0.1)
   expect(scene.root.getObjectByName(homes[1].address)).toBeUndefined()
   scene.update(w, 1, 800)
   expect(first.visible).toBe(false)
@@ -265,4 +273,104 @@ it('a stirring sleeper requires an uninterrupted pause, even on a quiet route', 
   }
   expect(r.warning).toBe('All clear')
   expect(r.home!.hush).toBe(0)
+})
+
+it('keeps the screen, route cue and physical arch in agreement on either side', async () => {
+  const { archZ, walkHome, archPassage } = await import('../shared/homes')
+  const { rooms, w } = atHome(),
+    h = homes[0],
+    p = w.people[0],
+    r = rooms[0]
+  r.done = 2
+  r.home!.frontOpen = 1
+  for (const side of [-1, 1] as const) {
+    r.home!.screen = side
+    const gap = archPassage(h, r.home)
+    expect(Math.sign(gap.x - h.arch)).toBe(-side)
+    Object.assign(p, { x: h.x + h.arch, z: h.z + archZ - 0.8, yaw: Math.PI })
+    expect(bedroomTarget(w, 0).x).toBeCloseTo(h.x + gap.x)
+    p.x = h.x + h.arch + side * 1.08
+    expect(Math.sign(bedroomTarget(w, 0).x - p.x)).toBe(-side)
+    walkHome(p, h, r, 1, 0, false, 0.65)
+    expect(p.z).toBeLessThan(h.z + archZ - 0.3)
+    p.x = h.x + gap.x
+    walkHome(p, h, r, 1, 0, false, 0.65)
+    expect(p.z).toBeGreaterThan(h.z + archZ + 0.3)
+  }
+  delete r.home!.screen
+  expect(archPassage(h, r.home)).toMatchObject({ x: h.arch, width: 3.4 })
+})
+
+it('uses the real dose for the visible quiet zone and honours a sober legacy room', async () => {
+  const { quietZone, isQuiet } = await import('../shared/bedrooms')
+  const { w, rooms, advance } = atHome()
+  const r = rooms[1],
+    p = w.people[1]
+  advance()
+  const normal = quietZone(r)
+  p.buzz = { units: 12, spores: 0 }
+  advance()
+  expect(quietZone(r)).toBeLessThan(normal)
+  r.charge = r.tasks[0].mark + normal - 0.004
+  expect(isQuiet(r)).toBe(false)
+  p.buzz = { units: 6, spores: 6 }
+  advance()
+  expect(quietZone(r)).toBeLessThan(normal)
+  delete r.home
+  expect(quietZone(r)).toBe(normal)
+})
+
+it('settles a pet once on a quiet visit but a noisy phone can wake it', () => {
+  const { rooms, w, send, advance, game } = atHome()
+  const r = rooms[0],
+    p = w.people[0],
+    pet = r.home!.pet!,
+    h = homes[0]
+  expect(pet).toBeDefined()
+  r.done = 2
+  Object.assign(r.home!, { frontOpen: 1, listenAt: 4 })
+  Object.assign(p, { x: h.x + 3.5 * h.side, z: h.z - 20.73, noisyUntil: game.now + 750 })
+  for (let k = 0; k < 14; k++) {
+    send(0, {})
+    advance()
+  }
+  expect(pet.called).toBe(true)
+  expect(r.baby).toBeGreaterThan(40)
+  delete p.noisyUntil
+  for (let k = 0; k < 28; k++) {
+    send(0, {})
+    advance()
+  }
+  expect(pet.settled).toBe(true)
+  expect(r.baby).toBeLessThan(36)
+  r.baby = 60
+  for (let k = 0; k < 28; k++) {
+    send(0, {})
+    advance()
+  }
+  expect(r.baby).toBeCloseTo(32)
+})
+
+it('restarts a freeze and wakes the selected sleeper faster when someone ignores it', () => {
+  const { rooms, w, send, advance } = atHome()
+  const r = rooms[0],
+    p = w.people[0],
+    h = homes[0]
+  r.done = 4
+  Object.assign(r.home!, { frontOpen: 1, bedroomOpen: 1, listenAt: 4 })
+  Object.assign(p, { x: h.x + h.door, z: h.z - 17.2 })
+  for (let k = 0; k < 14; k++) {
+    send(0, { go: 1, brake: true, yaw: Math.PI })
+    advance()
+  }
+  expect(r.warning).toBe('Freeze!')
+  expect(r.baby).toBeGreaterThan(r.wife + 5)
+})
+
+it('records what was left undone when the front walk times out', () => {
+  const { game, w, advance, s } = atHome()
+  game.now = w.limit
+  advance()
+  expect(s.players[0].last).toContain('Out of time')
+  expect(s.players[0].last).toMatch(/key|latch/)
 })

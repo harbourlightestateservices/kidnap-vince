@@ -1,4 +1,5 @@
 import { active, names } from '../shared/data.ts'
+import { recoverRide } from './handling.ts'
 import {
   boarder,
   angle,
@@ -11,7 +12,7 @@ import {
   type Body,
 } from '../shared/sim.ts'
 import { vehicleIndex, capacity } from '../shared/fleet.ts'
-import { huntAim, pickupZone } from '../shared/hunt.ts'
+import { huntAim, pickupZone, errandAction, errandTarget, pickupAddress } from '../shared/hunt.ts'
 import type { Street } from './street.ts'
 
 // The plaza is at the west end of the same road as the venues. Drivers
@@ -26,22 +27,21 @@ export class Hunt {
       groom = w.people[5]
     this.t.step('hunt', 115000)
     const bays = fleet.map((v) => ({ ...v }))
-    const rendezvous = {
-      x: [4.42, 5.2, 3.65, 5.7, 4.45][s.scene],
-      z: [-4.94, -8.4, -6.5, -2.2, -10.5][s.scene],
-    }
+    const rendezvous = pickupAddress(s.scene)
     const h = (w.hunt = {
       parked: fleet.map(() => false),
       pulling: fleet.map(() => 0),
       from: fleet.map((v) => ({ ...v })),
       bays,
       rendezvous,
+      site: s.scene,
+      collected: 0,
       arrival: 0,
     })
     const order = [0, 1, 2, 3, 4].sort((a, b) => Number(s.players[b].online) - Number(s.players[a].online))
     const slotOrder = order.map((_, i) => i).sort((a, b) => (a % capacity[s.ride]) - (b % capacity[s.ride]))
     order.forEach((i, n) => Object.assign(w.people[i], { seat: slotOrder[n], yaw: 0, pitch: -0.13 }))
-    Object.assign(groom, rendezvous, { yaw: toward(rendezvous, bays[0]), pitch: -0.09, seat: -1 })
+    Object.assign(groom, rendezvous, { yaw: toward(rendezvous, errandTarget(h) ?? bays[0]), pitch: -0.23, seat: -1 })
     fleet.forEach((v, k) => {
       if (boarder(w, k * capacity[s.ride]) < 0) {
         h.parked[k] = true
@@ -54,12 +54,21 @@ export class Hunt {
     this.t.syncSeats()
     this.t.say('Vince spotted • follow his live marker')
   }
+  collect(i:number,id:string) {
+    const {w,now,party}=this.t, h=w.hunt, p=w.people[i]
+    if(i!==5 || !h || w.step!=='hunt' || w.raid || w.incident || p.seat>=0)return
+    const a = errandAction(h,p)
+    if(!a || a.id!==id)return
+    h.collected = (h.collected ?? 0)+1
+    p.gesture={x:a.x,z:a.z,at:now,kind:'pick'}
+    if(h.collected===3)party.feed(i,'All three · Rush ready when the chase starts')
+  }
   reset(k: number) {
     const { w } = this.t
     if (w.hunt!.parked[k] || w.hunt!.pulling[k]) return
     const v = w.fleet![k],
       x = Math.min(w.starts![k].x, Math.max(20, Math.round(v.x / 12) * 12))
-    Object.assign(v, { x, z: roadZ(x) - 1.4, yaw: -Math.PI / 2, speed: 0, slide: 0 })
+    recoverRide(v, { x, z: roadZ(x) - 1.4, yaw: -Math.PI / 2 })
     this.stalled[k] = 0
   }
   // A safe dismount is still required before the struggle starts.
@@ -97,6 +106,7 @@ export class Hunt {
     if (u >= 1) {
       Object.assign(v, b, { speed: 0, slide: 0 })
       h.parked[k] = true
+      h.closed = true
       h.pulling[k] = 0
     }
   }
@@ -112,16 +122,20 @@ export class Hunt {
       const pad = t.pads[5]
       if (s.players[5].online && now - pad.time < 410) t.walk(groom, pad.go, pad.steer, dt)
       else if (!s.players[5].online) {
-        const q = {
+        const next = errandTarget(h)
+        const q = next ?? {
           x: h.rendezvous.x + Math.sin(t.wtime / 2200) * 1.5,
           z: h.rendezvous.z + Math.cos(t.wtime / 2800) * 1.4,
         }
         if (dist(groom, q) > 0.35) {
           groom.yaw = toward(groom, q)
           t.walk(groom, 0.28, 0, dt)
-        } else groom.speed = 0
+        } else {
+          groom.speed = 0
+          if (next) this.collect(5,'errand:'+h.collected)
+        }
       }
-      if (groom.x < 2.1 || groom.x > 6.84 || groom.z < -12 || groom.z > 6.8) Object.assign(groom, prior)
+      if (groom.x < 2.1 || groom.x > 6.84 || groom.z < h.rendezvous.z - 4.6 || groom.z > h.rendezvous.z + 4.6) Object.assign(groom, prior)
     }
     t.walkRoad(dt)
     if (w.takeover && now >= w.delay) w.takeover = false
@@ -177,7 +191,7 @@ export class Hunt {
     t.regroup()
     delete w.hunt
     t.step('meet', 65000)
-    t.party.begin(true)
+    t.party.begin(true, h.collected === 3 && s.players[5].online)
     t.say('Catch Vince before he gets away!')
   }
 }

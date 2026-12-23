@@ -290,11 +290,13 @@ export class Incidents {
         if (q.phase === 'wrestle') {
           if (!success) this.finish(q, 'Driver got through to SWAT', true)
           else {
+            t.game.creditMoment(i, 'wrestle')
             q.phase = 'snap'
             q.until = now + snapMs
           }
         } else if (!success) this.failure(q)
         else {
+          t.game.creditMoment(i, 'revive')
           t.game.log('Pedestrian resuscitated', -s.sus / 2)
           reduceVisibility(s, i, 0.5)
           q.phase = 'recover'

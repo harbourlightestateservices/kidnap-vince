@@ -34,7 +34,8 @@ export type Bedroom = {
   cooldown: number
 }
 export const quietMargin = 0.135
-export const isQuiet = (r: Bedroom) => Math.abs(r.charge - r.tasks[r.done].mark) <= quietMargin
+export const quietZone = (r:Bedroom) => quietMargin - .036*(r.home?.impairment ?? 0)
+export const isQuiet = (r: Bedroom) => Math.abs(r.charge - r.tasks[r.done].mark) <= quietZone(r)
 export function homeAddress(w: World, i: number) {
   return w.step === 'house' && w.bedrooms?.[i]?.home ? homes[i] : undefined
 }

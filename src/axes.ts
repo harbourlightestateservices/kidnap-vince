@@ -1,10 +1,83 @@
 import * as T from 'three'
 import { axeCount, axePreview, axeViewOffset, boardHeight, targetZ, throwZ } from '../shared/activities'
 import { clamp, pi, type Driver } from '../shared/sim'
+import { arcHeight, laneRadius, pinPosition, pinRadius } from '../shared/timber'
 import { box, ball, group, tube, ring, batch } from './art'
 
 let woodenFace: T.MeshBasicMaterial | undefined
 const faceGeometry = new T.CircleGeometry(1.04, 96)
+
+const badgeGeometry = new T.CircleGeometry(pinRadius, 40)
+let badgeMaterial: T.MeshBasicMaterial | undefined
+
+function violetPin() {
+  if (!badgeMaterial) {
+    const cv = document.createElement('canvas')
+    cv.width = cv.height = 128
+    const c = cv.getContext('2d')!
+    c.translate(64, 64)
+    c.fillStyle = '#311341'
+    c.fillRect(-64, -64, 128, 128)
+    for (const [radius, color] of [[58, '#fed8ff'], [50, '#8a30ce']] as const) {
+      c.fillStyle = color
+      c.beginPath()
+      c.arc(0, 0, radius, 0, 2 * pi)
+      c.fill()
+    }
+    c.fillStyle = '#ffffff'
+    c.beginPath()
+    for (let j = 0; j < 8; j++) {
+      const r = j % 2 ? 13 : 44
+      c.lineTo(r * Math.cos(j * pi / 4), r * Math.sin(j * pi / 4))
+    }
+    c.fill()
+    const map = new T.CanvasTexture(cv)
+    map.colorSpace = T.SRGBColorSpace
+    badgeMaterial = new T.MeshBasicMaterial({ map })
+  }
+  const badge = new T.Mesh(badgeGeometry, badgeMaterial)
+  badge.rotation.y = pi
+  badge.visible = false
+  return badge
+}
+
+// A light wire partition separates adjacent lanes. The posts and wires
+// join the rest of the venue's static geometry in the same draw.
+export function laneDividers(o: T.Group) {
+  const front = throwZ - 1.25, width = (targetZ - front) / 6
+  for (let n = -3; n <= 3; n++) {
+    const x = n * 2 * laneRadius
+    for (const y of [0.225, 3.84])
+      box(o, 0x383741, x, y, (targetZ + front) / 2, 0.046, 0.038, targetZ - front)
+    for (const z of [front, -16.238, targetZ]) {
+      box(o, 0x413a35, x, 2.025, z, 0.024, 3.64, 0.029)
+      if (z === -16.238)
+        for (const y of [0.39, 3.657]) box(o, 0xfcb653, x, y, z, 0.051, 0.226, 0.057)
+    }
+    for (let j = 0; j < 6; j++) {
+      const z = front + (j + 0.5) * width
+      for (const d of [-1, 1])
+        box(o, 0x786d61, x, 2.025, z, 0.006, Math.hypot(width, 3.61), 0.007).rotation.x = d * Math.atan2(width, 3.61)
+    }
+  }
+}
+
+let chips: T.Group | undefined
+function impactChips() {
+  if (!chips) {
+    chips = new T.Group()
+    for (let i = 0; i < 9; i++) {
+      const a = (i * 2 * pi) / 9
+      const r = 0.397 + 0.205 * Math.sin(i * 7.5)
+      box(chips, i % 2 ? 0xa66830 : 0xffda85, r * Math.cos(a), r * Math.sin(a), -0.021 * i,
+        0.036, 0.094, 0.019).rotation.set(i, 0.31, a + 0.9)
+    }
+    batch(chips)
+  }
+  const burst = chips.clone()
+  burst.visible = false
+  return burst
+}
 
 // Match the five server radii. Numbers at both ends stay legible if a stuck
 // handle covers the bottom half. The six lanes share one texture.
@@ -75,6 +148,9 @@ export function scoringFace(target: T.Group) {
   face.rotation.y = pi
   face.position.z = -0.001
   target.add(face)
+  target.userData.pin = violetPin()
+  target.userData.burst = impactChips()
+  target.add(target.userData.pin, target.userData.burst)
 }
 
 let steel: T.ExtrudeGeometry | undefined
@@ -114,12 +190,35 @@ export function axeModel(a: T.Group) {
 
 let blade: T.Group | undefined
 
+function targetEffects(target: T.Group, p: Driver, seconds: number, reduced: boolean) {
+  const badge = target.userData.pin as T.Mesh | undefined
+  const burst = target.userData.burst as T.Group | undefined
+  if (!badge || !burst) return
+  const last = p.throws?.at(-1)
+  const age = last ? seconds - last.landing : Infinity
+  const landed = !!last && age >= 0
+  const hold = last && (age < 0.34 || p.tries === axeCount)
+  const index = p.tries - (hold ? 1 : 0)
+  const time = hold && landed ? last!.landing : seconds
+  const pin = pinPosition(index, time, p.axePattern)
+  badge.visible = seconds >= 0 && !!pin
+  if (pin) badge.position.set(pin.x, pin.y, -0.012)
+  burst.visible = !reduced && landed && !!last?.points && age < 0.331
+  if (burst.visible) {
+    const f = age / 0.331
+    burst.position.set(last!.dx, last!.dy - 0.43 * f * f, -0.027 - 0.679 * f)
+    burst.rotation.z = f * 0.91
+    burst.scale.setScalar((1 - (1 - f) ** 2) * (last!.pin !== undefined ? 1.54 : 1))
+  }
+}
+
 // Put the cutting edge at the pivot. A thrown axe and the one in the board
 // are the same object, attached to the moving target in its local space.
-export function showAxes(target: T.Group, p: Driver, seconds: number) {
+export function showAxes(target: T.Group, p: Driver, seconds: number, reduced = false) {
   const shots = p.throws || []
   const axes: T.Group[] = (target.userData.axes ??= [])
   target.position.y = seconds < 0 ? 1.65 : boardHeight(p, seconds)
+  targetEffects(target, p, seconds, reduced)
   for (let j = 0; j < Math.max(shots.length, axes.length); j++) {
     if (!axes[j]) {
       if (!blade) {
@@ -137,24 +236,39 @@ export function showAxes(target: T.Group, p: Driver, seconds: number) {
     const fallingY = shot ? shot.height - after * (0.94 + 4.9 * after) : 0
     a.visible = !!shot && seconds >= 0 && (!dropped || (after < 0.86 && fallingY > 0.26))
     if (!a.visible) continue
+    const endZ = shot.endZ ?? targetZ
     if (dropped) {
-      // A miss bounces off the backstop, then drops in world space.
+      // A miss bounces off the backing or net, then drops in world space.
       // It cannot move with the next target or turn into a planted blade.
-      a.position.set(shot.dx, fallingY - target.position.y, -0.75 * after)
+      const side = shot.endZ !== undefined && Math.abs(shot.dx) >= laneRadius - 1e-6
+      a.position.set(
+        shot.dx - (side ? Math.sign(shot.dx) * 0.65 * after : 0),
+        fallingY - target.position.y,
+        endZ - targetZ + (side ? 0.37 : -0.75) * after,
+      )
       a.rotation.set(-5.1 * after, -pi / 2, (shot.dx < 0 ? -1 : 1) * after, 'ZXY')
       continue
     }
     const f = clamp(1 + after / shot.flight, 0, 1)
-    a.rotation.set(2 * pi * f, -pi / 2, ((j % 3) - 1) * 0.17 * f, 'ZXY')
+    const roll = ((j % 3) - 1) * 0.17 * f, spin = 2 * pi * f
+    const cant = j % 2 ? -0.23 : 0.23
+    a.rotation.set(spin, -pi / 2 + cant, roll, 'ZXY')
     if (f === 1) {
       a.position.set(shot.dx, shot.dy, 0.004)
+      if (!reduced && after < 0.45)
+        a.rotation.x += 0.155 * Math.sin(39 * after) * Math.exp(-10 * after)
     } else {
-      const height = 1.68 + (shot.height - 1.68) * f + 4.9 * shot.flight ** 2 * f * (1 - f)
+      // Let the head turn around the centre of mass in flight. One full
+      // revolution cancels the offset at exactly the registered impact.
+      const height = arcHeight(shot.height, shot.flight, f)
       const start = shot.startX ?? 0
+      const offset = 0.09 * Math.cos(cant)
+      const swing = 0.153 * (Math.cos(spin) - 1) - offset * Math.sin(spin)
+      const turn = 0.153 * Math.sin(spin) + offset * (Math.cos(spin) - 1)
       a.position.set(
-        start + (shot.dx - start) * f,
-        height - target.position.y,
-        ((shot.startZ ?? throwZ) - targetZ) * (1 - f),
+        start + (shot.dx - start) * f - swing * Math.sin(roll),
+        height - target.position.y + swing * Math.cos(roll),
+        ((shot.startZ ?? throwZ) - endZ) * (1 - f) + endZ - targetZ + turn,
       )
     }
   }
@@ -165,6 +279,7 @@ export class AxeGuide {
   root = new T.Group()
   dot = new T.Group()
   lead = new T.Group()
+  pin = new T.Group()
   private mint = new T.MeshBasicMaterial({
     color: 0x5affda,
     depthTest: false,
@@ -183,11 +298,14 @@ export class AxeGuide {
     depthWrite: false,
     transparent: true,
   })
+  private violet = new T.MeshBasicMaterial({
+    color: 0xfa97ff, depthTest: false, depthWrite: false, transparent: true,
+  })
   private path = new T.InstancedMesh(new T.SphereGeometry(1, 7, 4), this.mint, 10)
   private tx = new T.Matrix4()
   constructor(scene: T.Scene) {
     scene.add(this.root)
-    this.root.add(this.dot, this.lead, this.path)
+    this.root.add(this.dot, this.lead, this.pin, this.path)
     this.path.frustumCulled = false
     this.path.renderOrder = 10
     const layer = (obj: T.Mesh, material: T.MeshBasicMaterial, order: number) => {
@@ -197,6 +315,7 @@ export class AxeGuide {
     for (const [g, r, material] of [
       [this.dot, 0.115, this.mint],
       [this.lead, 0.207, this.future],
+      [this.pin, pinRadius, this.violet],
     ] as const) {
       layer(ring(g, 0, 0, 0, 0, r, 0.033), this.shadow, 11)
       layer(ring(g, 0, 0, 0, 0, r, 0.015), material, 12)
@@ -210,6 +329,7 @@ export class AxeGuide {
     this.path.dispose()
     this.mint.dispose()
     this.future.dispose()
+    this.violet.dispose()
     this.shadow.dispose()
   }
   update(
@@ -230,32 +350,38 @@ export class AxeGuide {
       z: p.z,
       tries: p.tries,
       axeStep: p.axeStep,
+      axePattern: p.axePattern,
       yaw: -camera.rotation.y,
       pitch: camera.rotation.x + axeViewOffset,
     }
     const shot = ready ? axePreview(aim, lane, seconds) : last!
     const { dx, dy, height, points, flight } = shot
+    const endZ = shot.endZ ?? targetZ
     this.root.visible = Math.abs(dx) < 2.12
     if (!this.root.visible) return
-    this.mint.color.setHex(points ? (Math.hypot(dx, dy) < 0.208 ? 0x86ff76 : 0x55ffdc) : 0xff7157)
+    this.mint.color.setHex(shot.pin !== undefined ? 0xfbabff
+      : points ? (Math.hypot(dx, dy) < 0.208 ? 0x86ff76 : 0x55ffdc) : 0xff7157)
     this.dot.position.set(
       lane + dx,
       ready || !points ? height : boardHeight(p, seconds) + dy,
-      targetZ - 0.018,
+      endZ - 0.018,
     )
     this.dot.scale.setScalar(ready ? 1 : 1 + 1.6 * (seconds - shot.landing))
     this.lead.visible = ready && p.tries >= 3
     this.lead.position.set(lane, height - dy, targetZ - 0.015)
+    const pin = pinPosition(p.tries, shot.landing, p.axePattern)
+    this.pin.visible = ready && !!pin
+    if (pin) this.pin.position.set(lane + pin.x, height - dy + pin.y, targetZ - 0.015)
     this.path.visible = ready
     if (!ready) return
     for (let i = 0; i < 10; i++) {
       const f = 0.15 + 0.078 * i
-      const distance = (targetZ - p.z) * f
+      const distance = (endZ - p.z) * f
       const size = 0.0038 * distance
       this.tx.makeScale(size, size, size)
       this.tx.setPosition(
         p.x + (lane + dx - p.x) * f,
-        1.68 + (height - 1.68) * f + 4.9 * flight ** 2 * f * (1 - f),
+        arcHeight(height, flight, f),
         p.z + distance,
       )
       this.path.setMatrixAt(i, this.tx)

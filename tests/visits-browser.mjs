@@ -75,6 +75,9 @@ try {
         if (k === 51) {
           await action('visit:invite')
           await p.waitForSelector('[data-visit="visit:start"]')
+          const hint=p.locator('[data-visit="visit:start"] strong')
+          assert.equal(await hint.isVisible(),!touch,'A keyboard shortcut belongs on the keyboard layout')
+          if(!touch)assert.equal(await hint.textContent(),'E')
           await snap('forming')
           await action('visit:start')
           await p.waitForSelector('#festival')

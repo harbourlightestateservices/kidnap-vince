@@ -253,3 +253,16 @@ it.each([22, 23, 28, 29, 34, 35])('uses the actual store inventory on the price 
   expect(labels.map((m) => m.userData.product)).toEqual(['p32', 'p' + focus])
   room.dispose()
 })
+
+it('uses one transparent pass per flat pane when the ice cream shop enters the chase mirror',()=>{
+  const {root} = buildBlock(new T.Scene(),5,5)
+  let panes=0
+  root.traverse((o)=>{
+    if(!(o instanceof T.Mesh&&o.geometry instanceof T.PlaneGeometry))return
+    const m=o.material
+    if(!(m instanceof T.MeshBasicMaterial&&m.transparent&&m.side===T.DoubleSide))return
+    expect(m.forceSinglePass).toBe(true)
+    panes++
+  })
+  expect(panes).toBeGreaterThanOrEqual(2)
+})

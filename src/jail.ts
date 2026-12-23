@@ -1,7 +1,9 @@
+import { keys as gameKeys } from './bindings'
 import { active, names, type RoomState } from '../shared/data'
 import { vehicleOf } from '../shared/fleet'
 import { clamp, dist, nearVenue, pi, type Point, type World } from '../shared/sim'
 import {
+  bayDoor,
   beamLength,
   breaker,
   cabinets,
@@ -9,16 +11,19 @@ import {
   contact,
   exitDoor,
   halfCone,
+  hatch,
   intercom,
   jailAction,
-  jailObjective,
-  jailRoute,
   jailTurn,
-  keyRacks,
   patrols,
+  trays,
+  visitorLine,
   type JailState,
 } from '../shared/jail'
 export { JailView } from './jail-block'
+import { jailHints } from './jail-hints'
+import { drawLockupPin, pickupHint } from './jail-road'
+import { sound } from './audio'
 import './jail.css'
 
 const $ = (id: string) => document.getElementById(id)!
@@ -96,9 +101,16 @@ function marker(c: CanvasRenderingContext2D, s: RoomState, w: World, i: number) 
   }
 }
 
-function radar(c: CanvasRenderingContext2D, s: RoomState, w: World, j: JailState, i: number, yaw: number) {
-  const p = w.people[i],
-    target = jailObjective(w, i)
+function radar(
+  c: CanvasRenderingContext2D,
+  s: RoomState,
+  w: World,
+  j: JailState,
+  i: number,
+  yaw: number,
+  { target, route }: ReturnType<typeof jailHints>,
+) {
+  const p = w.people[i]
   c.save()
   c.clearRect(0, 0, 300, 200)
   c.translate(150, 100)
@@ -106,6 +118,8 @@ function radar(c: CanvasRenderingContext2D, s: RoomState, w: World, j: JailState
   c.translate(-16, 141)
   c.fillStyle = '#142d3e'
   c.fillRect(6, -148, 20, 14)
+  c.fillStyle = '#2d675f'
+  c.fillRect(6,visitorLine,20,-134-visitorLine)
   c.beginPath()
   c.rect(6, -148, 20, 14)
   c.clip()
@@ -152,7 +166,7 @@ function radar(c: CanvasRenderingContext2D, s: RoomState, w: World, j: JailState
   }
   c.beginPath()
   c.moveTo(p.x, p.z)
-  for (const q of jailRoute(w, i)) c.lineTo(q.x, q.z)
+  for (const q of route) c.lineTo(q.x, q.z)
   c.setLineDash([0.52, 0.28])
   c.lineWidth = 0.185
   c.strokeStyle = '#ffd972'
@@ -161,7 +175,7 @@ function radar(c: CanvasRenderingContext2D, s: RoomState, w: World, j: JailState
   c.textAlign = 'center'
   c.textBaseline = 'middle'
   const symbol = (point: Point, mark: string, color: string) => {
-    const q = { x: point.x, z: clamp(point.z, -147.13, -134.9) }
+    const q = { x: clamp(point.x, 6.95, 25.07), z: clamp(point.z, -147.13, -134.9) }
     const current = point === target
     dot(q, current ? '#fff6d9' : '#091923', current ? 0.882 : 0.757)
     dot(q, current ? '#ffce53' : color, current ? 0.71 : 0.615)
@@ -170,9 +184,12 @@ function radar(c: CanvasRenderingContext2D, s: RoomState, w: World, j: JailState
     c.fillText(mark, q.x, q.z + 0.01, 1.13)
   }
   symbol(intercom, '!', '#ffab69')
+  symbol(hatch, j.cap === undefined ? '◎' : '!', '#ff99b5')
+  if (j.call === 'bell' && j.radioUntil) for (const tray of trays) dot(tray, '#ff99b5', 0.35)
   if (!j.darkUntil) symbol(breaker, 'ϟ', '#a5dcff')
   symbol(cellDoor, 'C', j.opened ? '#64edcb' : '#9cb7ca')
   symbol(exitDoor, '↑', '#84e8c6')
+  if (j.pickup !== undefined) symbol(bayDoor, 'P', '#84e8c6')
   if (j.carrier < 0) symbol(j.key, 'K', '#ffcd60')
   w.people.forEach((q, k) => {
     if (k === i || (!active(s.players[k]) && !j.prisoners.includes(k))) return
@@ -185,7 +202,7 @@ function radar(c: CanvasRenderingContext2D, s: RoomState, w: World, j: JailState
           : k === j.carrier
             ? '#ffdc51'
             : '#fff8e5'
-    dot(q, '#102538', 0.434)
+    dot(q, k === j.cap ? '#ff99b5' : '#102538', k === j.cap ? 0.58 : 0.434)
     dot(q, col, 0.342)
   })
   c.translate(p.x, p.z)
@@ -204,9 +221,8 @@ function radar(c: CanvasRenderingContext2D, s: RoomState, w: World, j: JailState
   c.restore()
 }
 
-// Only spectators in the locked cell have this extra control. They cannot
-// send the regular on-foot input, and the server validates the rescue epoch.
-function captiveControl(fp: HTMLElement, knock?: () => void) {
+// Captives keep spectator controls. The room validates both calls.
+function captiveControl(fp: HTMLElement, knock?: () => void, name = '') {
   let button = $('jailKnock') as HTMLButtonElement | null
   if (!knock) {
     button?.remove()
@@ -215,16 +231,25 @@ function captiveControl(fp: HTMLElement, knock?: () => void) {
   if (!button) {
     button = document.createElement('button')
     button.id = 'jailKnock'
-    button.setAttribute('aria-keyshortcuts', 'E')
     fp.append(button)
   }
+  button.setAttribute('aria-keyshortcuts', gameKeys.label('KeyE'))
   button.onclick = knock
-  label('jailKnock', fp.classList.contains('touch') ? 'Rattle pipes' : 'E  ·  Rattle pipes')
+  label('jailKnock', (fp.classList.contains('touch') ? '' : gameKeys.label('KeyE') + '  ·  ') + name)
 }
 
 if (typeof document !== 'undefined')
   document.addEventListener('keydown', (e) => {
-    if (e.code !== 'KeyE' || e.repeat || e.ctrlKey || e.metaKey || $('overlay')?.textContent) return
+    if (
+      gameKeys.action(e.code) !== 'KeyE' ||
+      e.repeat ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      $('overlay')?.textContent ||
+      (e.target as Element)?.closest?.('input,textarea,select,[contenteditable]')
+    )
+      return
     const button = document.querySelector<HTMLButtonElement>('#fp.jail.watch #jailKnock')
     if (!button) return
     e.preventDefault()
@@ -245,7 +270,7 @@ function exposure(fp: HTMLElement, j: JailState) {
   }
   const risk = Math.max(...j.exposure)
   const name = names[j.exposure.indexOf(risk)]
-  const v = Math.ceil(risk)
+  const v = risk < 100 ? Math.min(99, Math.ceil(risk)) : 100
   meter.setAttribute('aria-valuenow', String(v))
   meter.style.setProperty('--seen', v + '%')
   label('jailRisk', v ? name + ' · ' + v + '%' : 'Undetected')
@@ -253,125 +278,92 @@ function exposure(fp: HTMLElement, j: JailState) {
   return v
 }
 
-export function jailHUD(s: RoomState, i: number, now: number, yaw: number, use: string, me = i, knock?: () => void) {
+// One short, preference-aware cue per change. Initial and rejoined snapshots
+// are silent. None of these cues is required to identify the next action.
+let previous: ReturnType<typeof cueState> | undefined
+function cueState(j: JailState, risk: number) {
+  return {
+    started: j.started,
+    cap: j.cap,
+    page: !!j.radioUntil,
+    key: j.carrier,
+    opened: j.opened,
+    low: !!j.duckUntil,
+    dim: !!j.darkUntil,
+    danger: risk > 45,
+  }
+}
+function cues(j: JailState, risk: number) {
+  const last = previous
+  const state = (previous = cueState(j, risk))
+  if (!last || last.started !== state.started) return
+  if (state.danger && !last.danger) sound('tagged')
+  else if (state.opened && !last.opened) sound('door')
+  else if (state.page && !last.page)
+    sound(j.call === 'bell' ? 'squeak' : j.call === 'pipes' ? 'clatter' : 'watch')
+  else if (state.cap !== undefined && last.cap !== state.cap) sound('squeak')
+  else if (state.key >= 0 && last.key !== state.key) sound('watch')
+  else if ((state.low && !last.low) || (state.dim && !last.dim)) sound('hit')
+}
+
+export function jailHUD(
+  s: RoomState,
+  i: number,
+  now: number,
+  yaw: number,
+  use: string,
+  me = i,
+  knock?: () => void,
+) {
   const w = s.world!,
     j = w.jail,
     fp = $('fp')
   fp.classList.toggle('jail', !!j)
   const c = ($('map') as HTMLCanvasElement).getContext('2d')!
   if (!j) {
-    fp.classList.remove('exposed', 'lockdown')
+    previous = undefined
+    fp.classList.remove('exposed', 'lockdown', 'courier')
     captiveControl(fp)
     if (!w.city) marker(c, s, w, i)
-    else if (use === 'jailEnter') {
-      // The city minimap already includes the lockup. Replace the return-to-
-      // vehicle marker when the displayed action is at the door.
-      label('task', 'Jail entrance')
-      label('goal', 'One try · anyone spotted gets caught')
-      $('navpoint').hidden = true
-      $('use').classList.add('available')
+    else {
+      drawLockupPin(c, s, i)
+      const assist = !fp.classList.contains('watch') ? pickupHint(s, i) : undefined
+      if (use === 'jailEnter') {
+        label('task', 'Jail entrance')
+        label('goal', assist?.goal ?? 'One try · anyone spotted gets caught')
+        $('navpoint').hidden = true
+        $('use').classList.add('available')
+      } else if (assist && (!use || use === 'guide')) {
+        label('task', assist.task)
+        label('goal', assist.goal)
+        if (assist.task === 'Pickup ready') $('navpoint').hidden = true
+      }
     }
     return
   }
-  radar(c, s, w, j, i, yaw)
   const watch = fp.classList.contains('watch'),
     touch = fp.classList.contains('touch')
-  const captive = watch && j.prisoners.includes(me) && !j.opened
-  const ready = captive && !j.knocked && !j.rearm
-  captiveControl(fp, ready ? knock : undefined)
-  const left = (end: number) => Math.max(0, Math.ceil((end - now) / 1000)) + 's'
-  const p = w.people[i],
-    carrying = i === j.carrier,
-    waiting = j.opened && dist(p, exitDoor) < 1.85
-  const action = jailAction(w, i, s)
-  const target = jailObjective(w, i)
-  const route = jailRoute(w, i)
-  const count = j.prisoners.filter((n) => dist(w.people[n], exitDoor) < 3.2).length
-  const signal = action?.id === 'jailCall'
+  const hints = jailHints(s, i, now, yaw, me, watch, touch)
+  radar(c, s, w, j, i, yaw, hints)
+  captiveControl(fp, hints.call ? knock : undefined, hints.call)
   const risk = exposure(fp, j)
-  const step = j.opened ? 4 : j.carrier >= 0 ? 3 : j.radioUntil || j.dropped || signal ? 2 : 1
-  const headline = j.dropped
-    ? 'Recover the key'
-    : j.carrier < 0
-      ? j.radioUntil
-        ? 'Key rack ' + (j.key.x === keyRacks[0].x ? 'A' : 'B')
-        : signal
-          ? 'Signal the lookout'
-          : 'Page the guards'
-      : !carrying
-        ? 'Cover ' + names[j.carrier]
-        : !j.opened
-          ? 'Unlock cell C'
-          : waiting
-            ? 'Get everyone out'
-            : 'Lead them to the exit'
-  const timer = [
-    j.radioUntil ? 'Distracted · ' + left(j.radioUntil) : '',
-    now < j.darkUntil ? 'Dim · ' + left(j.darkUntil) : '',
-  ]
-    .filter(Boolean)
-    .join('   /   ')
-  const tip = ready
-    ? 'Distract the guards for 7s'
-    : timer ||
-      (j.dropped
-        ? 'The carrier went offline'
-        : j.rearm && !carrying
-          ? 'Intercom resets in ' + left(j.rearm)
-          : j.carrier < 0
-            ? signal
-              ? 'Your lookout is at the radio'
-              : 'Orange intercom · 7s diversion'
-            : !carrying
-              ? 'Divert the guards again'
-              : j.opened
-                ? 'Keep the blue dots clear'
-                : !j.darkUntil && p.x < 17.4
-                  ? 'Optional · cut power at ϟ'
-                  : 'Use the lockers for cover')
-  const verb =
-    target === intercom
-      ? 'Page guards'
-      : target === cellDoor
-        ? 'Unlock cell'
-        : target === exitDoor
-          ? 'Get everyone out'
-          : j.dropped
-            ? 'Recover key'
-            : 'Take cell key'
-  const button = touch ? 'Tap ' : 'Press E · '
-  let hint = button + (action?.label ?? verb)
-  if (!action) {
-    if (waiting && carrying && count < j.prisoners.length)
-      hint = 'Wait here · ' + count + '/' + j.prisoners.length + ' at exit'
-    else if (target === intercom && j.rearm) hint = 'Page again in ' + left(j.rearm)
-    else if (target === j.key && !j.dropped && !j.radioUntil)
-      hint = j.rearm ? 'Signal in ' + left(j.rearm) : 'Wait for the lookout'
-    else {
-      const distance = route.reduce((d, q, k) => d + dist(q, k ? route[k - 1] : p), 0)
-      hint = (touch ? 'Hold Aim + move' : 'Hold Q + W') + ' · ' + Math.ceil(distance) + ' m'
-    }
-  }
-  if (watch)
-    hint = ready
-      ? button + 'Rattle pipes'
-      : j.opened
-        ? count + '/' + j.prisoners.length + ' at exit'
-        : 'Following ' + names[i]
+  cues(j, risk)
   fp.classList.toggle('lockdown', j.deadline - now < 10000)
-  const rescue = j.members
-    ? j.members.length > 1
-      ? j.members.length + ' RESCUERS'
-      : 'SOLO RESCUE'
-    : 'JAILBREAK'
-  label('where', (watch ? 'WATCHING ' + names[i].toUpperCase() : rescue) + '  /  ' + left(j.deadline))
-  label('task', headline)
-  label('goal', tip)
-  label('jailHint', step + '/4   ' + hint)
-  label('gauge', p.stance ? 'Crouched' : '')
+  fp.classList.toggle('courier', j.cap === i)
+  label('where', hints.where)
+  label('task', hints.task)
+  label('goal', hints.goal)
+  label('jailHint', hints.hint)
+  label('gauge', hints.stance)
+  label('navpoint', hints.marker)
+  $('navpoint').hidden = watch || !!use || hints.waiting
   label(
     'guide',
-    watch ? '' : 'WASD  Move    Shift  Sprint    Q  Aim    E  Use    C  Crouch    Contact or 100% = caught',
+    watch
+      ? ''
+      : gameKeys.prompt(
+          'WASD  Move    Shift  Sprint    Q  Aim    E  Use    C  Crouch    Contact or 100% = caught',
+        ),
   )
   if (risk > 0) label('notice', 'Break sight! Hide behind a locker')
   else if (now >= w.until) label('notice', '')

@@ -164,6 +164,9 @@ export function cove(table: Table, d: Tabletop, b: Cove): BoardView {
           mix(z(prev), z(k), lift),
         )
         base.rotation.z = f.reduced ? 0 : 0.043 * Math.sin(0.005 * f.time + i) + 0.171 * hop
+        if (last?.i === i && last.move === k) {
+          table.touch(base.position.x, base.position.y + 0.45 * unit, base.position.z)
+        }
         claws.forEach((arm, j) => (arm.rotation.z = f.reduced ? 0 : 0.243 * Math.sin(0.004 * f.time + 2 * j)))
       }
       return moves.map((k) => table.spot(k, x(k), z(k), unit, unit, 0.238 + 0.26 * unit))

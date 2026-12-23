@@ -1,8 +1,17 @@
 import * as T from 'three'
 import { group, box, tube, line, pools } from './art'
 import { plate, finish, paving, metal, cream } from './town'
-import { track, loop, boostPads, pi } from '../shared/sim'
+import { track, loop, pi } from '../shared/sim'
 import { decorateHall, trackSignals } from './kart-arena'
+
+// The concrete sides and back are part of the permanent city shell. The
+// track inside can only be seen from the room itself or the road in front.
+// Leave some room for a passenger's eye and the arrest / chase cameras.
+export function hallSightline(p: { x: number; z: number }, padding = 0) {
+  return p.x < 110 + padding && p.x > -112 - padding && p.z > -160 - padding &&
+    (p.z < -21 + padding ||
+      (p.x > 11 - padding && p.x < 85 + padding && p.z < 29 + padding))
+}
 
 const rubber = 0x151d2a
 export function circuit(root: T.Group, low: boolean) {
@@ -70,13 +79,13 @@ export function circuit(root: T.Group, low: boolean) {
     for (const d of [-1, 1]) box(a, cream, x, 0.052, z + d * 0.95, 2.154, 0.019, 0.085)
     box(a, cream, x + 1.071, 0.052, z, 0.086, 0.019, 1.981)
   }
-  const bulbs = new T.MeshBasicMaterial({ color: 0x363c45 })
-  for (let j = 0; j < 5; j++) {
-    const z = -17.31 + j * 0.65
+  const bulbs = Array.from({ length: 3 }, () => new T.MeshBasicMaterial({ color: 0x363c45 }))
+  for (let j = 0; j < 6; j++) {
+    const z = -17.71 + j * 0.683
     box(a, rubber, 43.804, 3.022, z, 0.276, 0.542, 0.543)
     const lens = tube(set, rubber, 43.643, 3.022, z, 0.172, 0.061)
     lens.rotation.z = pi / 2
-    lens.material = bulbs
+    lens.material = bulbs[Math.floor(j / 2)]
   }
   for (let j = 0; j < 24; j++)
     for (let k = 0; k < 3; k++)
@@ -85,13 +94,17 @@ export function circuit(root: T.Group, low: boolean) {
   box(a, metal, 44, 4.181, -16, 0.453, 1.441, 10.38)
   plate(signs, 'START     /     FINISH', 43.732, 4.141, -16, 9.83, 1.286, -pi / 2, '#173344')
   plate(signs, 'HARBOUR   CIRCUIT', 44.28, 4.141, -16, 9.83, 1.286, pi / 2, '#173344')
-  for (const pad of boostPads) signals.chevrons(pad.t, pad.r)
   for (let j = 0; j < 7; j++) box(a, 0x657480, 33 + j * 4, 3.5, 2, 0.56, 7, 0.56)
   signals.build()
   finish(a)
   return {
-    bulbs,
     update(...args: Parameters<typeof signals.update>) {
+      const [w, , now] = args
+      const left = w.trackStart - now
+      for (let j = 0; j < bulbs.length; j++) {
+        const on = w.step === 'grid' && w.trackStart && left <= (3 - j) * 1000 + (j ? 0 : 500)
+        bulbs[j].color.setHex(w.step === 'race' ? 0x35ff89 : on ? j < 2 ? 0xff3025 : 0xffbd00 : 0x353c44)
+      }
       tires.visible = args[0].step === 'race'
       signals.update(...args)
     },

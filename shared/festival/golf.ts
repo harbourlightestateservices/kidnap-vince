@@ -1,3 +1,4 @@
+import { crewRoles } from '../crew-roles.ts'
 import type { Competition, Entrant, Match } from './index.ts'
 
 // Coordinates are metres across (x) and up the green (y). A shot always
@@ -5,7 +6,7 @@ import type { Competition, Entrant, Match } from './index.ts'
 export type Point = [number, number]
 type Rail = { x: number; y: number; dx: number; dy: number; sq: number }
 export type Peg = [x: number, y: number, radius: number, travel?: number, frequency?: number]
-export type Patch = [kind: 'sand' | 'jet' | 'eddy', x: number, y: number, rx: number, ry: number]
+export type Patch = [kind: 'sand' | 'jet' | 'eddy' | 'ice' | 'ramp', x: number, y: number, rx: number, ry: number]
 type Layout = {
   name: string
   par: number
@@ -113,7 +114,7 @@ const layouts: Layout[] = [
   {
     name: 'Windmill Wharf',
     par: 3,
-    hint: 'Time the sweep or take the outside lane.',
+    hint: 'Time the sweep or slide on the ice.',
     tee: 0,
     cup: [0, 15.25],
     lane: [
@@ -128,6 +129,7 @@ const layouts: Layout[] = [
     pegs: [],
     wheel: [0, 8.25, 2.62, 9, 3],
     patches: [
+      ['ice', -3.75, 8.32, 0.97, 2.28],
       ['sand', -1.9, 13.4, 0.82, 1.17],
       ['sand', 1.9, 13.4, 0.82, 1.17],
     ],
@@ -140,7 +142,7 @@ const layouts: Layout[] = [
   {
     name: 'Ferry Good',
     par: 3,
-    hint: 'Cross on the moving ferry. Water costs a shot.',
+    hint: 'Time the ferry or skip off the gold ramp.',
     tee: 0,
     cup: [1.9, 15.55],
     lane: [
@@ -153,11 +155,11 @@ const layouts: Layout[] = [
       [17.6, -0.25, 3.65],
     ],
     pegs: [
-      [-1.86, 12.55, 0.62],
+      [-1.17, 12.55, 0.62],
       [2.95, 12.55, 0.55],
     ],
     canal: [7.1, 9.8, 2.87, 1.83],
-    patches: [],
+    patches: [['ramp', -2.5, 5.32, 1.14, 0.86]],
     path: [
       [0, 5.7],
       [-2.42, 5.7],
@@ -169,7 +171,7 @@ const layouts: Layout[] = [
     name: 'Pinball Pier',
     springs: true,
     par: 3,
-    hint: 'Spring buoys bounce. Bank off the rails.',
+    hint: 'Hop the buoys or bank off a rail.',
     tee: 0,
     cup: [-1.85, 16],
     lane: [
@@ -182,13 +184,14 @@ const layouts: Layout[] = [
       [18.1, -3.8, 0.15],
     ],
     pegs: [
-      [0, 5.45, 0.75],
+      [0, 6.65, 0.75],
       [-2.7, 8.7, 0.77],
       [2.7, 8.7, 0.77],
       [0.35, 11.9, 0.81],
       [-3.95, 12.8, 0.49],
     ],
     patches: [
+      ['ramp', 0, 3.05, 1.18, 0.72],
       ['jet', -3.42, 5.55, 0.7, 1.03],
       ['jet', 3.42, 5.55, 0.7, 1.03],
     ],
@@ -291,6 +294,7 @@ const layouts: Layout[] = [
     patches: [
       ['sand', -3.4, 6.65, 0.98, 1.5],
       ['jet', 2.64, 11.9, 1.06, 1.53],
+      ['ramp', -0.68, 4.47, 1.07, 0.73],
     ],
     path: [
       [2.85, 7.2],
@@ -316,6 +320,67 @@ function prepare(q: Layout): Course {
   return { ...q, rails }
 }
 export const courses = layouts.map(prepare)
+// Keep the introductory green stable. A second tide changes the line into
+// each other cup, including the side of a shortcut and the moving obstacles.
+// Both sets are prepared once. Only one bit travels with the current hole.
+const highWater: Course[] = [
+  courses[0],
+  prepare({
+    ...layouts[1], cup: [3.48, 13.97],
+    hint: 'The ice runs fast. Watch the second crab.',
+    pegs: [[0, 6.45, 0.68, 3.34, -1.07], [0, 9.8, 0.55, 3.28, 1.42]],
+    patches: [['ice', 2.56, 7.53, 1.22, 2.45]],
+  }),
+  prepare({
+    ...layouts[2], cup: [-3.09, 15.4],
+    hint: 'Boost up the right or cut through sand.',
+    patches: [
+      ['sand', -1.46, 7.7, 1.71, 2.09],
+      ['jet', 2.16, 5.24, 1.04, 1.42],
+      ['sand', -0.34, 12.26, 1.11, 1.39],
+    ],
+    path: [[2.16, 5.24], [1.22, 9.47], [-2.74, 11.85]],
+  }),
+  prepare({
+    ...layouts[3], cup: [1.46, 15.48],
+    wheel: [0, 8.25, 2.82, -10, 2],
+    patches: [['ice', 3.89, 8.32, 0.96, 2.28], ['sand', -0.74, 12.93, 1.02, 1.31]],
+  }),
+  prepare({
+    ...layouts[4], cup: [0.17, 15.62],
+    canal: [7.1, 9.8, -2.97, 1.71],
+    patches: [['ramp', 2.49, 5.32, 1.14, 0.86]],
+    pegs: [[-2.09, 12.4, 0.64], [1.25, 12.32, 0.63]],
+  }),
+  prepare({
+    ...layouts[5], cup: [-3.34, 15.99],
+    hint: 'Skid right or bank between the springs.',
+    pegs: [[1.15, 5.45, 0.72], [-2.15, 7.46, 0.88], [2.63, 9.27, 0.73], [-0.9, 12.16, 0.89]],
+    patches: [['ice', 3.63, 6.18, 0.81, 2.1], ['jet', -3.17, 10.56, 0.89, 1.36]],
+  }),
+  prepare({
+    ...layouts[6], cup: [-0.82, 16.6],
+    tunnel: [[-3.54, 4.44], [0.27, 13.53]],
+    patches: [['ice', 2.18, 10.56, 1.12, 2.19]],
+  }),
+  prepare({
+    ...layouts[7], cup: [-3.27, 16.5],
+    pegs: [[-2.41, 7.97, 0.61, 1.72, -1.28], [2.57, 11.39, 0.64, 1.53, 1.52]],
+    patches: [['eddy', -1.18, 9.31, 3.36, 4.33], ['jet', 3.71, 8.53, 0.9, 1.19]],
+    hint: 'Skirt the whirlpool or take the jet.',
+  }),
+  prepare({
+    ...layouts[8], cup: [1.87, 18.31],
+    wheel: [-0.6, 7.85, 2.17, 9, 3],
+    patches: [
+      ['ice', 2.99, 7.98, 1.27, 2.46],
+      ['sand', 3.04, 12.25, 1.46, 1.43],
+      ['jet', 0.73, 13.54, 0.87, 1.26],
+    ],
+    hint: 'Skid past the sweep. Cut inside the sand.',
+  }),
+]
+export const courseFor = (d: Pick<GolfState, 'hole' | 'high'>) => (d.high ? highWater : courses)[d.hole]
 export const strokeLimit = 6
 export const holeLimit = 21000
 const grace = 2300,
@@ -366,9 +431,13 @@ export interface Roll {
   spin?: number
   rim?: boolean
   banks?: number
+  /** Height above the local grade and upward speed in metres per second. */
+  loft?: number
+  lift?: number
 }
 export type Contact =
-  'rail' | 'spring' | 'sand' | 'jet' | 'eddy' | 'sweep' | 'tunnel' | 'splash' | 'lip' | 'cup' | 'rest'
+  'rail' | 'spring' | 'sand' | 'jet' | 'eddy' | 'sweep' | 'tunnel' | 'splash' | 'lip' | 'cup' | 'rest' |
+  'ice' | 'ramp' | 'land'
 export interface GolfBall extends Roll {
   /** The card contains only holes that have been scored, including this one when done. */
   card: number[]
@@ -379,11 +448,13 @@ export interface GolfBall extends Roll {
   ready: number
   from?: Point
   spray?: Point
+  impact?: Point
   hit?: Contact
   hitAt?: number
 }
 export interface GolfState {
   hole: number
+  high?: boolean
   start: number
   next: number
   phase: number
@@ -395,10 +466,26 @@ export type Advantage = Pick<Entrant, 'edge' | 'impairment'>
 export function cupRadius(p: Advantage) {
   return 0.535 + 0.053 * p.edge - 0.075 * p.impairment
 }
-export const moving = (b: Roll) => b.vx !== 0 || b.vy !== 0
+export const moving = (b: Roll) => b.vx !== 0 || b.vy !== 0 || b.loft !== undefined
 export const complete = (d: GolfState, b: GolfBall) => b.card.length > d.hole
 export const sum = (card: number[]) => card.reduce((a, b) => a + b, 0)
 export const clock = (d: GolfState, ms: number) => d.phase + Math.max(0, ms - d.start) * 0.001
+// Resolve each dead heat in tee order among the tied seats only. A player
+// with a different score must not change another pair's odds of winning.
+export function drawOrder<T>(d: GolfState, entrants: T[], compare: (a: T, b: T) => number) {
+  const order = entrants.slice().sort(compare)
+  for (let first = 0; first < order.length;) {
+    let end = first + 1
+    while (end < order.length && compare(order[first], order[end]) === 0) end++
+    const shift = d.draw % (end - first)
+    if (shift) {
+      const skipped = order.splice(first, shift)
+      order.splice(end - shift, 0, ...skipped)
+    }
+    first = end
+  }
+  return order
+}
 
 export function velocity(b: Roll, angle: number, power: number, spin: Spin = 0) {
   const v = Math.sqrt(2 * friction * range * power)
@@ -408,6 +495,8 @@ export function velocity(b: Roll, angle: number, power: number, spin: Spin = 0) 
   delete b.boost
   delete b.rim
   delete b.banks
+  delete b.loft
+  delete b.lift
   if (spin) b.spin = spin * 0.19 * v
   else delete b.spin
 }
@@ -464,12 +553,28 @@ function roll(c: Course, b: Roll, t: number, p: Advantage): Contact | undefined 
   const dt = slice * 0.001
   let drag = friction
   for (const [kind, x, y, rx, ry] of c.patches) {
+    if (b.loft !== undefined) break
     const dx = (b.x - x) / rx,
       dy = (b.y - y) / ry
     if (dx * dx + dy * dy > 1) continue
     if (kind === 'sand') {
       drag = 19
       contact = 'sand'
+    } else if (kind === 'ice') {
+      drag = 1.48
+      contact = 'ice'
+    } else if (kind === 'ramp') {
+      // The gold stripe marks the lip. Approaching from the wrong side or
+      // trickling onto the plate still lets the ball roll through normally.
+      if (b.vy >= 6.5 && b.y <= y && b.y + b.vy * dt > y) {
+        b.loft = 0
+        // Aim the spring along the grade of the first three metres it
+        // spans. The ground directly under its lip can still be flat.
+        const grade = (height(c, y + 3) - height(c, y)) / 3
+        b.lift = 1.9 + b.vy * (0.243 + grade)
+        b.vy *= 0.856
+        contact = 'ramp'
+      }
     } else if (kind === 'jet') {
       if (!b.boost) {
         b.boost = true
@@ -483,10 +588,13 @@ function roll(c: Course, b: Roll, t: number, p: Advantage): Contact | undefined 
       contact = 'eddy'
     }
   }
-  b.vy -= slope(c, b.y) * 9.81 * dt
+  const air = b.loft !== undefined
+  const ground = air ? height(c, b.y) : 0
+  if (air) drag = 0.38
+  else b.vy -= slope(c, b.y) * 9.81 * dt
   if (b.spin) {
-    bend(b, b.spin * dt * 0.12)
-    b.spin *= drag > friction ? 0.936 : 0.989
+    bend(b, b.spin * dt * (air ? 0.013 : contact === 'ice' ? 0.028 : 0.12))
+    b.spin *= drag < friction ? 0.998 : drag > friction ? 0.936 : 0.989
     if (Math.abs(b.spin) < 0.008) delete b.spin
   }
   const speed = Math.hypot(b.vx, b.vy)
@@ -495,12 +603,27 @@ function roll(c: Course, b: Roll, t: number, p: Advantage): Contact | undefined 
   b.y += b.vy * (1 + factor) * dt * 0.5
   b.vx *= factor
   b.vy *= factor
+  if (air) {
+    // Integrate in world height. On an uphill green the next bounce comes
+    // sooner, and a ball still in flight can sail over a canal or a cup.
+    const g = 15.2
+    b.loft = ground + b.loft! + (b.lift! - g * dt * 0.5) * dt - height(c, b.y)
+    b.lift = b.lift! - g * dt
+    if (b.loft <= 0) {
+      delete b.loft
+      delete b.lift
+      b.vx *= 0.914
+      b.vy *= 0.914
+      contact = 'land'
+    }
+  }
+  const loft = b.loft ?? 0
 
   const dx = b.x - c.cup[0],
     dy = b.y - c.cup[1],
     radius = cupRadius(p)
   const d2 = dx * dx + dy * dy
-  if (d2 >= radius ** 2) {
+  if (loft || d2 >= radius ** 2) {
     if (b.rim) delete b.rim
   } else if (!b.rim) {
     // A ball clipping the edge spends less time above the hole. Evaluate
@@ -519,12 +642,13 @@ function roll(c: Course, b: Roll, t: number, p: Advantage): Contact | undefined 
   }
   if (
     c.canal &&
+    !loft &&
     b.y > c.canal[0] &&
     b.y < c.canal[1] &&
     (Math.abs(b.x - ferryX(c, t)) > c.canal[3] || !moving(b))
   )
     return 'splash'
-  if (c.tunnel && !b.warped) {
+  if (!loft && c.tunnel && !b.warped) {
     const [entrance, exit] = c.tunnel
     if ((b.x - entrance[0]) ** 2 + (b.y - entrance[1]) ** 2 < 0.79 ** 2) {
       b.x = exit[0]
@@ -536,6 +660,7 @@ function roll(c: Course, b: Roll, t: number, p: Advantage): Contact | undefined 
     }
   }
   for (const peg of c.pegs) {
+    if (loft && loft + height(c, b.y) > height(c, peg[1]) + (peg[3] ? 0.92 : 0.64)) continue
     const x = pegX(peg, t),
       vel = peg[3] ? peg[3] * peg[4]! * Math.cos(t * peg[4]!) : 0
     const spring = c.springs
@@ -551,12 +676,12 @@ function roll(c: Course, b: Roll, t: number, p: Advantage): Contact | undefined 
         dx = Math.cos(a),
         dy = Math.sin(a)
       const h = clamp((b.x - x) * dx + (b.y - y) * dy, 0, r)
-      if (
+      if (loft <= 0.47 &&
         repel(b, b.x - x - h * dx, b.y - y - h * dy, 0.19 + ballRadius, 0.81, -omega * h * dy, omega * h * dx)
       )
         contact = 'sweep'
     }
-    if (repel(b, b.x - x, b.y - y, 0.51 + ballRadius, 0.89)) contact = 'sweep'
+    if (loft <= 0.78 && repel(b, b.x - x, b.y - y, 0.51 + ballRadius, 0.89)) contact = 'sweep'
   }
   for (const a of c.rails) {
     const dx = b.x - a.x,
@@ -572,6 +697,8 @@ function roll(c: Course, b: Roll, t: number, p: Advantage): Contact | undefined 
 
 export type Preview = {
   path: Point[]
+  heights: number[]
+  landing?: Point
   end: Point
   result: Contact
   hit?: Contact
@@ -593,21 +720,28 @@ export function preview(
   const b: Roll = { x: o[0], y: o[1], vx: 0, vy: 0 }
   velocity(b, angle, power, spin)
   const path: Point[] = [o]
+  const heights = [0]
+  let landing: Point | undefined
   let hit: Contact | undefined
   let firstBank: Point | undefined
   for (let n = slice; n <= flight; n += slice) {
+    const airborne = b.loft !== undefined
     const ev = roll(c, b, t + n * 0.001, p)
     const end = ev === 'splash' || ev === 'rest' || ev === 'cup'
     if (plot) {
       const last = path[path.length - 1]
       if (ev === 'rail') firstBank ??= [b.x, b.y]
-      if (end || ev === 'tunnel' || ev === 'rail' || (last[0] - b.x) ** 2 + (last[1] - b.y) ** 2 > 0.39 ** 2)
+      if (airborne && !b.loft) landing ??= [b.x, b.y]
+      if (end || ev === 'tunnel' || ev === 'rail' || ev === 'land' || ev === 'ramp' ||
+        (last[0] - b.x) ** 2 + (last[1] - b.y) ** 2 > 0.39 ** 2) {
         path.push([b.x, b.y])
+        heights.push(b.loft ?? 0)
+      }
     }
-    if (end) return { path, result: ev, end: [b.x, b.y], hit, banks: b.banks ?? 0, firstBank }
+    if (end) return { path, heights, landing, result: ev, end: [b.x, b.y], hit, banks: b.banks ?? 0, firstBank }
     if (ev && (!hit || ev !== 'rail')) hit = ev
   }
-  return { path, end: [b.x, b.y], result: 'rest', hit, banks: b.banks ?? 0, firstBank }
+  return { path, heights, landing, end: [b.x, b.y], result: 'rest', hit, banks: b.banks ?? 0, firstBank }
 }
 
 function shoot(b: GolfBall, m: Match, angle: number, power: number, spin: Spin = 0) {
@@ -617,6 +751,7 @@ function shoot(b: GolfBall, m: Match, angle: number, power: number, spin: Spin =
   delete b.hit
   delete b.hitAt
   delete b.spray
+  delete b.impact
   velocity(b, angle, power, spin)
 }
 
@@ -625,11 +760,13 @@ function finish(d: GolfState, b: GolfBall, m: Match, sunk: boolean, at = m.elaps
   delete b.from
   delete b.rim
   delete b.spin
+  delete b.loft
+  delete b.lift
   b.ms += sunk ? Math.round(at - d.start) : holeLimit + grace
   b.card.push(sunk ? b.shots : strokeLimit + 1)
 }
 function stepBall(d: GolfState, b: GolfBall, p: Entrant, m: Match, dt: number) {
-  const c = courses[d.hole]
+  const c = courseFor(d)
   const since = m.elapsed - b.at
   const first = Math.max(1, 1 + Math.floor((since - dt * 1000 + 0.0001) / slice))
   const last = Math.floor((since + 0.0001) / slice)
@@ -637,9 +774,11 @@ function stepBall(d: GolfState, b: GolfBall, p: Entrant, m: Match, dt: number) {
     const at = b.at + i * slice
     if (at > d.start + holeLimit + grace) break
     const result = roll(c, b, clock(d, at), p)
-    if (result && result !== 'rest' && b.hit !== result) {
+    if (result && result !== 'rest' && (b.hit !== result || (result === 'rail' && at - b.hitAt! > 90))) {
       b.hit = result
       b.hitAt = Math.round(at)
+      if (result === 'cup' || result === 'splash') delete b.impact
+      else b.impact = [Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100]
     }
     if (result === 'cup') {
       finish(d, b, m, true, at)
@@ -653,6 +792,8 @@ function stepBall(d: GolfState, b: GolfBall, p: Entrant, m: Match, dt: number) {
       }
       delete b.from
       delete b.spin
+      delete b.loft
+      delete b.lift
       delete b.rim
       b.vx = b.vy = 0
       b.ready = at + (result === 'splash' ? 575 : 165)
@@ -665,31 +806,51 @@ function stepBall(d: GolfState, b: GolfBall, p: Entrant, m: Match, dt: number) {
 // Plan around the actual cushions and tide, then add a small aiming error.
 // Difficulty changes both the number of bank shots considered and accuracy.
 function caddie(d: GolfState, b: GolfBall, m: Match, p: Entrant) {
-  const c = courses[d.hole],
-    skill = m.difficulty
+  const c = courseFor(d),
+    skill = m.difficulty,
+    role = crewRoles[p.i]
   const tee: Point = [b.x, b.y],
     pin = c.cup
   let best = 1e6,
     angle = 0,
-    power = 0.5
-  const test = (q: Point, turn = 0, gain = 1) => {
+    power = 0.5,
+    cut: Spin = 0
+  const test = (q: Point, turn = 0, gain = 1, spin: Spin = 0) => {
     const dx = q[0] - b.x,
       dy = q[1] - b.y
     const a = Math.atan2(dx, dy) + turn
     const carry = Math.hypot(dx, dy) + 1.7 * (height(c, q[1]) - height(c, b.y))
     const strength = clamp(((carry + 0.95) * gain) / range, 0.015, 1)
-    const shot = preview(c, tee, a, strength, clock(d, m.elapsed), p, false)
+    const shot = preview(c, tee, a, strength, clock(d, m.elapsed), p, false, spin)
     const [x, y] = shot.end
     let cost = Math.hypot(x - pin[0], y - pin[1])
+    // Planners favour open grass over a ricochet. Show-offs take a bank
+    // when it can get them a little closer. Everyone plays the same lie.
+    cost += role.caution * (shot.banks * 0.12 + (shot.hit === 'sweep' ? 0.42 : 0))
     if (shot.result === 'splash') cost += 30
     if (shot.result === 'cup') cost = -1
     if (cost < best) {
       best = cost
       angle = a
       power = strength
+      cut = spin
     }
   }
   test(pin)
+  if (best > 0 && b.y < pin[1] - 3) {
+    for (const [kind, x, y] of c.patches) {
+      if (kind !== 'ramp' || y <= b.y || best < 0) continue
+      const turn = Math.atan2(x - b.x, y - b.y) - Math.atan2(pin[0] - b.x, pin[1] - b.y)
+      test(pin, turn, role.caution > 1.4 ? 0.94 : 1.06)
+    }
+    if (skill > 0) {
+      for (const side of [-1, 1] as const) {
+        if (best < 0) break
+        test(pin, -0.127 * side, 1, side)
+        if (best > 0 && skill === 2) test(pin, -0.235 * side, 1.095, side)
+      }
+    }
+  }
   if (best > 0) {
     for (const q of c.path) {
       if (q[1] > b.y + 0.4) test(q)
@@ -702,12 +863,13 @@ function caddie(d: GolfState, b: GolfBall, m: Match, p: Entrant) {
   }
   const miss = [0.265, 0.159, 0.068][skill]
   const jitter = () => m.random() * 2 - 1
-  shoot(b, m, angle + miss * jitter(), clamp(power * (1 + miss * 0.94 * jitter()), 0.012, 1))
+  shoot(b, m, angle + miss * jitter(), clamp(power * (1 + miss * 0.94 * jitter()), 0.012, 1), cut)
 }
 
 function teeUp(d: GolfState, m: Match) {
   const seats = m.people.filter((p) => p.active).map((p) => p.i)
-  const c = courses[d.hole]
+  d.high = d.hole > 0 && m.random() < 0.5
+  const c = courseFor(d)
   d.next = 0
   d.start = m.elapsed
   d.phase = Math.round(m.random() * 6283) / 1000
@@ -740,14 +902,38 @@ export function canPutt(d: GolfState, b: GolfBall, ms: number) {
   )
 }
 
+const bearingCode = (angle: number) => Math.round(Math.atan2(Math.sin(angle), Math.cos(angle)) * 10000)
+const powerCode = (power: number) => Math.round(clamp(power, 0.01, 1) * 1000)
+// A small difference can turn into a full miss after two banks. Draw the
+// exact bearing and energy that fit in the command sent across the wire.
+export function previewPutt(
+  d: GolfState,
+  i: number,
+  angle: number,
+  power: number,
+  ms: number,
+  p: Advantage,
+  spin: Spin = 0,
+) {
+  const b = d.balls[i]
+  return preview(
+    courseFor(d),
+    [b.x, b.y],
+    bearingCode(angle) / 10000,
+    powerCode(power) / 1000,
+    clock(d, ms),
+    p,
+    true,
+    spin,
+  )
+}
 export function putt(d: GolfState, i: number, angle: number, power: number, spin: Spin = 0) {
-  const a = Math.atan2(Math.sin(angle), Math.cos(angle))
   return [
     'putt',
     d.hole,
     d.balls[i].shots,
-    Math.round(a * 10000),
-    Math.round(clamp(power, 0.01, 1) * 1000),
+    bearingCode(angle),
+    powerCode(power),
     ...(spin ? [spin] : []),
   ].join(' ')
 }
@@ -755,7 +941,9 @@ export function putt(d: GolfState, i: number, angle: number, power: number, spin
 const golf: Competition<GolfState> = {
   duration: courses.length * (holeLimit + grace + changeover + 200),
   init(m) {
-    const d: GolfState = { hole: 0, start: 0, next: 0, phase: 0, draw: Math.floor(m.random() * 6), balls: [] }
+    // 60 is divisible by all possible field sizes. A capture can remove
+    // seats mid-round without introducing an advantage beside an empty tee.
+    const d: GolfState = { hole: 0, start: 0, next: 0, phase: 0, draw: Math.floor(m.random() * 60), balls: [] }
     teeUp(d, m)
     return d
   },
@@ -795,14 +983,15 @@ const golf: Competition<GolfState> = {
       if (age >= holeLimit && (!moving(b) || age >= holeLimit + grace)) finish(d, b, m, false)
       else if (p.bot && !p.locked && canPutt(d, b, m.elapsed)) {
         const lag =
-          (b.shots ? 835 : 1370) + ((p.i * 601 + b.shots * 393 + d.hole * 79) % 1150) - m.difficulty * 140
+          (b.shots ? 835 : 1370) + ((p.i * 601 + b.shots * 393 + d.hole * 79) % 1150) -
+          m.difficulty * 140 + (crewRoles[p.i].react - 1200) * 0.41
         if (m.elapsed - b.ready >= lag) caddie(d, b, m, p)
       }
     }
     if (m.people.every((p) => !p.active || complete(d, d.balls[p.i]))) d.next = m.elapsed + changeover
   },
   rank(d, m) {
-    return m.people
+    const entries = m.people
       .filter((p) => p.active)
       .map(({ i }) => {
         const b = d.balls[i]
@@ -820,15 +1009,10 @@ const golf: Competition<GolfState> = {
           perfect: holes === courses.length && b.card.every((strokes, n) => strokes <= courses[n].par),
         }
       })
-      .sort(
-        (a, b) =>
-          a.score - b.score ||
-          b.holes - a.holes ||
-          b.aces - a.aces ||
-          a.ms - b.ms ||
-          ((a.i + 6 - d.draw) % 6) - ((b.i + 6 - d.draw) % 6),
-      )
-      .map(({ i, score, detail, perfect }) => ({ i, score, detail, perfect }))
+    const order = drawOrder(d, entries, (a, b) =>
+      a.score - b.score || b.holes - a.holes || b.aces - a.aces || a.ms - b.ms,
+    )
+    return order.map(({ i, score, detail, perfect }) => ({ i, score, detail, perfect }))
   },
   view(d) {
     const mm = (v: number) => Math.round(v * 1000) / 1000
@@ -840,6 +1024,8 @@ const golf: Competition<GolfState> = {
         y: mm(b.y),
         vx: mm(b.vx),
         vy: mm(b.vy),
+        loft: b.loft === undefined ? undefined : mm(b.loft),
+        lift: b.lift === undefined ? undefined : mm(b.lift),
         at: Math.round(b.at),
         ready: Math.ceil(b.ready),
         from: undefined,
@@ -847,6 +1033,7 @@ const golf: Competition<GolfState> = {
         rim: undefined,
         card: [...b.card],
         spray: b.spray && [...b.spray],
+        impact: b.impact && [...b.impact],
       })),
     }
   },

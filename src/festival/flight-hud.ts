@@ -1,3 +1,4 @@
+import {keys as gameKeys} from '../bindings'
 import { names, colors } from '../../shared/data'
 import { crossRoads, streets } from '../../shared/blocks'
 import { roadZ } from '../../shared/road'
@@ -330,7 +331,7 @@ function radar(f: Frame, p: Pilot, hits: Mark[], yard: boolean) {
     pointer(c, x, y, 7, p.yaw)
   }
   c.restore()
-  const tag = yard ? 'APRON' : f.touch ? 'MAP' : 'M   MAP'
+  const tag = yard ? 'APRON' : f.touch ? 'MAP' : gameKeys.prompt('M   MAP')
   const chipW = short ? 54 : 62
   panel(c, x, y + r - 3.5, chipW, 21, 6, glass, '#9dc4bf')
   print(c, tag, x, y + r - 3.5, 13, cream)
@@ -441,7 +442,7 @@ function ground(f: Frame, p: Pilot, view: SkyRoute, hits: Mark[], finger: Flight
   if (f.touch) stick(f, finger)
   else {
     panel(c, pad + 102, h - 34, 201, 46, 11, glass, '#fef3')
-    print(c, 'W A S D    WALK', pad + 102, h - 35, 19, cream, 173)
+    print(c, gameKeys.prompt('WASD    WALK'), pad + 102, h - 35, 19, cream, 173)
   }
   const bw = narrow ? 127 : short ? 143 : 196,
     bh = short ? 49 : 59
@@ -451,7 +452,7 @@ function ground(f: Frame, p: Pilot, view: SkyRoute, hits: Mark[], finger: Flight
       ? decoy
         ? 'DISTRACTED'
         : 'REFILL ' + Math.ceil(wait / 1000) + 's'
-      : (f.touch ? '' : 'E   ') + 'DISTRACT'
+      : (f.touch ? '' : gameKeys.prompt('E   ')) + 'DISTRACT'
   prompt(c, hits, 'call', w - pad - bw * 0.5, y, bw, bh, action, wait > 0 ? glass : yellow, narrow ? 18 : 20)
 }
 
@@ -529,7 +530,7 @@ function check(f: Frame, p: Pilot, hits: Mark[]) {
     top + H * 0.821,
     bw,
     short ? 44 : 54,
-    (f.touch ? '' : 'SPACE   ') + 'STAMP',
+    (f.touch ? '' : gameKeys.prompt('SPACE   ')) + 'STAMP',
     cooldown ? glass : good ? mint : yellow,
     narrow || short ? 17 : 22,
   )
@@ -586,7 +587,7 @@ function navigation(f: Frame, p: Pilot, view: SkyRoute, hits: Mark[], finger: Fl
     : assist
       ? f.touch
         ? 'Tap to turn'
-        : 'R   Turn'
+        : gameKeys.prompt('R   Turn')
       : String(heading).padStart(3, '0') + '°'
   print(
     c,
@@ -633,10 +634,10 @@ function navigation(f: Frame, p: Pilot, view: SkyRoute, hits: Mark[], finger: Fl
     note = 'Balloon strike · controls recovering'
     tint = red
   } else if (ready) {
-    note = (f.touch ? 'Tap LAND' : 'Space to land') + ' · ' + actual!.name
+    note = (f.touch ? 'Tap LAND' : gameKeys.prompt('Space to land')) + ' · ' + actual!.name
     tint = mint
   } else if (Math.min(p.x - bounds.west, bounds.east - p.x, p.z - bounds.north, bounds.south - p.z) < 3) {
-    note = f.touch ? 'City limit · tap destination to turn' : 'City limit · press R to turn back'
+    note = f.touch ? 'City limit · tap destination to turn' : gameKeys.prompt('City limit · press R to turn back')
     tint = yellow
   } else if (gap <= range && actual && Math.abs(p.speed) > approachSpeed) {
     note = 'Release to slow down and land'
@@ -699,11 +700,11 @@ function navigation(f: Frame, p: Pilot, view: SkyRoute, hits: Mark[], finger: Fl
     )
   } else {
     const labelSize = short ? 14 : 17
-    label(c, 'W S   FLY     /     A D   TURN', w * 0.123, h - 29, labelSize, cream, w * 0.218)
-    const down = ready ? 'SPACE   LAND' : 'SPACE   DOWN'
+    label(c, gameKeys.prompt('W S   FLY     /     A / D   TURN'), w * 0.123, h - 29, labelSize, cream, w * 0.218)
+    const down = ready ? gameKeys.prompt('SPACE   LAND') : gameKeys.prompt('SPACE   DOWN')
     label(
       c,
-      closing ? 'E   GO AROUND' : 'E   UP     /     ' + down,
+      closing ? gameKeys.prompt('E   GO AROUND') : gameKeys.prompt('E   UP     /     ') + down,
       w * 0.877,
       h - 29,
       labelSize,

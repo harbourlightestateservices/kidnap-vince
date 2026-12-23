@@ -25,6 +25,7 @@
     #navpoint,
     #searchSpot,
     #pocket,
+    #checkin,
     #gauge,
     .vitals,
     #pack
@@ -192,6 +193,9 @@
   font-size: 15px;
   justify-content: start;
   line-height: 1.12;
+}
+#fp.touch #venueHud .roomOptions button > .deskShortcut {
+  display:none;
 }
 #fp #venueHud .roomOptions button > strong {
   color: #6de5d0;

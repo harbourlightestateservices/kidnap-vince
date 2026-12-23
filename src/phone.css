@@ -1,3 +1,5 @@
+/* A changing countdown must not steal an in-progress phone press. */
+#fp #checkin > * { pointer-events:none }
 #fp #checkin,
 #fp #incoming {
   right: max(var(--gap), env(safe-area-inset-right));
@@ -78,6 +80,26 @@
   font-size: 23px;
   font-style: normal;
 }
+#cell .contact em {
+  font: 800 12px 'Nunito Sans', sans-serif;
+  color: #ffe080;
+  white-space: nowrap;
+}
+#fp #cell :is([data-phone^=text],[data-phone=callback]) {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:1px;
+}
+#fp #cell [data-phone] small {
+  text-transform:none;
+  letter-spacing:normal;
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #dcf6ff;
+  margin-top: 2px;
+}
 #cell .contact strong {
   font-size: 18px;
   display: block;
@@ -138,7 +160,7 @@
   @keyframes phoneSlide {
     from {
       opacity: 0;
-      margin-right: -32px;
+      translate: 4px 9px;
     }
   }
   @keyframes phoneBuzz {
@@ -438,4 +460,22 @@
 }
 #fp.arrest #visit {
   display: none;
+}
+
+/* Leave the same column available for switching to the pack, even sideways. */
+#fp #cell {
+ right:calc(max(var(--gap),env(safe-area-inset-right)) + 54px);
+ max-width:calc(100vw - max(var(--gap),env(safe-area-inset-left)) - max(var(--gap),env(safe-area-inset-right)) - 54px);
+ touch-action:pan-y;
+ scroll-padding-block:66px 10px;
+}
+#fp #cell .contact {position:sticky;top:0;z-index:1}
+#fp #cell .contact button { min-width:43px;min-height:43px; }
+#fp #cell .conversation button {min-height:44px;touch-action:pan-y}
+@media(max-width:380px){
+ #fp #cell .contact {gap:6px;padding-inline:6px}
+ #fp #cell .contact i {flex:none; width:32px;height:32px}
+ #fp #cell .contact strong {font-size:16px}
+ #fp #cell .contact small {font-size:10px;letter-spacing:.02em}
+ #fp #cell .conversation {padding:9px;gap:6px}
 }

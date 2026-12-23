@@ -1,13 +1,19 @@
+import { keys, refreshKeyLabels } from './bindings'
 import { photoFrame } from '../shared/album'
 import { photoHud } from './field-camera'
 import { WalkBack, canWalkBack } from '../shared/walkBack'
 import { preference, remember, lookSensitivity } from './preferences'
 import {roadAudio} from './road-audio'
+import { condition } from './road-readout'
+import { jettyAt, jettyTarget, pool } from '../shared/footing'
+import { vaultPath } from '../shared/vault'
+import './road-readout.css'
 import {VisitHud} from './visitHud'
 import {restrooms} from '../shared/city'
 import {attendant,visiting,atDoor,stallX,stallZ,stallBusy} from '../shared/visits'
 import { ShopView,shopOpen } from './shops'
 import { Atlas,atlasOpen,localChart,cityGoal,cityTip,onFootGPS } from './atlas'
+import { streetTarget } from '../shared/streetActs'
 import { place } from '../shared/city'
 import { festivalKey, inFestival } from './festival'
 import { jailTarget } from '../shared/jail'
@@ -18,7 +24,10 @@ import { citizen, neighbour, pillHint } from '../shared/commerce'
 import { impaired, perceivedProp } from '../shared/buzz'
 import { buzzHUD } from './buzz'
 import { closestShop, shops } from '../shared/gifts'
+import { surpriseShot } from './quay-camera'
+import { errandTarget,pickupSites } from '../shared/hunt'
 import { controlRing, ringInput } from '../shared/struggle'
+import {Gallery} from './gallery'
 import { overlayMarkup, standins, updateCheck } from './struggle'
 import { enterMs, searchSpot, spotKey } from '../shared/hiding'
 import { pickupIcon } from './propIcon'
@@ -27,7 +36,7 @@ import { activityHUD, sportCue } from './activities'
 import { axePitch, facingBoard, targetZ } from '../shared/activities'
 import { updateScores } from './podium'
 import './podium.css'
-import { fishRun } from '../shared/charter'
+import { fishRun, releaseLine } from '../shared/charter'
 import { raidHUD } from './raid'
 import { bedroomHUD, bedroomHeading } from './bedrooms'
 import { bedroomTarget } from '../shared/bedrooms'
@@ -46,6 +55,7 @@ import {
 } from '../shared/fleet'
 import { roadAim, roadBlocks, roadZ, boarder } from '../shared/sim'
 import { kartChart, kartGoal } from './kart-hud'
+import { courseAt } from '../shared/circuit-course'
 import {
   pads,
   safePad,
@@ -97,7 +107,7 @@ export function target(w: World, p: Driver, i: number): Point {
   if (w.step === 'road' && (nearVenue(w, p) || (p.seat < 0 && dist(p, entrance(w)) < 33))) return entrance(w)
   if (p.seat < 0 && (w.step === 'road' || (w.step === 'hunt' && i !== 5)))
     return vehicleOf(w, rideOption(w, i)?.seat ?? bestSeat(w, p))
-  if (w.step === 'hunt') return i === 5 ? w.van : w.people[5]
+  if (w.step === 'hunt') return i === 5 ? (errandTarget(w.hunt) ?? w.van) : w.people[5]
   if (w.step === 'squad') return raidTarget(w, i)
   if (w.step === 'meet' && w.chase)
     return i === 5 ? w.people.slice(0, 5).sort((a, b) => dist(p, a) - dist(p, b))[0] : w.people[5]
@@ -132,6 +142,7 @@ export class Controls {
   visits=new VisitHud(this)
   shops=new ShopView(this)
   state?: RoomState
+  gallery = new Gallery()
   me = -1
   yaw = 0
   pitch = 0
@@ -190,8 +201,18 @@ export class Controls {
     public clock: () => number,
     private portraits: Record<string, string>,
   ) {
+    // A shortcut is a temporary interruption to gameplay. Tab navigation,
+    // on the other hand, should return to the launcher when a sheet closes.
+    let shortcut = ''
+    document.addEventListener('game-panel',event=>{
+      shortcut = ''
+      const next=(event as CustomEvent<string>).detail
+      if(next!=='pack')togglePack(false)
+      if(next!=='phone')this.phone.dismiss()
+    })
     const touches = this.touches
-    const can = () => this.active() && !!$('fp') && !$('overlay').textContent
+    const can = () => this.active() && !!$('fp') && !$('overlay').textContent &&
+      !document.hidden && !$('screenRecovery')
     const look = (dx: number, dy: number, touch = false) => {
       const stop = $('fp')?.dataset.activity
       const [yaw, pitch] = touch
@@ -212,81 +233,112 @@ export class Controls {
       if (touch) this.lookAt = performance.now()
     }
     addEventListener('keydown', (e) => {
-      if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock()
+      if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey && can()) {
+        shortcut = ''
+        const dialog = document.querySelector<HTMLElement>('#cell:not([hidden]), #contents:not([hidden])')
+          ?? (!atlasOpen() && !shopOpen() ? $('roomService') : null)
+        if (dialog) {
+          const list = [...dialog.querySelectorAll<HTMLElement>('button:enabled, input:enabled, select:enabled, summary, a[href], [tabindex="0"]')].filter(b => b.tabIndex >= 0 && b.getClientRects().length)
+          const end = list.length - 1
+          if (list.length && (!dialog.contains(document.activeElement) || document.activeElement === list[e.shiftKey ? 0 : end])) {
+            e.preventDefault()
+            list[e.shiftKey ? end : 0].focus()
+          }
+          return
+        }
+      }
+      const code = keys.action(e.code,inFestival(this.state))
+      if (!code || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test((e.target as HTMLElement)?.tagName)) return
+      if (code === 'Escape' && document.pointerLockElement) document.exitPointerLock()
       if (!can() || e.repeat || e.ctrlKey || e.metaKey) return
-      if ((e.code==='Space' || e.code==='Enter') && (e.target as Element)?.closest?.('#contents button, #pocket button')) return
+      if ((e.code==='Space' || e.key==='Enter') && (e.target as Element)?.closest?.('#contents button, #pocket button, #cell button, #inspectMeters, #fp button:focus-visible, #fp summary:focus-visible, #map:focus-visible')) return
       if(shopOpen()){
-        if(['Enter','NumpadEnter','Space','Tab'].includes(e.code))return
-        this.shops.key(e.code)
+        if(['Enter','NumpadEnter','Space','Tab'].includes(code))return
+        this.shops.key(code)
         e.preventDefault()
         return
       }
-      if (!atlasOpen()&&this.visits.key(e.code)){e.preventDefault();return}
+      if (!atlasOpen() && $('cell')?.hidden !== false && $('contents')?.hidden !== false && this.visits.key(code)){e.preventDefault();return}
       if (atlasOpen()){
-       if(e.code==='Escape'||e.code==='KeyM'){this.atlas.close();e.preventDefault()}
+       if(code==='Escape'||code==='KeyM'){this.atlas.close(code==='Escape');e.preventDefault()}
        return
       }
-      if (e.code === 'KeyY' && this.active() && this.state?.world && !inFestival(this.state) &&
+      if (code === 'KeyY' && this.active() && this.state?.world && !inFestival(this.state) &&
           !$('contents')?.matches(':not([hidden])') && !$('cell')?.matches(':not([hidden])') &&
           neighbour(this.state.world, this.state.world.people[this.me])) {
         e.preventDefault()
         this.shops.begin('local:chat')
         return
       }
-      if(e.code==='KeyN' && $('shutter') && !$('shutter').closest('[hidden],:disabled')) {
+      if(code==='KeyN' && $('shutter') && !$('shutter').closest('[hidden],:disabled')) {
         e.preventDefault()
         $('shutter').click()
         return
       }
-      if(e.code==='KeyM'&&this.state?.world?.city&&!inFestival(this.state)){this.atlas.toggle();e.preventDefault();return}
+      if(code==='KeyM'&&this.state?.world?.city&&!inFestival(this.state)){this.atlas.toggle();e.preventDefault();return}
       const timing = controlRing(this.state?.world, this.me)
-      if (timing && (e.code === 'KeyE' || e.code === 'Space')) {
+      if (timing && (code === 'KeyE' || code === 'Space')) {
         e.preventDefault()
         audio()
         this.act(ringInput(timing))
         return
       }
-      if(e.code==='KeyI'&&$('pack')&&!$('pack').hidden){
-        if(!e.repeat)togglePack()
+      if(code==='KeyI'&&$('pack')&&!$('pack').hidden){
+        togglePack()
+        // Closing by hotkey returns the keyboard to the game. Activating
+        // the actual Close button still returns focus to its launcher.
+        if ($('contents').hidden) $('pack').blur()
+        else shortcut='pack'
         e.preventDefault()
         return
       }
       if($('contents')&&!$('contents').hidden){
-        if(e.code==='Escape'){togglePack(false);e.preventDefault();return}
-        const slot=/^(?:Digit|Numpad)([1-4])$/.exec(e.code)
+        if(code==='Escape'){
+          togglePack(false)
+          if(shortcut==='pack'||inFestival(this.state))$('pack').blur()
+          e.preventDefault()
+          return
+        }
+        const slot=/^(?:Digit|Numpad)([1-4])$/.exec(code)
         if(slot){
           if(!e.repeat)$('satchel')?.querySelectorAll<HTMLButtonElement>('[data-role^="bag:"]')[Number(slot[1])-1]?.click()
           e.preventDefault()
           return
         }
       }
-      if (e.code === 'KeyP') {
+      if (code === 'KeyP') {
         e.preventDefault()
         if (this.state?.world?.people[this.me]?.phone?.state === 'call') this.phone.answer()
         else {
           this.phone.toggle()
           this.display()
+          if ($('cell')?.hidden) $('checkin')?.blur()
+          else shortcut='phone'
         }
         return
       }
-      if (e.code === 'Escape' && $('cell') && !$('cell').hidden) {
+      if (code === 'Escape' && $('cell') && !$('cell').hidden) {
         this.phone.toggle()
+        if(shortcut==='phone'||inFestival(this.state))$('checkin')?.blur()
         return
       }
       if(inFestival(this.state)){
-        if(e.code==='Tab'||e.metaKey||e.altKey)return
+        if(code==='Tab'||e.metaKey||e.altKey)return
         e.preventDefault()
         if(!timing&&$('cell')?.hidden&&$('contents')?.hidden){
-          if(e.code==='KeyG'){
+          const focused = document.activeElement
+          if (focused instanceof HTMLButtonElement && $('fp').contains(focused)) focused.blur()
+          const activity = this.state?.world?.festival?.kind
+          if(code==='KeyG' && activity!=='alpine' && activity!=='skate'){
             if(!e.repeat)this.act('item')
             return
           }
-          this.held.add(e.code)
-          festivalKey(e.code,true)
+          this.held.add(code)
+          festivalKey(code,true)
         }
         return
       }
-      if(e.code==='KeyC'){
+      if(code==='KeyC'){
         const p=this.state?.world?.people[this.me]
         if(p&&(p.seat>=0||p.kart>=0)){this.switchView();e.preventDefault();return}
       }
@@ -303,12 +355,12 @@ export class Controls {
       }
       const w = this.state?.world,
         p = w?.people[this.me]
-      if (e.code === 'Space' && w && !w.raid?.pursuit && p && p.seat < 0 && p.kart < 0 && w.step !== 'house')
+      if (code === 'Space' && w && !w.raid?.pursuit && p && p.seat < 0 && p.kart < 0 && w.step !== 'house')
         bind.Space = 'jump'
-      if (bind[e.code]) {
+      if (bind[code]) {
         e.preventDefault()
         audio()
-        this.act(bind[e.code])
+        this.act(bind[code])
         return
       }
       if (
@@ -330,35 +382,40 @@ export class Controls {
           'KeyF',
           'KeyQ',
           'KeyX',
-        ].includes(e.code)
+        ].includes(code)
       ) {
         e.preventDefault()
         audio()
-        this.held.add(e.code)
+        this.held.add(code)
+        if (p?.carry === 6 && !p.work && /^(Key[AD]|Arrow(?:Left|Right))$/.test(code)) this.flush()
         // A quick key press can land between two network samples.
-        if (this.walkBack.running && /^(Key[WASD]|Arrow(?:Up|Down|Left|Right))$/.test(e.code)) {
+        if (this.walkBack.running && /^(Key[WASD]|Arrow(?:Up|Down|Left|Right))$/.test(code)) {
           this.walkBack.cancel()
           this.flush()
         }
-        if (e.code === 'KeyE') this.act()
-        if (e.code === 'KeyR') {
+        if (code === 'KeyE') this.act()
+        if (code === 'KeyR') {
           if (p && (p.seat >= 0 || p.kart >= 0)) this.act('reset')
           else if (!$('searchSpot').hidden && !$('searchSpot').matches(':disabled')) this.act('search')
         }
-        if (e.code === 'KeyH') this.act('honk')
-        if (e.code === 'KeyF') this.act('power')
-        if (e.code === 'KeyX') {
+        if (code === 'KeyH') this.act('honk')
+        if (code === 'KeyF') this.act('power')
+        if (code === 'KeyX') {
           const w = this.state?.world
           const option = w && rideOption(w, this.me)
           if (!e.repeat && w && (this.walkBack.running || (!option && canWalkBack(w,this.me)))) this.act('walkBack')
           else if (!e.repeat && option) this.act(option.id)
         }
-        if (e.code === 'KeyQ') this.face()
+        if (code === 'KeyQ') this.face()
       }
     })
     addEventListener('keyup', (e) => {
-      this.held.delete(e.code)
-      if(inFestival(this.state))festivalKey(e.code,false)
+      const code = keys.action(e.code,inFestival(this.state))
+      if (!code) return
+      this.held.delete(code)
+      const p = this.state?.world?.people[this.me]
+      if (p?.carry === 6 && !p.work && /^(Key[AD]|Arrow(?:Left|Right))$/.test(code)) this.flush()
+      if(inFestival(this.state))festivalKey(code,false)
     })
     const release = () => this.release()
     addEventListener('orientationchange', release)
@@ -377,18 +434,20 @@ export class Controls {
     document.addEventListener('mousemove', (e) => {
       if (can() && document.pointerLockElement) look(e.movementX, e.movementY)
     })
+    let stickTravel = 0
     const steerStick = (dx: number, dy: number) => {
       const fp = $('fp'),
         driving = fp.classList.contains('driving'),
         rail = fp.classList.contains('rail')
       this.axis = stickInput(dx, dy, rail, driving ? prefs.steering : 1)
       if (this.walkBack.running && Math.hypot(...this.axis) > 0.08) this.walkBack.cancel()
-      const span = ($('joystick').offsetWidth - $('stick').offsetWidth) / 2 - 3
+      const span = stickTravel
       $('stick').style.transform = 'translate(' + this.axis[0] * span + 'px,' + -this.axis[1] * span + 'px)'
     }
     const lightStick = (sx: number, sy: number, float = true) => {
       const ring = $('joystick'),
         r = ring.getBoundingClientRect()
+      stickTravel = (ring.offsetWidth - $('stick').offsetWidth) / 2 - 3
       const reserved = Math.max($('partyActions').offsetWidth, $('pedals').offsetWidth, $('use').offsetWidth)
       const edge = Math.min(innerWidth * 0.48, innerWidth - reserved - 21)
       const x = clamp(sx, r.width / 2 + 5, edge - r.width / 2)
@@ -408,7 +467,7 @@ export class Controls {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-role]')
       // The pack scrolls. Only a completed click spends an item or an ability.
       if((e.target as HTMLElement).closest('#contents'))return
-      if (!(e.target as HTMLElement).closest('#pack')) togglePack(false)
+      if (!(e.target as HTMLElement).closest('#pack,#inspectMeters')) togglePack(false)
       let role = el?.dataset.role
       if (!el || !role || el.matches(':disabled') || (e.pointerType === 'mouse' && e.button !== 0)) return
       const finger = e.pointerType !== 'mouse'
@@ -452,12 +511,12 @@ export class Controls {
           r = ring.getBoundingClientRect()
         const railPress = fp.classList.contains('rail') && el.id === 'joystick'
         const centre = r.left + r.width / 2
+        lightStick(e.clientX, e.clientY, !railPress)
         if (railPress && Math.abs(e.clientX - centre) > r.width * 0.26) {
           originX = centre
           steerStick(e.clientX - centre, 0)
           this.flush()
         }
-        lightStick(e.clientX, e.clientY, !railPress)
       }
       // A moving pickup may appear under a thumb. Commit on a tap, and give a
       // drag to movement instead so a swipe cannot take, drop or spend a prop.
@@ -574,6 +633,19 @@ export class Controls {
       if (!e.detail && can()) {
         const choice=(e.target as HTMLElement).closest<HTMLButtonElement>('#pocket button[data-role]')
         if(choice?.dataset.role && !choice.disabled)this.act(choice.dataset.role)
+        const command=(e.target as HTMLElement).closest<HTMLButtonElement>('#use, #rideToggle, #searchSpot, #partyActions button, #checkFace, #aux button[data-role]')
+        if (command && !command.disabled) {
+          const role=command.dataset.role
+          if (role==='centre') this.face()
+          else if (role==='more') {
+            const expanded=$('fp').classList.toggle('expanded')
+            command.setAttribute('aria-expanded',String(expanded))
+          } else if (role==='camera') this.switchView()
+          else if (role==='timing') {
+            const r=controlRing(this.state?.world,this.me)
+            if(r)this.act(ringInput(r))
+          } else if(role) this.act(role==='use'?'':role)
+        }
       }
       const b=(e.target as HTMLElement).closest<HTMLButtonElement>('#contents [data-role]')
       if(b&&!b.disabled&&b.dataset.role){this.act(b.dataset.role);togglePack(false)}
@@ -629,6 +701,10 @@ export class Controls {
   }
   private goal(w: World, p: Driver, i: number) {
     if (w.jail) return jailTarget(w,i)
+    if (p.swimming) {
+      const dock = jettyAt(p)
+      if (dock) return jettyTarget(dock, Math.abs(dock.x - pool.centre) > 1.2 ? pool.lane + 0.35 : pool.stairs)
+    }
     if (p.phone?.state === 'seeking' && !p.phone.paused && !p.gift) return closestShop(p,!!w.city)
     if (this.guideDriver(w, i)) {
       const q = rel(w.van, p)
@@ -654,6 +730,12 @@ export class Controls {
       this.yaw=angle(this.yaw+shot.turn)
       this.pitch=clamp(this.pitch+shot.tilt,-.3,.42)
       if(send)this.flush()
+      return
+    }
+    if (w.step === 'activity' && p.inside && w.stop === 2) {
+      // Level the sights without snapping to a rival or revealing a hidden target.
+      this.pitch = -0.05
+      if (send) this.flush()
       return
     }
     this.yaw = p.seat >= 0 || p.kart >= 0 ? 0 : toward(p, this.goal(w, p, this.me))
@@ -737,6 +819,7 @@ export class Controls {
     }
     if (!s?.world || id!==names[this.me] || s.phase!=='WORLD' || !canWalkBack(s.world,this.me) || !active(s.players[this.me]))
       this.walkBack.cancel()
+    if (s?.runId!==this.state?.runId || this.me!==names.indexOf(id)) this.gallery.reset()
     this.state = s
     this.me = names.indexOf(id)
     if (!s?.world || s.phase !== 'WORLD') {
@@ -757,7 +840,7 @@ export class Controls {
       ? [
           this.me,
           s.lesson?.page,s.lesson?.instance,
-          w.trip,
+          w.step === 'road' ? 'street' : w.trip,
           visiting(w,this.me)?.place,
           !!w.jail,
           !!w.incident,
@@ -787,10 +870,9 @@ export class Controls {
       // Restore the actual aim after check-in, a patrol interruption or a reconnect.
       const here=visiting(w,this.me)
       this.yaw = board ? 0 : (here?.yaw??p?.yaw ?? 0)
-      // Look across the plaza toward the pickup point. Facing the van
-      // before it turns the corner points straight at a shop wall.
+      // The first errand should be in sight before the crew turns the corner.
       if (this.mode === 'watch' && this.me === 5 && w.step === 'hunt' && w.hunt && p)
-        this.yaw = toward(p, w.hunt.bays[0])
+        this.yaw = toward(p, errandTarget(w.hunt) ?? w.hunt.bays[0])
       this.pitch = board ? -0.15 : (here?.pitch??p?.pitch ?? 0)
       if (w.step === 'house' && p?.inside && this.pitch > -0.2) this.pitch = -0.27
       this.mode = mode
@@ -813,22 +895,23 @@ export class Controls {
       this.axis = [0, 0]
       $('ui').innerHTML =
         `<section id="fp" class="${fine ? '' : 'touch'}"><div class="padlook" data-role="look"></div>
- <div id="journey"><small id="where"></small><strong id="task"></strong><div id="goal"></div><div id="jailHint"></div><button id="sideMission" hidden></button></div>
+ <div id="journey"><button type="button" id="objectiveHelp" data-act="guide" aria-label="Help with this objective" aria-haspopup="dialog" title="Help with this objective"></button><small id="where"></small><strong id="task"></strong><div id="goal"></div><div id="jailHint"></div><button id="sideMission" hidden></button></div>
  <div class="vitals"><div id="stats"></div><button data-act="settings" aria-label="Settings">⚙</button></div>
  <canvas id="map" width="300" height="200"></canvas><div id="navpoint"></div>
  <i class="cross"></i><div id="notice" role="status"></div><div id="action"></div><div id="gauge"></div><div id="guide"></div>
  <div id="custody" role="status"><small></small><strong></strong></div>
- <div id="joystick" data-role="joy" aria-label="Move, push to the edge to sprint"><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M45 12L50 7L55 12 M45 88L50 93L55 88"/><path d="M13 44L7 50L13 56 M87 44L93 50L87 56"/></svg><b id="stick"></b></div>
+ <div id="joystick" data-role="joy" role="group" aria-label="Move, push to the edge to sprint"><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M45 12L50 7L55 12 M45 88L50 93L55 88"/><path d="M13 44L7 50L13 56 M87 44L93 50L87 56"/></svg><b id="stick"></b></div>
  <div id="pedals"><button data-role="KeyS" aria-label="Reverse">Rev</button><button data-role="Space">Brake</button><button data-role="KeyW">Go</button></div>
  <div id="partyActions"></div><div id="pocket"></div><div id="struggle" hidden><b></b><div><i></i></div></div>
  <button id="searchSpot" aria-keyshortcuts="R" data-role="search" hidden><kbd>R</kbd><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span id="searchLabel"></span></button>
  <button id="rideToggle" aria-keyshortcuts="X" hidden><kbd>X</kbd><span></span></button>
  ${overlayMarkup}<div id="aux"></div><button id="use" data-role="use"></button><div id="scores"></div></section>`
+      refreshKeyLabels()
     }
-    $('sideMission').onclick=()=>this.atlas.toggle()
+    $('sideMission').onclick=(event)=>this.atlas.toggle(event.detail===0 ? $('sideMission') : undefined)
     const playing = w.step==='activity' && p?.inside && w.goal && [2,4,6,8].includes(w.stop)
     const cue = playing ? sportCue(w.stop,p) : ''
-    const noise = playing ? [w.stop,p?.tag,p?.tries,w.stop===2?p?.extra:''].join('/') :
+    const noise = playing ? [w.stop,p?.tag,p?.tries,w.stop===2?p?.extra:w.stop===8?p?.saddle?.beat:''].join('/') :
       [w.doors.join(), p?.seat, p?.kart, p?.held, w.disco, p?.tag, w.step, w.message].join('/')
     if (w.step==='places' && !$('scores').childElementCount) sound('podium')
     else if (w.step!=='places' && this.lastSound && noise !== this.lastSound && (!playing || cue))
@@ -857,6 +940,8 @@ export class Controls {
     crewStrip(s, this.me, this.portraits)
     updateCheck(s, this.me, $('fp').classList.contains('touch'))
     standins(s, this.me, this.portraits)
+    $('fp').classList.toggle('watch', !this.active())
+    this.gallery.draw(s,this.me,this.clock(),!this.active())
     const age = arrestAge(w.people[this.me], this.clock())
     const touch = $('fp').classList.contains('touch')
     $('fp').classList.toggle('arrest', age >= 0)
@@ -879,18 +964,23 @@ export class Controls {
       }
       return
     }
-    const i = this.active() ? this.me : w.jail?.leader??Math.max(0, s.players.findIndex(active)),
+    const i = this.gallery.subject(s,this.me),
       p = w.people[i]
     if(inFestival(s)){
       this.use=''
-      this.phone.update(w,i,this.clock(),this.active())
+      this.phone.update(w,i,this.clock(),this.active(),s.players[i].silent)
       crewHUD(s,w,i,this.clock(),touch,this.active())
       buzzHUD(w,this.active()?i:-1,this.clock())
       return
     }
     const interactionReady =
       !w.incident || (this.clock() >= p.stamp && (p.seat >= 0 || this.clock() >= w.incident.ready))
-    const a = this.active() && interactionReady ? action(w, i, s) : undefined,
+    // Leave a passer-by on the secondary Talk button during the errand
+    // and the surprise. The central action must stay on the pickup.
+    const available = this.active() && interactionReady ? action(w, i, s) : undefined
+    const backgroundTalk = available?.id==='local:chat' &&
+      ((i===5 && w.step==='hunt' && errandTarget(w.hunt)) || surpriseShot(w,i,this.clock(),prefs.motion))
+    const a = backgroundTalk ? undefined : available,
       car = vehicleOf(w, p.seat),
       fleetId = vehicleIndex(w, p.seat),
       pursuit = p.seat < 0 && w.raid?.pursuit?.kind === 'road' ? undefined : w.raid?.pursuit,
@@ -935,14 +1025,14 @@ export class Controls {
             ? p.seat >= 0
               ? 'Step out'
               : p.kart >= 0
-                ? 'On the grid'
+                ? courseAt(w).name + ' · Grid'
                 : p.z < -23
                   ? 'Enter Harbour Karts'
                   : 'Choose a kart'
             : w.step === 'race'
               ? p.finish
                 ? 'Race finished'
-                : 'Harbour Circuit'
+                : courseAt(w).name
               : w.step === 'places'
                 ? 'Race results'
                 : 'Harbour Circuit'
@@ -1029,11 +1119,12 @@ export class Controls {
     }
     $('fp').classList.toggle('hunting', w.step === 'hunt' && !w.incident)
     if (w.step === 'hunt' && !w.incident) {
+      const errand = i===5 && errandTarget(w.hunt)
       const parked = w.hunt?.parked[fleetId],
         parking = w.hunt?.pulling[fleetId]
       head =
         i === 5
-          ? 'Watch for the crew'
+          ? errand ? pickupSites[s.scene].prompt : 'Watch for the crew'
           : p.seat < 0
             ? 'Regroup at the curb'
             : parked
@@ -1043,7 +1134,8 @@ export class Controls {
                 : 'Find Vince'
       tip =
         i === 5
-          ? 'Stay near the plaza · ' + Math.round(dist(w.van, p)) + ' m away'
+          ? errand ? w.hunt!.collected + '/3 for Rush · Crew ' + Math.round(dist(w.van,p)) + ' m'
+            : (w.hunt?.collected === 3 ? 'Rush earned' : scenes[s.scene]) + ' · Crew ' + Math.round(dist(w.van, p)) + ' m'
           : p.seat < 0
             ? 'Waiting for the crew'
             : parked
@@ -1087,7 +1179,11 @@ export class Controls {
                 : 'Find a teal alley or break sight'
             : hide
               ? hide.inside
-                ? 'Look around · keep quiet'
+                ? hide.opened !== undefined || hide.exit !== undefined
+                  ? 'Run and break sight'
+                  : hide.officer !== undefined
+                    ? 'They’re checking your cover'
+                    : 'Look around · keep quiet'
                 : 'Move to leave cover'
               : 'Green glow · hide or run'
     }
@@ -1127,6 +1223,8 @@ export class Controls {
         ? (touch ? 'Tap ' : 'Press X to ') + (touch ? ride.label : ride.label.toLowerCase())
         : 'Follow the marker · ' + Math.ceil(dist(p, t)) + ' m'
     }
+    const dock = onRoad && w.step === 'road' && jettyAt(p)
+    const vault = onRoad && w.step === 'road' && !p.lift && !!vaultPath(w, p, p.yaw)
     const missed = w.step === 'activity' && w.goal && !p.inside
     const recovering = this.active() && w.step === 'house' && me.stirred
     if (missed) {
@@ -1158,10 +1256,18 @@ export class Controls {
       if(a?.id==='enterVenue'){
        head=a.label
        tip=(touch?'Tap Enter':'Press E')+' to bring everyone in'
+      } else if (dock && dock.d > 0.75) {
+        head = p.swimming ? 'Swimming' : 'Swim pier'
+        tip = p.swimming
+          ? (touch ? 'Tap Aim' : 'Press Q') + ' to face the steps'
+          : dock.d > pool.stairs ? 'Walk up the steps to climb out' : 'Follow the rails down to the water'
       }else if(p.seat<0){
        const next=onFootGPS(w,p),near=dist(p,selected)<34
        head=near||next?selected.name:'On foot'
        tip=ride?.id.startsWith('board')?'Board or keep exploring':near?'Walk to the door · '+Math.round(dist(p,selected))+' m':next?'Follow GPS · hail a taxi on the map':'Follow the arrow to your ride'
+       const local = streetTarget(w, this.me)
+       if (local && near) tip = 'Meet ' + local.who.name + ' outside · ' + Math.round(dist(p, local)) + ' m'
+       if (vault) tip = touch ? 'Tap Vault to climb over' : 'Press Space to vault'
       }else{
        head=selected.name
        tip=cityTip(w,p,car.yaw)
@@ -1169,6 +1275,7 @@ export class Controls {
     }
     if(w.city?.receipt&&w.city.receipt.until>now&&w.step==='return')tip=w.city.receipt.rewards[i]+' · '+aboard
     const set = (id: string, v: string) => {
+      if (!touch && (id==='goal'||id==='guide'||id==='action'||id==='use')) v=keys.prompt(v)
       const el = $(id)
       if (el && el.textContent !== v) el.textContent = v
     }
@@ -1180,7 +1287,7 @@ export class Controls {
             (w.step === 'hunt' || w.step === 'meet' || w.openingAlert
               ? 'STAG DAY'
               : w.city
-                ? w.step==='house'?'HOME':w.city.done.length+' / '+w.city.target+' DONE  ·  $'+(s.players[i].cash??0)
+                ? w.step==='house'?'HOME':w.city.done.length+'/'+w.city.target+' DONE'
               : w.stop === 9
                 ? 'HOME'
                 : w.stop % 2
@@ -1242,7 +1349,7 @@ export class Controls {
     }
     set('task', head)
     set('goal', tip)
-    this.phone.update(w, i, now, this.active())
+    this.phone.update(w, i, now, this.active(), s.players[i].silent)
     const spoken = crewHUD(s, w, i, now, touch, this.active())
     if(p.seat>=0&&!w.jail&&!w.incident&&(w.step==='hunt'||w.step==='road'||pursuit?.kind==='road')) roadAudio(car,w.ride??0)
     const hit = racing ? p : car
@@ -1268,14 +1375,19 @@ export class Controls {
       (!p.inside || w.stop === 2) &&
       this.active()
     $('joystick').classList.toggle('canRun', !!canRun)
+    $('joystick').classList.toggle('swim', !!p.swimming)
     const stickLabel = p.inside && w.step === 'activity' && w.stop === 4 ? 'Step within your throwing lane'
-      : p.inside && w.step === 'activity' && w.stop === 6 ? 'Steer your rod left or right'
+      : p.inside && w.step === 'activity' && w.stop === 6 ? p.work ? 'Steer your rod left or right' : 'Choose a lure, left or right'
       : p.inside && w.step === 'activity' && w.stop === 8 ? 'Lean to stay balanced'
+      : p.swimming ? 'Swim, push to the edge to kick faster'
       : vehicle ? 'Steer' : canRun ? 'Move, push to the edge to sprint' : 'Move'
     if ($('joystick').getAttribute('aria-label') !== stickLabel) $('joystick').setAttribute('aria-label', stickLabel)
     $('joystick').classList.toggle('running', !!canRun && Math.hypot(...this.axis) >= 0.96)
     const watching = w.watch && w.watch.until > now && w.step !== 'squad' ? w.watch.warning : ''
-    const news = watching || (w.voice?.alert && spoken) || (now < w.until ? w.message : '') || spoken
+    const message = i===5 && w.step==='hunt' && w.message==='Vince spotted • follow his live marker'
+      ? errandTarget(w.hunt) ? (touch ? 'Tap Aim, then walk to the marker' : keys.prompt('Press Q to face the next marker')) : 'The crew is on the way'
+      : w.message
+    const news = watching || (w.voice?.alert && spoken) || (now < w.until ? message : '') || spoken
     if (recovering && news) {
       this.deferredNotice = news
       this.deferredUntil = now + 2600
@@ -1299,7 +1411,7 @@ export class Controls {
     }
     if (a?.id==='cast') {
       if(p.work&&now<p.until)a.label='Wait for a bite'
-      else if(p.work&&p.energy>=.732)a.label='Release!'
+      else if(p.work&&releaseLine(p.energy, fishRun(p, now)))a.label='Release!'
       else if(!p.work&&now<p.until)a.label='Resetting…'
       else if(!p.work&&-Math.cos(this.yaw)<.52)a.label='Face the water'
     }
@@ -1366,18 +1478,25 @@ export class Controls {
       !this.active()
         ? 'Spectating ' + names[i]
         : p.kart >= 0 && w.step === 'grid'
-          ? launching ? 'Hold W to launch    A / D Steer    Space Brake    C Mirror'
+          ? launching ? 'Hold W to launch    A / D Steer    Narrow gold pads give a longer boost'
             : 'Wait for green    E Step out    C Mirror    Stay on the gas through bends to charge a drift'
         : racing && p.finish
           ? 'Chequered flag    C Mirror    Waiting for the pack'
         : vehicle
-          ? 'W / S Drive     A / D Steer     Space Brake     R Reset     Q Centre     C Mirror'
+          ? 'W / S Drive     A / D Steer     Space Brake' + (w.step === 'road' ? ' / drift' : '') +
+            '     R Reset     Q Centre     C Mirror'
           : p.seat >= 0
             ? w.step === 'road'
               ? 'Drag to look   ·   H   Squeak   ·   Q   Centre   ·   C   Mirror'
               : 'Look around   ·   E   Step out   ·   Q   Face forward'
-            : 'WASD Move   ·   Shift Sprint   ·   Q Aim   ·   E Use   ·   Space Jump   ·   J Punch   ·   C Crouch   ·   Z Lie down',
+            : p.swimming
+              ? 'WASD Swim   ·   Shift Swim faster   ·   Q Face steps   ·   Space Stroke'
+              : 'WASD Move   ·   Shift Sprint   ·   Q Aim   ·   E Use   ·   Space ' + (vault ? 'Vault' : 'Jump') +
+                '   ·   J Punch   ·   C Crouch   ·   Z Lie down',
     )
+    const riding = p.seat >= 0 && !w.incident && !w.jail && (drive || w.step === 'road' || w.step === 'hunt')
+    if (riding && !drive && car.damage) set('gauge', Math.round(Math.abs(car.speed) * 3.6) + ' km/h')
+    condition($('gauge'), riding ? car : undefined, drive && !w.raid && this.active(), touch)
     $('fp').classList.toggle('driving', vehicle)
     $('fp').classList.toggle('large', prefs.bigButtons)
     $('fp').classList.toggle('seated', p.seat >= 0 || p.kart >= 0)
@@ -1386,7 +1505,6 @@ export class Controls {
       vehicle || (p.inside && w.step === 'activity' && [5, 6, 7].includes(w.stop)),
     )
     $('fp').classList.toggle('chasing', !!chase && i !== 5 && this.active())
-    $('fp').classList.toggle('watch', !this.active())
     activityHUD(w, s, i, now, touch, i === this.me ? this : p)
     if (w.step === 'squad')
       set(
@@ -1398,7 +1516,9 @@ export class Controls {
               : 'E  Duck    P  Phone'
             : 'W / S  Throttle   A / D  Steer   Space  Brake   ·   Stay ahead of SWAT'
           : hide?.inside
-            ? 'Look around    E  Exit    P  Phone'
+            ? hide.opened !== undefined || hide.exit !== undefined
+              ? 'WASD  Move    Shift  Sprint    Break their line of sight'
+              : 'Look around    E  Exit    P  Phone'
             : 'C  Crouch    Z  Lie down    E  Hide    Run to break sight',
       )
     if (chase && i === 5 && !touch)
@@ -1434,7 +1554,7 @@ export class Controls {
         ? '<button data-role="power" title="' +
           ['Clear Brain Freeze', 'Slower detection', 'Save yourself on a miss'][choice] +
           '">' +
-          (touch ? 'Use ' : 'F · ') +
+          (touch ? 'Use ' : keys.label('KeyF')+' · ') +
           ['Water', 'Warmers', 'Chicken'][choice] +
           '</button>'
         : ''
@@ -1455,14 +1575,18 @@ export class Controls {
               ? ''
               : w.step === 'squad'
                 ? (hide ? '' : crouch) + prone
-                : button('jump', 'Jump') +
+                : p.swimming ? button('jump', 'Stroke') : button('jump', vault ? 'Vault' : 'Jump') +
                   moves +
                   '<div>' +
                   crouch +
                   prone +
                   button('punch', 'Punch') +
                   '</div>')
-    if ($('partyActions').innerHTML !== actions) $('partyActions').innerHTML = actions
+    const movesBar = $('partyActions')
+    if (movesBar.dataset.content !== actions) {
+      movesBar.innerHTML = actions
+      movesBar.dataset.content = actions
+    }
     const tags: string[] = []
     const timed = (end: number | undefined, text: string) => {
       if (end && end > now) tags.push(text + ' ' + Math.ceil((end - now) / 1000) + 's')
@@ -1471,13 +1595,13 @@ export class Controls {
     timed(p.boostUntil, 'Boost')
     timed(p.hiddenUntil, 'Hidden')
     timed(p.wobbleUntil, 'Wobble')
-    timed(w.scanUntil, 'Red = reporting')
+    timed(w.scanUntil, w.raid?'Patrol paths':'Red = reporting')
     if (me.status) tags.push(me.status)
     if (i === 5 && p.escapes) tags.push(p.escapes + ' escapes')
     if (p.flairUntil && p.flairUntil > now && p.flair) tags.push(p.flair)
     const stash = p.seat >= 0 && p.held < 0 ? w.loot.find((l) => l.who === -2) : undefined
     const person = a?.id !== 'local:chat' && w.city && neighbour(w, p)
-    const talk = person ? button('local:chat', (touch ? '' : 'Y · ') + 'Talk to ' + citizen(w, person).name) : ''
+    const talk = person ? button('local:chat', (touch ? '' : keys.label('KeyY')+' · ') + 'Talk to ' + citizen(w, person).name) : ''
     const pocket =
       !this.active() || w.incident || w.jail || w.step === 'places'
         ? ''
@@ -1487,19 +1611,19 @@ export class Controls {
           (p.held >= 0
             ? button(
                 'item',
-                (touch ? '' : 'G · ') +
+                (touch ? '' : keys.label('KeyG')+' · ') +
                   (p.held===35?'Use · ':'') + pickupIcon(perceivedProp(p, p.held)) +
                   ' ' +
                   props[perceivedProp(p, p.held)] +
                   '<small>' +
                   ((p.held===35 && pillHint(s,i)) || effectText(perceivedProp(p, p.held), p.buzz?.doses)) +
                   '</small>',
-              ) + (p.seat < 0 && !p.inside && !here && p.kart < 0 ? button('drop', touch ? 'Drop' : 'V · Drop') : '')
+              ) + (p.seat < 0 && !p.inside && !here && p.kart < 0 ? button('drop', touch ? 'Drop' : keys.label('KeyV')+' · Drop') : '')
             : '') +
           (stash
-            ? button('stash', (touch ? 'Take ' : 'T · Take ') + props[perceivedProp(p, stash.id)])
+            ? button('stash', (touch ? 'Take ' : keys.label('KeyT')+' · Take ') + props[perceivedProp(p, stash.id)])
             : '') +
-          (p.charges ? button('burst', (touch ? '' : 'B · ') + 'Rush ×' + p.charges) : '')
+          (p.charges ? button('burst', (touch ? '' : keys.label('KeyB')+' · ') + 'Rush ×' + p.charges) : '')
     // Compare source strings. DOM serialization escapes '&' in effect text and
     // replacing the button on every server tick interrupts a finger mid-tap.
     const inventory = $('pocket')
@@ -1543,7 +1667,8 @@ export class Controls {
       (p.inside && w.step !== 'house') ||
       (w.step === 'hunt' &&
         !w.incident &&
-        (i === 5 || (!onRoad && (!!w.hunt?.parked[fleetId] || !!w.hunt?.pulling[fleetId])))) ||
+        (i === 5 ? !errandTarget(w.hunt) || !!a?.id.startsWith('errand:') :
+          (!onRoad && (!!w.hunt?.parked[fleetId] || !!w.hunt?.pulling[fleetId])))) ||
       (!!a && w.step !== 'hunt' && w.step !== 'road' && !(focusGrab && !reach)) ||
       w.step === 'places' ||
       (p.seat >= 0 && w.step !== 'road' && w.step !== 'hunt') ||
@@ -1553,21 +1678,23 @@ export class Controls {
     if(w.city?.job?.target&&w.step==='road'&&!w.jail&&!w.incident)n.hidden=false
     if (this.active() && shopping) n.hidden = !!a?.id.startsWith('buy:')
     if (p.phone && ['visit', 'thanks', 'home'].includes(p.phone.state)) n.hidden = true
-    n.style.left = clamp(50 + diff * 49, w.step === 'hunt' ? 20 : 13, w.step === 'hunt' ? 80 : 87) + '%'
+    const markerX = clamp(50 + diff * 49, w.step === 'hunt' ? 20 : 13, w.step === 'hunt' ? 80 : 87) + '%'
+    n.style.left = w.step === 'road'
+      ? 'clamp(var(--route-left, 66px), ' + markerX + ', calc(100% - var(--route-right, 66px)))'
+      : markerX
     set(
       'navpoint',
       (diff < -0.68 ? '◀ ' : diff > 0.68 ? '▶ ' : '◆ ') +
-        (shopping
+        (p.swimming ? 'STEPS  ' : shopping
           ? 'GIFT  '
           : walkingIn
             ? 'ENTER  '
             : onRoad
               ? w.city&&w.step==='road'&&onFootGPS(w,p)?'GPS  ':'RIDE  '
               : w.step === 'hunt' && !w.incident
-                ? 'VINCE  '
+                ? i===5?'NEXT  ':'VINCE  '
                 : '') +
-        Math.round(dist(p, t)) +
-        ' m',
+        (dist(p,t)<.5?'Here':Math.round(dist(p, t)) + ' m'),
     )
     if (!w.raid && !(w.step === 'house' && p.inside)) this.map(w, p, t, y, now)
     bedroomHUD(w, i, touch, y)
@@ -1605,8 +1732,9 @@ export class Controls {
       line(routeToVince, '#4e697a', 13)
       line(routeToVince, '#ffd04c', 1.6)
       for (const v of w.fleet!) dot(v, '#fff1da', 3.2 / scale)
-      dot(w.people[5], '#261b02', 10 / scale)
-      dot(w.people[5], '#ffd04c', 7 / scale)
+      const errand=this.me===5 && errandTarget(w.hunt)
+      dot(errand||w.people[5], '#261b02', 10 / scale)
+      dot(errand||w.people[5], '#ffd04c', 7 / scale)
       c.translate(p.x, p.z)
       c.scale(4 / scale, 4 / scale)
       c.translate(-p.x, -p.z)

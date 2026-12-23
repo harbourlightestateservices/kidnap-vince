@@ -3,6 +3,25 @@ import { Vector3, PerspectiveCamera } from 'three'
 import { StreetPerson } from '../src/street-people'
 import { DialogueCamera, speechLevel, expression } from '../src/dialogue'
 
+it('frames a speaker after a slow first mobile frame without clipping their face behind a post', () => {
+  const cam = new PerspectiveCamera(83, 390 / 844, 0.025, 170)
+  const follow = new DialogueCamera()
+  cam.position.set(0, 1.7, 0)
+  cam.rotation.set(-0.04, 0.15, 0, 'YXZ')
+  const person = { id: 1200, x: 2.3, z: -0.6, eye: 1.74, bottom: true, edge: 0.4,
+    story: false, artist: false, openedMs: 560 }
+  // World caps animation dt to protect physics even when a GPU upload or
+  // app switch delayed the frame. The reply panel is already fully open.
+  follow.follow(cam, person, 110, false)
+  cam.updateMatrixWorld()
+  const point = new Vector3(person.x, person.eye, person.z)
+  const eyes = point.clone().project(cam)
+  expect(eyes.x).toBeCloseTo(0, 2)
+  expect((1 - eyes.y) / 2).toBeLessThan(person.edge - 0.08)
+  expect(eyes.z).toBeGreaterThan(-1)
+  expect(point.lerp(cam.position, 0.35).project(cam).z).toBeLessThan(-1)
+})
+
 it('links speech to the playing sample and leaves silences closed', () => {
   const s = new Float32Array(44100)
   for (let i = 0; i < 20000; i++) s[i] = 0.12 * Math.sin(i * 0.15)

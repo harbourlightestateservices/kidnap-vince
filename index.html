@@ -5,6 +5,7 @@
     <title>Kidnap Vince Simulator</title>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#132c40" />
+    <style>@keyframes slowBootHint { from { visibility:hidden } to { visibility:visible } }</style>
     <link rel="icon" type="image/svg+xml" href="/mark.svg" />
     <link rel="apple-touch-icon" href="/crew-192.png" />
     <link rel="manifest" href="/game.webmanifest" />
@@ -12,7 +13,39 @@
   <body>
     <canvas id="world" aria-hidden="true"></canvas>
     <div id="veil"></div>
-    <main id="ui"></main>
+    <main id="ui">
+      <div id="harbourStart" style="position:fixed;inset:0;z-index:5;display:grid;place-content:center;text-align:center;justify-items:center;background:#102b40;color:#fff7df;font:700 15px/1.3 system-ui,sans-serif">
+        <svg viewBox="0 0 448 164" width="340" style="width:min(82vw,72vh,440px);height:auto" aria-hidden="true">
+          <defs>
+            <linearGradient id="morningSea" x1="0" y1="0" x2="0" y2="1">
+              <stop stop-color="#ffe97e"/><stop offset="1" stop-color="#fb7258"/>
+            </linearGradient>
+          </defs>
+          <circle cx="217" cy="93" r="87" fill="url(#morningSea)"/>
+          <path d="M72 53h93m-9 19h64M299 45h73" fill="none" stroke="#fff3d9" opacity=".7" stroke-width="3" stroke-linecap="round"/>
+          <path d="M8 118l54-19 16 3 43-19 35 4 42 15 34-11 21-6 12 4 28-21 44 24 35 3 65 27z" fill="#2d6478"/>
+          <path d="M31 120v-9h44V91l14-8 14 8v15h17V89h15v-8h19v25h8V95h16v9h17v10h59v-11h24v-8h18V84h19V74h8v30h22V94l12-6 13 6v10h25v18H31" fill="#193d54"/>
+          <path d="M130 96h4m6-5h5m-5 7h5m24 5h3m131-10h5m-5 9h5m44-3h5M83 95h6" stroke="#ffce43" stroke-width="4"/>
+          <g stroke="#102b40" stroke-width="3.4" stroke-linejoin="round">
+            <path d="m327 112 6-58h14l6 58" fill="#fff7de"/>
+            <path d="m332 65-2 18h20l-2-18" fill="#f36352" stroke="none"/>
+            <path d="M333 52V39h14v13" fill="#ffce43"/>
+            <path d="m329 38 11-7 11 7zm0 14h22v4h-22z" fill="#f36352"/>
+            <path d="m226 67 4 22h28l9 25H153V92l16-23z" fill="#f35e4c"/>
+            <path d="M163 90l10-15h18v15zm33-15h23l2 15h-25z" fill="#63daca"/>
+            <path d="M161 101h99" stroke="#ffce43" stroke-width="5"/>
+            <circle cx="182" cy="112" r="11" fill="#ffefc5"/><circle cx="240" cy="112" r="11" fill="#ffefc5"/>
+            <path d="M92 38q10-2 16 5 4-8 16-9m130 9q6-1 11 3 4-6 10-5" fill="none" stroke="#fff7df" stroke-linecap="round"/>
+          </g>
+          <path d="M5 119h438v45H5z" fill="#102b40"/>
+          <path d="M23 121h400m-363 9h66m202 2h60m-301 8h64m127 6h43m-124 8h34" fill="none" stroke="#5fdac6" stroke-width="4" stroke-linecap="round"/>
+          <path d="M146 131h122m-86 11h52m-11-6h48" stroke="#ffbe59" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+        <strong style="font-size:clamp(18px,4.3vmin,28px);letter-spacing:.135em">BACHELOR PARTY</strong>
+        <span role="status" style="margin-top:6px;color:#a6d5dc">Opening Gull Harbour…</span>
+        <a style="color:#fff5d7;font-weight:600;font-size:14px;padding:12px;animation:slowBootHint 0s 12s both" href="">Taking too long? Reload</a>
+      </div>
+    </main>
     <div id="overlay"></div>
     <div role="status" id="toast"></div>
     <div id="reconnect" role="alert"></div>

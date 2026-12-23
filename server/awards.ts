@@ -132,14 +132,15 @@ export function settle(t: Street, k: number, f: Festival, rows: Standing[]) {
   }
   if (!c.visited.includes(k)) c.visited.push(k)
   const before = s.sus
-  game.log(q.game + ' · ' + updates.length + ' playing', alerts - gain)
+  const clock = gain ? Math.min(t.side.claimClock(f), Math.max(0, Math.floor(before - gain))) : 0
+  game.log(q.game + ' · ' + updates.length + ' playing', alerts - gain - clock)
   const diff = s.sus - before,
     status = diff
       ? (diff > 0 ? '+' : '−') + Math.abs(diff) + ' Group Sus'
       : gain && before === 0
         ? 'Group Sus already at 0'
         : 'Group Sus unchanged',
-    text = gold > 1 ? gold + ' gold · ' + status : status
+    text = (gold > 1 ? gold + ' gold · ' : '') + status + (clock ? ' · ' + clock + ' from clock' : '')
   // Friends in a different part of town also see where the change came from.
   if (diff && (q.kind === 'sport' || q.kind === 'break')) {
     for (const [i, player] of s.players.entries())

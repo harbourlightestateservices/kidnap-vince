@@ -108,6 +108,10 @@ class Glow {
       }),
       size,
     )
+    // Three only defines instanceColor in shaders if a colour buffer is
+    // present at compile time. The lobby precompiles even unlit street lamps.
+    this.layer.instanceColor = new T.InstancedBufferAttribute(new Float32Array(size * 3), 3)
+    this.layer.instanceColor.setUsage(T.DynamicDrawUsage)
     this.layer.instanceMatrix.setUsage(T.DynamicDrawUsage)
     this.layer.frustumCulled = false
     this.layer.visible = false

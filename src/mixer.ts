@@ -1,3 +1,4 @@
+import { SceneAudio, sceneSounds } from './scene-audio'
 import { type Timbre, renderSound, rootNote, sampleRate } from './instruments'
 import { mixScene, scoreStep, tempos, type Mix, type Style } from './soundtrack'
 import type { RoomState } from '../shared/data'
@@ -34,6 +35,7 @@ export class HarbourMix {
   private random = 157412
   private count = 0
   private lowpass: BiquadFilterNode
+  private location: SceneAudio
   private lastTime = 0
   private send: GainNode
   private stops: AudioBufferSourceNode[] = []
@@ -75,6 +77,7 @@ export class HarbourMix {
     this.lowpass.frequency.value = 16400
     this.environment = ctx.createGain()
     this.environment.connect(this.lowpass).connect(this.bus.ambience)
+    this.location = new SceneAudio(ctx, this.environment, this.bus.effects)
     this.hiss('wind', 'bandpass', 480, 0.56, 0.89)
     this.hiss('traffic', 'lowpass', 193, 0.48, 0.69)
     this.hiss('rain', 'highpass', 2300, 0.31, 1.13)
@@ -92,6 +95,7 @@ export class HarbourMix {
     for (const n of channels)
       this.set(this.bus[n].gain, bounds(Number(this.levels[n]) || 0, 0, 100) / 100, 0.018)
     if (hidden || this.levels.muted) {
+      this.location.silence()
       this.nextBeat = 0
       this.last = undefined
       this.walked = 0
@@ -294,7 +298,7 @@ export class HarbourMix {
       for (let k = 0; k < 5; k++)
         this.hit('clap', 52 + this.randomValue() * 10, 0.053, Math.sin(k) * 0.62, now + 0.09 * k, 0.3)
   }
-  tick(s: RoomState | null, i: number, overlay = false) {
+  tick(s: RoomState | null, i: number, overlay = false, clock = 0) {
     const now = this.ctx.currentTime
     if (this.levels.muted || now < this.nextFrame) return
     this.nextFrame = now + 0.043
@@ -302,12 +306,23 @@ export class HarbourMix {
     m.duck ||= overlay || this.focusUntil > now
     this.set(this.score.gain, m.duck ? 0.21 : m.hidden ? 0.39 : m.style === 'hush' ? 0.66 : 1, 0.083)
     this.set(this.environment.gain, m.duck ? 0.31 : 1, 0.122)
+    const layers = sceneSounds(s, i, clock, m)
+    if (!this.levels.ambience) delete layers.waterline
+    if (!this.levels.effects) {
+      delete layers.cab
+      delete layers.response
+    }
+    const celebrating = s?.phase === 'WEDDING' || (s?.phase === 'WORLD' && s.world?.step === 'places')
+    const episode = s && celebrating
+      ? [s.runId, s.epoch, s.phase, s.world?.stop].join('/') : ''
+    this.location.update(layers, episode, !!this.levels.effects && !overlay)
     this.song(now, m)
     this.air(now, m, s)
     this.last = m
     this.lastTime = now
   }
   dispose() {
+    this.location.dispose()
     for (const source of this.stops) source.stop()
     this.stops = []
     this.master.disconnect()

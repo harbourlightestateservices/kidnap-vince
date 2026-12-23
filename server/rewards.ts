@@ -26,6 +26,7 @@ export function recordDriving(t: Street, i: number, distance: number, guided: bo
   run.relief = Math.min(10 - claimed, manual ? 6 : 3)
   credit(driver, run.reward)
   const saved = Math.min(s.sus, run.relief)
+  game.creditMoment(i, 'clean')
   game.log(driver.id+' · clean drive',-run.relief)
   t.party.feed(i, '150 m clean · +$'+run.reward+(saved?' · −'+saved+' Group Sus':''))
 }
@@ -37,7 +38,7 @@ export function payPlaces(t: Street) {
     const index = s.order.indexOf(p.id)
     if (index < 0 || !active(p)) return 0
     if (p.savings) p.savings += Math.min(6, Math.floor(p.savings * 0.1))
-    const payout = [19, 14, 11, 8, 6, 5][index]
+    const payout = [13, 10, 8, 6, 5, 4][index]
     credit(p, payout)
     return payout
   })

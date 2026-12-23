@@ -1,3 +1,4 @@
+import { vinceRoute } from '../shared/hunt.ts'
 import {place} from '../shared/city.ts'
 import { conceal } from '../shared/loadout.ts'
 import { insideCover } from '../shared/raid.ts'
@@ -5,7 +6,10 @@ import { active, names, props } from '../shared/data.ts'
 import { angle, canWalk, clamp, dist, local, toward, stopX, type Driver, type Point } from '../shared/sim.ts'
 import { propsById,effectMs } from '../shared/propRules.ts'
 import { credit } from './rewards.ts'
+import { combined, pairWindow, pairsWith } from '../shared/item-pairs.ts'
+import { decoyLanding } from './raidSearch.ts'
 import type { Street } from './street.ts'
+import { airtime, grounded, jump } from './footing.ts'
 export class Party {
   constructor(public t: Street) {}
   get w() {
@@ -14,9 +18,10 @@ export class Party {
   get now() {
     return this.t.now
   }
-  begin(arrived = false) {
+  begin(arrived = false, earnedRush = false) {
     const w = this.w,
       v = w.people[5]
+    delete w.surprise
     w.chase = {
       start: this.now,
       deadline: this.now + 65000,
@@ -42,7 +47,7 @@ export class Party {
         p.pitch = -0.115
       })
     v.escapes = 0
-    v.charges = 0
+    v.charges = earnedRush ? 1 : 0
     this.scatter()
   }
   scatter() {
@@ -125,8 +130,37 @@ export class Party {
   }
   effect(i: number, id: number, ms = 1600) {
     const p = this.w.people[i]
-    const { x, z } = local(p, 0, -0.85)
+    const { x, z } = decoyLanding(this.w, i, id) ?? local(p, 0, -0.85)
     ;(this.w.effects ??= []).push({ x, z, id, owner: i, start: this.now, end: this.now + ms })
+  }
+  private pairItem(i:number,id:number) {
+    const {w,s,game}=this.t,p=w.people[i]
+    if (!w.city) return
+    // Only two consecutive, successfully consumed items can pay out.
+    const pair = p.pair && this.now<p.pair.until ? combined(p.pair.id,id) : undefined
+    delete p.pair
+    if(!pair) {
+      if(pairsWith(id))p.pair={id,until:this.now+pairWindow}
+      return
+    }
+    switch(pair.kind) {
+      case 'fresh':
+        p.focusUntil=Math.max(p.focusUntil??0,this.now+90000)
+        break
+      case 'cover':
+      case 'food':
+        for(const [j,q] of w.people.entries()){
+          if(!active(s.players[j])||dist(p,q)>(pair.kind==='cover'?6:7))continue
+          if(pair.kind==='cover')this.mask(q,10)
+          else this.bonus(q,12)
+          if(j!==i)this.feed(j,names[i]+' · '+pair.benefit)
+        }
+        break
+      case 'band':credit(s.players[i],6);break
+      case 'spot':w.scanUntil=Math.max(w.scanUntil??0,this.now+35000);break
+      case 'gift':game.log(names[i]+' · wedding keepsake',-4);break
+    }
+    this.feed(i,'Combo · '+(pair.kind==='band'?'+$6 performance tip':pair.benefit))
   }
   consume(i: number) {
     const p = this.w.people[i],
@@ -186,7 +220,7 @@ export class Party {
         this.mask(p,prop.hide)
         conceal(this.t.s,i,prop.conceal)
         settle(p,prop.calm)
-        if(prop.focus)p.focusUntil=this.now+prop.focus*1000
+        if(prop.focus)p.focusUntil=Math.max(p.focusUntil??0,this.now+prop.focus*1000)
         break
       case 'decoy':
         this.mask(p,prop.hide)
@@ -224,13 +258,16 @@ export class Party {
         tips(p,prop.tip)
         break
     }
+    this.pairItem(i,id)
     if (sus > 0) p.noisyUntil = this.now + 1900
     if (id === 30 && p.buzz?.blackout) {
+      this.t.game.creditMoment(i, 'blackout')
       this.t.game.log(names[i] + ' · Blackout', sus)
       this.t.say(names[i] + ' blacked out · Group Sus maxed')
       return
     }
     if (id === 31 && p.buzz?.heroUntil) {
+      this.t.game.creditMoment(i, 'hero')
       this.t.game.log(names[i] + ' · Hero Trip', sus)
       this.t.say(names[i] + ' · HERO TRIP · Group Sus reset to zero')
       return
@@ -271,15 +308,13 @@ export class Party {
     }
     if (p.seat >= 0 || p.kart >= 0 || (p.inside && w.step === 'activity' && w.stop !== 2)) return false
     if (use === 'crouch' || use === 'prone') {
-      if (!p.lift) p.stance = p.stance === use ? undefined : use
+      if (w.step === 'road' ? grounded(p, this.now) : !p.lift && !p.swimming)
+        p.stance = p.stance === use ? undefined : use
       return true
     }
     if (use === 'jump') {
-      if (this.now - (p.jumpAt ?? -1000) >= 820) {
-        p.jumpAt = this.now
-        p.stance = undefined
-        p.noisyUntil = this.now + 1200
-      }
+      const pad = this.t.pads[i]
+      jump(w, p, this.now, pad.go, pad.steer)
       return true
     }
     if (use === 'punch') {
@@ -347,6 +382,10 @@ export class Party {
   end(won: boolean) {
     const w = this.w
     this.t.rings.cancel(5)
+    if (won && w.chase && w.chase.holder >= 0) {
+      const lead=w.chase.holder,p=w.people[lead],v=w.people[5]
+      w.surprise={at:this.now,lead,x:v.x,z:v.z,from:{x:p.x,z:p.z}}
+    }
     w.chase = undefined
     w.join = true
     w.warning = 'banner'
@@ -358,13 +397,8 @@ export class Party {
       p.stance = undefined
     }
   }
-  movement(dt: number) {
-    for (const p of this.w.people) {
-      if (p.jumpAt !== undefined) {
-        const u = clamp((this.now - p.jumpAt) / 660, 0, 1)
-        p.lift = 2.36 * u * (1 - u)
-      }
-    }
+  movement(_dt: number) {
+    for (const p of this.w.people) airtime(this.w, p, this.now)
   }
   tick(dt: number) {
     const w = this.w,
@@ -415,8 +449,7 @@ export class Party {
         }
       } else if (i === 5) {
         // A looping run with cutbacks gives the crew room to intercept.
-        const t = age / 1000,
-          q = { x: 4.1 + 1.89 * Math.sin(0.84 * t), z: -1.9 - 5.5 * Math.cos(0.53 * t) }
+        const q = vinceRoute(s.scene,age/1000,v.escapes||0)
         if (age < 2250) p.yaw = toward(p, w.people[0])
         else if (dist(p, q) > 0.5) {
           p.yaw = toward(p, q)
@@ -434,7 +467,7 @@ export class Party {
           } else helpers.push(i)
         }
       }
-      if (p.x > 6.92 || p.x < -5.32 || p.z < -12.6 || p.z > 9.8) Object.assign(p, before)
+      if (p.x > 6.92 || p.x < -5.32 || p.z < -21.1 || p.z > 21.6) Object.assign(p, before)
     }
     if (c.holder < 0) return
     const h = c.holder,

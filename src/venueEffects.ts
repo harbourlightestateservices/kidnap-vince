@@ -1,11 +1,14 @@
 import { clearCast } from '../shared/boat'
 import * as T from 'three'
-import { castDistance, laserSolo, tagDrone } from '../shared/activities'
-import { school } from '../shared/charter'
+import { laserSolo, tagDrone } from '../shared/activities'
+import { bluefin, castPlan, landingMs, school } from '../shared/charter'
 import { active, type RoomState } from '../shared/data'
 import { clamp, eye, pi, stopX, visible, type Driver, type World } from '../shared/sim'
-import { castFrame, castPoint, splashMs } from './activityMotion'
+import { castFrame, castPath, castPoint, splashMs } from './activityMotion'
 import { ball, box, group, line, ring, tube } from './art'
+import { Hand } from './first-person-hands'
+import { part } from './street-people'
+import { CatchModel, landingNet } from './charter-fish'
 
 const ice = 0x72fff8,
   pink = 0xff4c92
@@ -111,7 +114,7 @@ export class TagShow {
         i !== j &&
         !a.bubble.visible &&
         Math.hypot(p.x - camera.position.x, p.z - camera.position.z) > 14.96 &&
-        visible(p, w.people[i], stopX(w.trip))
+        visible(p, w.people[i], stopX(w.trip), w.signal)
       if (a.arrow.visible) {
         a.arrow.position.set(p.x, eye(p, j) + 0.719, p.z)
         a.arrow.quaternion.copy(camera.quaternion)
@@ -131,10 +134,10 @@ export class TagShow {
       const length = this.points.subVectors(this.to, this.from).length()
       a.beam.position.lerpVectors(this.from, this.to, 0.5)
       a.beam.quaternion.setFromUnitVectors(this.up, this.points.normalize())
-      const thickness = (1 - progress * 0.82) * (i === j ? 0.016 : 0.022)
+      const thickness = (1 - progress * 0.82) * (i === j ? 0.016 : 0.022) * (hit.mode === 'focus' ? 1.5 : 1)
       a.core.scale.set(thickness, length, thickness)
       a.glow.scale.set(thickness * 2.6, length, thickness * 2.6)
-      const tint = i === j ? pink : ice
+      const tint = hit.mode === 'rapid' ? 0xffbc43 : hit.mode === 'focus' ? 0x69ffdd : i === j ? pink : ice
       this.light(a.glow, tint, 0.55)
       this.light(
         a.flash,
@@ -154,33 +157,61 @@ export class TagShow {
 
 const steel = 0x293743,
   brass = 0xe3a83d
-export function makeRod(hand: T.Group) {
+
+// Keep a single indexed mesh per pivot. Re-equipping after a raid and
+// rigging the other five anglers can reuse the same buffers.
+function rigPart(root: T.Group, key: string, build: (piece: T.Group) => void) {
+  const mesh = part(root, 'Charter ' + key, build)
+  mesh.castShadow = mesh.receiveShadow = false
+}
+
+function eyelet(g: T.Group) {
+  ring(g, 0xffc85e, 0, -0.022, 0, 0.022, 0.006)
+  line(g, 0xef6453, [0, 0, 0], [-0.003, -0.016, 0.055], 0.016)
+}
+
+export function makeRod(hand: T.Group, paint: T.MeshStandardMaterial) {
   const rod = group(hand)
   // Join the sections at their pivots so the last guide bends with the line.
-  line(rod, steel, [0, -0.2, 0.25], [0.049, 0.038, -0.52], 0.016)
-  line(rod, 0x995228, [0, -0.184, 0.197], [0.023, -0.081, -0.17], 0.029)
-  for (let j = 0; j < 4; j++) {
-    const z = 0.164 - j * 0.077
-    ring(rod, j === 0 ? brass : steel, 0.003 + 0.005 * j, -0.169 + j * 0.022, z, 0.029, 0.005).rotation.x =
-      0.27
-  }
+  rigPart(rod, 'reel', g => {
+    line(g, steel, [0, -0.2, 0.25], [0.049, 0.038, -0.52], 0.016)
+    line(g, 0x995228, [0, -0.184, 0.197], [0.023, -0.081, -0.17], 0.029)
+    for (let j = 0; j < 4; j++) {
+      const z = 0.164 - j * 0.077
+      ring(g, j === 0 ? brass : steel, 0.003 + 0.005 * j, -0.169 + j * 0.022, z, 0.029, 0.005).rotation.x = 0.27
+    }
+    tube(g, steel, -0.024, -0.071, -0.23, 0.056, 0.081).rotation.z = pi / 2
+    tube(g, 0x57cac4, -0.042, -0.071, -0.23, 0.055, 0.037).rotation.z = pi / 2
+    tube(g, brass, -0.068, -0.071, -0.23, 0.056, 0.014).rotation.z = pi / 2
+    tube(g, steel, -0.076, -0.071, -0.23, 0.026, 0.016).rotation.z = pi / 2
+  })
   const mid = group(rod, 0.049, 0.038, -0.52)
+  rigPart(mid, 'shaft', g => {
+    eyelet(g)
+    line(g, steel, [0, 0, 0], [0.036, 0.189, -0.669], 0.013)
+  })
   const end = group(mid, 0.036, 0.189, -0.669)
-  line(mid, steel, [0, 0, 0], [0.036, 0.189, -0.669], 0.013)
-  line(end, steel, [0, 0, 0], [0.035, 0.153, -0.591], 0.009)
   const tip = group(end, 0.035, 0.153, -0.591)
-  for (const g of [mid, end, tip]) {
-    ring(g, 0xffc85e, 0, -0.022, 0, 0.022, 0.006)
-    line(g, 0xef6453, [0, 0, 0], [-0.003, -0.016, 0.055], 0.016)
-  }
-  tube(rod, steel, -0.024, -0.071, -0.23, 0.056, 0.081).rotation.z = pi / 2
-  tube(rod, 0x57cac4, -0.042, -0.071, -0.23, 0.055, 0.037).rotation.z = pi / 2
-  tube(rod, brass, -0.068, -0.071, -0.23, 0.056, 0.014).rotation.z = pi / 2
-  tube(rod, steel, -0.076, -0.071, -0.23, 0.026, 0.016).rotation.z = pi / 2
+  rigPart(end, 'tip', g => {
+    eyelet(g)
+    eyelet(group(g, tip.position.x, tip.position.y, tip.position.z))
+    line(g, steel, [0, 0, 0], tip.position.toArray(), 0.009)
+  })
   const crank = group(rod, -0.082, -0.071, -0.23)
-  line(crank, brass, [0, 0, 0], [-0.01, 0.062, 0.046], 0.009)
-  tube(crank, steel, -0.031, 0.062, 0.046, 0.016, 0.048).rotation.z = pi / 2
-  return { tip, mid, end, crank }
+  rigPart(crank, 'crank', g => {
+    line(g, brass, [0, 0, 0], [-0.01, 0.062, 0.046], 0.009)
+    tube(g, steel, -0.031, 0.062, 0.046, 0.016, 0.048).rotation.z = pi / 2
+  })
+  const left = new Hand(hand, paint, -1)
+  const elbow = new T.Vector3(-0.56, -0.351, 0.33)
+  const knob = new T.Vector3()
+  function wind(turns: number) {
+    crank.rotation.x = turns
+    knob.set(-0.031, 0.062, 0.046).applyQuaternion(crank.quaternion).add(crank.position)
+    left.show(knob.x - 0.023, knob.y + 0.017, knob.z + 0.027, 0.156,
+      -0.49, 1.28 + 0.128 * Math.cos(turns), 0.79, true, elbow)
+  }
+  return { tip, mid, end, crank, left, wind }
 }
 
 // A short, fixed size polyline gives slack line a curve without rebuilding
@@ -213,6 +244,13 @@ class FishingLine {
     }
     this.vertices.needsUpdate = true
   }
+  tension(value: number) {
+    this.tint.color.setHex(value >= 0.732 ? 0xff5d39 : value >= 0.3 ? 0x83ffff : 0xffffda)
+  }
+  guidePoint(n: number, q: ReturnType<typeof castPoint>) {
+    this.vertices.setXYZ(n, q.x, q.y, q.z)
+    if (n === this.vertices.count - 1) this.vertices.needsUpdate = true
+  }
   dispose() {
     this.shape.dispose()
     this.tint.dispose()
@@ -221,44 +259,16 @@ class FishingLine {
 
 function makeFloat(parent: T.Group, local: boolean) {
   const root = group(parent)
-  ball(root, local ? 0xfa3d30 : 0x258eb7, 0, 0.124, 0, 0.106, 0.186, 0.106)
-  tube(root, white, 0, 0.136, 0, 0.111, 0.078)
-  if (local) {
-    tube(root, steel, 0, 0.344, 0, 0.023, 0.241)
-    ball(root, 0xffd530, 0, 0.47, 0, 0.061, 0.096, 0.061)
-  } else root.scale.setScalar(0.82)
-  return root
-}
-
-function makeFish(parent: T.Group) {
-  const root = group(parent)
-  const tail = group(root, -0.169, 0, 0)
-  ball(root, 0xffecbf, 0, -0.019, 0, 0.197, 0.067, 0.063)
-  ball(root, 0xffeaad, 0.181, -0.029, 0, 0.041, 0.019, 0.035)
-  for (const d of [-1, 1]) {
-    ball(root, white, 0.145, 0.019, d * 0.041, 0.021)
-    ball(root, 0x192535, 0.148, 0.019, d * 0.054, 0.013)
-    ball(root, 0x819096, 0.088, 0.003, d * 0.06, 0.008, 0.043, 0.005).rotation.z = 0.23
-    ball(root, 0xe8b672, 0.015, -0.026, d * 0.063, 0.045, 0.012, 0.012).rotation.z = 0.57
-    ball(tail, 0xe69643, -0.054, d * 0.041, 0, 0.078, 0.028, 0.013).rotation.z = -d * 0.628
-  }
-  const details = ['Mackerel', 'Cod', 'Halibut'].map((name, k) => {
-    const part = group(root)
-    const color = [0x1587a2, 0xa47d41, 0x645740][k]
-    ball(part, color, 0, 0.011, 0, 0.214, 0.077, 0.062)
-    ball(part, color, -0.07, 0.079, 0, 0.066, 0.032, 0.01).rotation.z = 0.27
-    for (const d of [-1, 1]) {
-      for (let j = 0; j < 5; j++) {
-        const x = -0.126 + j * 0.04
-        const depth = d * (0.064 - Math.pow(x, 2) * 0.67)
-        if (k === 0) ball(part, 0x183d57, x, 0.042, depth, 0.008, 0.027, 0.005).rotation.z = -0.28
-        else ball(part, k === 1 ? 0x735124 : 0xba9263, x, 0.031 + (j % 2) * 0.017, depth, 0.009)
-      }
+  rigPart(root, local ? 'red float' : 'blue float', g => {
+    ball(g, local ? 0xfa3d30 : 0x258eb7, 0, 0.124, 0, 0.106, 0.186, 0.106)
+    tube(g, white, 0, 0.136, 0, 0.111, 0.078)
+    if (local) {
+      tube(g, steel, 0, 0.344, 0, 0.023, 0.241)
+      ball(g, 0xffd530, 0, 0.47, 0, 0.061, 0.096, 0.061)
     }
-    if (name === 'Cod') line(part, brass, [0.161, -0.042, 0], [0.144, -0.072, 0], 0.005)
-    return part
   })
-  return { root, tail, details }
+  if (!local) root.scale.setScalar(0.59)
+  return root
 }
 
 export class CharterShow {
@@ -266,11 +276,13 @@ export class CharterShow {
   private float: T.Group
   private line: FishingLine
   private arc: FishingLine
-  private fish: ReturnType<typeof makeFish>
+  private fish: CatchModel
+  private net: ReturnType<typeof landingNet>
   private ripples: T.Group
   private spray: T.Group
   private shadow: T.Group
   private shoal: T.Group
+  private deep: T.Group
   private marker: T.Group
   private tip = new T.Vector3()
   private end = new T.Vector3()
@@ -281,40 +293,42 @@ export class CharterShow {
     9,
   )
   private lastSplash?: number
+  private rolling = false
   private others: { root: T.Group; float: T.Group; line: FishingLine }[] = []
   constructor(scene: T.Scene) {
     const root = (this.root = group(scene))
     this.float = makeFloat(root, true)
     this.line = new FishingLine(root, true)
     this.arc = new FishingLine(root, false)
+    this.arc.mesh.name = 'Cast path'
     this.marker = group(root)
-    ring(this.marker, 0xffcc57, 0, 0, 0, 0.64, 0.036).rotation.x = pi / 2
-    for (const dir of [-1, 1]) {
-      box(this.marker, white, 0.151 * dir, 0.312, 0, 0.392, 0.093, 0.063).rotation.z = dir * 0.657
-    }
+    this.marker.name = 'Cast target'
+    rigPart(this.marker, 'aim ring', g => {
+      ring(g, 0xff8361, 0, 0, 0, 0.64, 0.036).rotation.x = pi / 2
+      for (const dir of [-1, 1])
+        box(g, white, 0.151 * dir, 0.312, 0, 0.392, 0.093, 0.063).rotation.z = dir * 0.657
+    })
     this.trajectory.frustumCulled = false
     root.add(this.trajectory)
     this.ripples = group(root)
     for (let k = 0; k < 2; k++)
       ring(this.ripples, k ? 0xdafdf8 : 0x89e6df, 0, 0, 0, 1, 0.024).rotation.x = pi / 2
     this.spray = group(root)
-    for (let k = 0; k < 10; k++) {
-      const a = (pi * 2 * k) / 10
-      ball(
-        this.spray,
-        k % 2 ? 0xe4ffff : 0x81dcf6,
-        Math.sin(a),
-        0.51 + 0.26 * (k % 3),
-        Math.cos(a),
-        0.073,
-        0.131,
-        0.073,
-      )
-    }
-    this.fish = makeFish(root)
+    rigPart(this.spray, 'spray', g => {
+      for (let k = 0; k < 10; k++) {
+        const a = (pi * 2 * k) / 10
+        ball(g, k % 2 ? 0xe4ffff : 0x81dcf6, Math.sin(a), 0.51 + 0.26 * (k % 3),
+          Math.cos(a), 0.073, 0.131, 0.073)
+      }
+    })
+    this.fish = new CatchModel(root)
+    this.fish.root.name = 'Hooked fish'
+    this.net = landingNet(root)
     this.shadow = group(root)
-    ball(this.shadow, 0x0c3950, 0, 0, 0, 0.62, 0.029, 0.16)
-    ball(this.shadow, 0x0c3950, -0.62, 0, 0, 0.116, 0.018, 0.19)
+    rigPart(this.shadow, 'minnow', g => {
+      ball(g, 0x0c3950, 0, 0, 0, 0.62, 0.029, 0.16)
+      ball(g, 0x0c3950, -0.62, 0, 0, 0.116, 0.018, 0.19)
+    })
     this.shoal = group(root)
     for (let j = 0; j < 4; j++) {
       const a = j * 1.61
@@ -322,25 +336,37 @@ export class CharterShow {
       const minnow = this.shadow.clone()
       ripple.add(minnow)
       minnow.scale.setScalar(0.64 - 0.046 * j)
-      ring(ripple, 0x93efe9, 0, 0.022, 0, 0.43, 0.021).rotation.x = pi / 2
-      ring(ripple, 0xe7ffff, 0.15, 0.027, 0, 0.212, 0.023).rotation.x = pi / 2
+      rigPart(ripple, 'ripples', g => {
+        ring(g, 0x93efe9, 0, 0.022, 0, 0.43, 0.021).rotation.x = pi / 2
+        ring(g, 0xe7ffff, 0.15, 0.027, 0, 0.212, 0.023).rotation.x = pi / 2
+      })
     }
+    this.deep = group(root)
+    ring(this.deep, 0xffbe28, 0, 0.011, 0, 1.36, 0.057).rotation.x = pi / 2
+    ring(this.deep, 0xffdf75, 0, 0.022, 0, 0.86, 0.047).rotation.x = pi / 2
+    const fin = group(this.deep)
+    rigPart(fin, 'fin', g => {
+      ball(g, 0x04315b, 0, 0.031, 0, 0.696, 0.083, 0.138)
+      tube(g, 0x10274a, -0.047, 0.194, 0, 0.21, 0.44, 0.121).rotation.z = 0.47
+    })
   }
 
-  private preview(p: Driver, aim: Pick<Driver, 'pitch' | 'yaw'>) {
-    const length = castDistance(aim.pitch)
+  private preview(p: Driver, plan: ReturnType<typeof castPlan>) {
+    const { yaw, range: length } = plan
     const pos = this.marker.position
-    pos.set(p.x + Math.sin(aim.yaw) * length, 0.142, p.z + clearCast(-Math.cos(aim.yaw) * length))
-    this.marker.rotation.y = -aim.yaw
-    this.arc.set(this.tip, pos, -1.2375)
+    pos.set(p.x + Math.sin(yaw) * length, 0.16, p.z + clearCast(-Math.cos(yaw) * length))
+    this.marker.rotation.y = -yaw
+    const matched = plan.school && (p.tackle?.lure !== 'Jig' || plan.fish === 'Bluefin')
+    this.trajectory.material.color.setHex(matched ? 0x54ffb1 : 0xfff6cd)
     this.marker.scale.setScalar(0.47 + length * 0.043)
-    for (let j = 0; j < 9; j++) {
-      const t = (j + 1) / 10
-      const point = this.end.lerpVectors(this.tip, pos, t)
-      point.y += t * (1 - t) * 4.95
+    for (let j = 0; j <= 10; j++) {
+      const t = j / 10
+      const point = castPoint(p, this.tip, castPath(yaw, length, plan.drift, t), 0)
+      this.arc.guidePoint(j, point)
+      if (j === 0 || j === 10) continue
       const size = (0.016 + 0.027 * t) * (0.53 + length * 0.046)
-      this.matrix.makeScale(size, size, size).setPosition(point)
-      this.trajectory.setMatrixAt(j, this.matrix)
+      this.matrix.makeScale(size, size, size).setPosition(point.x, point.y, point.z)
+      this.trajectory.setMatrixAt(j - 1, this.matrix)
     }
     this.trajectory.instanceMatrix.needsUpdate = true
   }
@@ -352,33 +378,46 @@ export class CharterShow {
     reduced: boolean,
     landed: boolean,
     leap: number,
+    hoist = 0,
+    roll?: number,
   ) {
-    const { root, tail, details } = this.fish
-    const kind = p.extra < 7 ? 0 : p.extra < 12 ? 1 : 2
-    details.forEach((mesh, k) => {
-      mesh.visible = k === kind
-    })
-    const beat = reduced ? 0 : Math.sin(now * 0.022)
+    const { root, tail } = this.fish
+    const kind = (landed ? p.tackle?.last : p.line?.fish) ?? (p.extra < 7 ? 'Mackerel' : p.extra < 12 ? 'Cod' : 'Halibut')
+    this.fish.show(kind)
+    const beat = reduced ? 0 : Math.sin((now - p.until) * (kind === 'Bluefin' ? 0.016 : 0.023))
     tail.rotation.y = beat * 0.59
-    const scale = (landed ? Math.min(1.16, camera.aspect * 1.48) : 2.28) * (0.83 + p.progress * 0.045)
-    root.scale.set(scale, scale * [0.84, 1.03, 1.28][kind], scale)
+    const scale = landed
+      ? Math.min(1.47, camera.aspect * 2.03) * (0.7 + Math.min(0.48, p.progress * 0.031))
+      : 1.23 + Math.sqrt(p.progress) * 0.51
+    root.scale.setScalar(scale)
     root.quaternion.copy(camera.quaternion)
     if (landed) {
-      const age = clamp((now - p.until + 820) / 1360, 0, 1)
-      camera.localToWorld(
-        root.position.set(-0.032, reduced ? 0 : -0.216 + 0.292 * Math.sin(pi * age), -0.866),
-      )
-      root.rotateY(reduced ? 0 : 0.32 * Math.sin(age * 9))
+      const age = clamp(1 - (p.until - now) / landingMs, 0, 1)
+      const basket = this.net.root
+      const lift = reduced ? 1 : T.MathUtils.smoothstep(age, 0, 0.26) - T.MathUtils.smoothstep(age, 0.63, 1)
+      camera.localToWorld(basket.position.set(-0.018, 0.096 - 0.186 * (1 - lift), -1.02 - 0.42 * (1 - lift)))
+      basket.quaternion.copy(camera.quaternion)
+      basket.scale.setScalar(Math.min(0.464, 0.73 * camera.aspect))
+      basket.rotateZ(0.098)
+      root.position.copy(basket.position)
+      root.translateX(0.026)
+      root.translateZ(0.028)
+      root.rotateY(reduced ? 0 : 0.165 * Math.sin(age * 9))
       root.rotateZ(0.079 + beat * 0.073)
     } else {
       root.position.copy(this.float.position)
-      root.position.y = -0.33 + 1.39 * leap
-      root.position.x += 0.28 * Math.cos(p.angle)
-      root.rotateZ(reduced ? 0.28 : 0.36 + 0.72 * Math.cos((now - p.until) * 0.004))
+      root.position.y = T.MathUtils.lerp(-0.33 + 1.39 * leap, this.float.position.y - 0.26, hoist)
+      root.translateX(-0.15 * scale)
+      if (roll !== undefined) {
+        // Turn broadside before diving head first. The dorsal fin and the
+        // tilted silver flank remain a clear warning with motion reduced.
+        root.rotateZ(0.42 - 1.05 * roll)
+        root.rotateX(0.69 * Math.sin(pi * roll))
+      } else root.rotateZ(reduced ? 0.28 : 0.36 + 0.72 * (1 - hoist) * Math.cos((now - p.until) * 0.004))
     }
   }
 
-  // Return true only on the first splash, so camera and sound share a clock.
+  // Cue each splash or dive warning once, on the matching rendered frame.
   update(
     p: Driver,
     aim: Pick<Driver, 'pitch' | 'yaw'>,
@@ -387,24 +426,28 @@ export class CharterShow {
     hand: T.Group,
     rod: ReturnType<typeof makeRod>,
     reduced: boolean,
-    seconds: number,
+    w: World,
   ) {
     this.root.visible = true
+    const seconds = (now - w.goal) / 1000
     const cast = castFrame(p, now)
     const swing = reduced ? 0 : cast.swing
-    hand.rotation.set(swing, -(p.line?.rod ?? 0), swing * 0.26)
-    hand.position.set(Math.min(0.23, camera.aspect * 0.261), -0.225 + swing * 0.14, -0.496)
-    rod.crank.rotation.x = reduced ? 0 : cast.crank
+    const bite = !!p.work && now >= p.until
+    const lift = bite ? 0.072 * clamp((now - p.until) / 223, 0, 1) : 0
+    hand.rotation.set(swing - 0.055, -(p.line?.rod ?? 0), swing * 0.26)
+    hand.position.set(Math.min(0.267, camera.aspect * 0.294), -0.137 + lift + swing * 0.14, -0.53)
+    rod.wind(reduced ? 0 : cast.crank)
     rod.mid.rotation.x = reduced ? 0 : -cast.bend * 1.06
     rod.end.rotation.x = reduced ? 0 : -cast.bend * 1.82
     rod.tip.localToWorld(this.tip.set(0, -0.022, 0))
 
-    const landed = !p.work && p.tag.startsWith('Landed') && now < p.until + 540
+    const landed = !p.work && p.tag.startsWith('Landed') && now < p.until
     const guide = !p.work && p.until <= now && -Math.cos(aim.yaw) >= 0.52
     this.shoal.visible = guide
+    this.deep.visible = guide && p.tackle?.lure === 'Jig'
     if (guide) {
-      const q = school(seconds)
-      this.shoal.position.set(p.x + Math.sin(q.yaw) * q.range, 0.11, p.z - Math.cos(q.yaw) * q.range)
+      const q = school(seconds, w)
+      this.shoal.position.set(p.x + Math.sin(q.yaw) * q.range, 0.145, p.z - Math.cos(q.yaw) * q.range)
       this.shoal.rotation.y = reduced ? 0 : 0.18 * Math.sin(seconds * 1.42)
       this.shoal.children.forEach((ripple, j) => {
         const phase = seconds * 2.52 + j * 1.86
@@ -412,51 +455,73 @@ export class CharterShow {
         ripple.children[0].rotation.y = reduced ? 0 : Math.cos(phase) * 0.6
         ripple.children[1].scale.setScalar(reduced ? 1 : 1 + 0.32 * Math.sin(phase))
       })
+      if (this.deep.visible) {
+        const mark = bluefin(w, seconds)
+        this.deep.position.set(p.x + Math.sin(mark.yaw) * mark.range, 0.149, p.z - Math.cos(mark.yaw) * mark.range)
+        this.deep.children[2].position.x = reduced ? 0 : Math.sin(seconds * 2.3) * 0.476
+        this.deep.children[1].scale.setScalar(reduced ? 1 : 1 + 0.19 * Math.sin(seconds * 3.2))
+      }
     }
     this.marker.visible = this.trajectory.visible = this.arc.mesh.visible = guide
     this.line.mesh.visible = this.float.visible = !!p.work
     this.ripples.visible = this.spray.visible = this.shadow.visible = false
-    this.fish.root.visible = landed
-    if (landed) this.showFish(p, now, camera, reduced, true, 0)
-    if (guide) this.preview(p, aim)
-    if (!p.work) return false
+    this.fish.root.visible = this.net.root.visible = landed
+    if (landed) {
+      this.showFish(p, now, camera, reduced, true, 0)
+      const at = hand.worldToLocal(this.net.root.localToWorld(this.end.set(-0.862, -0.65, 0.31)))
+      rod.left.show(at.x - 0.026, at.y, at.z + 0.029, 0.413, -0.644, 1.14, 0.74, true)
+    }
+    if (guide) this.preview(p, castPlan(w, seconds, aim, p.tackle?.lure ?? 'Bait'))
+    if (!p.work) {
+      this.lastSplash = undefined
+      this.rolling = false
+      return
+    }
 
     const { x, y, z } = castPoint(p, this.tip, cast)
     this.float.position.set(x, y, z)
     this.float.scale.setScalar(0.77 + 0.026 * cast.distance)
-    const bite = now >= p.until
+    const fight = cast.run
     this.float.rotation.z = bite && !reduced ? 0.235 * Math.sin((now - p.until) * 0.018) : 0
     this.end.copy(this.float.position)
     this.end.y += 0.417 * this.float.scale.y
     const slack = bite ? 0.14 * (1 - p.energy) : cast.flight < 1 ? 0.12 * cast.flight : 0.257
     this.line.set(this.tip, this.end, slack)
-    if (cast.flight < 1) return false
+    this.line.tension(bite ? p.energy : 0)
+    if (cast.flight < 1) return
     this.ripples.visible = true
     this.ripples.position.set(x, 0.15, z)
     this.ripples.children.forEach((r, j) => {
-      const phase = ((now - (p.firedAt ?? 0) - splashMs) / (bite ? 836 : 1570) + j / 2) % 1
+      const cycle = fight?.running ? 573 : bite ? 836 : 1570
+      const phase = reduced ? 0.22 + j / 2 : ((now - (p.firedAt ?? 0) - splashMs) / cycle + j / 2) % 1
       r.scale.setScalar(0.22 + phase * (bite ? 0.94 : 0.62))
     })
-    const hop = bite ? ((now - p.until) % 2470) / 904 : 1
+    const hop = fight ? fight.beat / 0.904 : 1
     const leap = hop < 1 ? (reduced ? 0.48 : Math.sin(hop * pi)) : 0
-    if (leap > 0.15) {
-      this.fish.root.visible = true
-      this.showFish(p, now, camera, reduced, false, leap)
+    if (leap > 0.15 || cast.hoist > 0.11)
+      this.showFish(p, now, camera, reduced, false, leap, cast.hoist)
+    else if (fight?.warning || (fight?.running && !reduced && fight.dive < 0.25)) {
+      const roll = reduced ? 0.51 : fight.running ? 1 : fight.roll
+      const surface = 0.31 + 0.16 * Math.sin(pi * roll) - 2.55 * fight.dive
+      this.showFish(p, now, camera, reduced, false, surface, 0, roll)
     }
-    this.shadow.visible = !reduced && hop >= 1 && now > p.until - 1160
+    this.shadow.visible = !reduced && !fight?.running && !fight?.warning && !cast.hoist && hop >= 1 && now > p.until - 1160
     if (this.shadow.visible) {
       const a = (now - p.until) * 0.00325
       this.shadow.position.set(x + Math.cos(a) * 0.72, 0.105, z + Math.sin(a) * 0.42)
       this.shadow.rotation.y = -a - 0.5 * pi
     }
-    const splash = hop < 1 ? hop : cast.splash
+    const splash = fight?.running ? Math.min(1, fight.dive * 1.78) : hop < 1 ? hop : cast.splash
     this.spray.visible = !reduced && splash < 1
     this.spray.position.copy(this.ripples.position)
     const spread = 0.18 + 0.62 * splash
     this.spray.scale.set(spread, 3.1 * splash * (1 - splash), spread)
     const fresh = this.lastSplash !== p.tries && cast.splash < 1
     this.lastSplash = p.tries
-    return fresh
+    const warning = !this.rolling && fight?.warning
+    this.rolling = !!fight?.warning
+    if (fresh) return 'splash'
+    if (warning) return 'fish-run'
   }
 
   otherLines(w: World, gear: T.Group[], now: number) {
@@ -486,6 +551,8 @@ export class CharterShow {
     this.root.removeFromParent()
     this.line.dispose()
     this.arc.dispose()
+    this.fish.dispose()
+    this.net.dispose()
     this.others.forEach((other) => other.line.dispose())
     this.trajectory.geometry.dispose()
     this.trajectory.material.dispose()

@@ -121,7 +121,7 @@ export function stack(table: Table, b: Stack): BoardView {
         const owner = board.slots[k]
         if (owner === -1) return
         const o = (slot.token ??= socket(table, owner))
-        const phase = last?.cells[0] === k && !f.reduced ? ease(age, 0, 412) : 1
+        const phase = last?.cells[0] === k && !f.reduced ? ease(age, 85, 412) : 1
         const bounce = Math.sin(Math.max(0, age - 320) * 0.029) * 0.093 * (1 - ease(age, 320, 671))
         o.position.set(
           x(k),
@@ -129,6 +129,7 @@ export function stack(table: Table, b: Stack): BoardView {
           mix(-2.59, z(k), phase) - (last?.cells[0] === k && !f.reduced ? bounce : 0),
         )
         o.rotation.y = (1 - phase) * pi * 0.72
+        if (last?.cells[0] === k) table.touch(x(k), 0.56, -2.59)
       })
       rims.forEach((rim, col) => {
         const k = drop(board, col)
@@ -247,6 +248,10 @@ export function lane(table: Table, b: Lane): BoardView {
           edge.piece = table.kit.pack(g)
         }
         edge.piece.scale.x = last?.move === k ? ease(age, 0, 199) : 1
+        if (last?.move === k) {
+          const shift = 0.22 * unit * ease(age, 102, 203)
+          table.touch(edge.x + (edge.vert ? 0 : shift), 0.39, edge.z + (edge.vert ? shift : 0))
+        }
       })
       spaces.forEach((lot, k) => {
         const i = board.lots[k]
@@ -333,7 +338,7 @@ export function pairs(table: Table, b: Pairs): BoardView {
         board = d.board as Pairs,
         last = d.last
       slots.forEach((slot, k) => {
-        const face = board.faces[k],
+        const face = k === board.first || k === board.second ? board.faces[k] : -1,
           i = board.claimed[k]
         const up = face >= 0
         if (up !== slot.up) {
@@ -361,6 +366,7 @@ export function pairs(table: Table, b: Pairs): BoardView {
         slot.tile.scale.setScalar(1 - taken)
         slot.tile.rotation.x = -pi * v
         slot.tile.position.y = 0.339 + Math.sin(pi * v) * unit * 0.521 + Math.sin(pi * taken) * 0.261
+        if (last?.move === k) table.touch(slot.x, slot.tile.position.y + 0.07, slot.z)
         if (matched && !slot.marker) {
           const marker = group(table.deck, slot.x, 0.263, slot.z)
           tube(marker, tint(i), 0, 0.022, 0, w * 0.208, 0.05)

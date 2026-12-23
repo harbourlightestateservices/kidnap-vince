@@ -1,7 +1,9 @@
-import { pinFor, bank, forest, hospital, market, peak, place, restrooms, shops, taxi } from './city.ts'
+import { pinFor, bank, forest, hospital, market, peak, place, restrooms, shops, taxi, type City } from './city.ts'
 import { type RoomState, active } from './data.ts'
 import { type Product, products, stockAt } from './commerce.ts'
 import type { Visit } from './visits.ts'
+import { stories } from './stories.ts'
+import { locals } from './locals.ts'
 
 export const errandSteps = {
   wash: ['Soap', 'Scrub', 'Rinse', 'Dry'],
@@ -13,7 +15,19 @@ export const errandHelp = {
   stock: 'Pack five supplies for the night shift · earn $17',
   mirror: 'Copy three poses to tidy up · crew Sus −3',
 }
-export function itemsFor(v: Visit): Product[] {
+// Each successful favour earns a single personal thank-you at a matching
+// shop counter. Shelf sales and curbside purchases leave it untouched.
+export function counterThanks(v: Visit, city?: City, i?: number) {
+  if (!city || i === undefined || v.menu !== 'counter') return
+  const kind = shops.indexOf(v.place) % 6
+  if (kind < 0) return
+  for (const [role, story] of stories.entries()) {
+    const grant = 1000 + role
+    if (story.shop === kind && city.contacts?.[i]?.[role] === 1 && !city.grants?.[i]?.includes(grant))
+      return { grant, name: locals[role].name, amount: 3 }
+  }
+}
+export function itemsFor(v: Visit, city?: City, i?: number): Product[] {
   const k = v.place
   if (k === hospital && v.menu === 'shelf') return products[0].slice(0, 3)
   if (k === market) {
@@ -27,7 +41,11 @@ export function itemsFor(v: Visit): Product[] {
     return items.map((p) => ({ ...p, price: Math.max(2, p.price - 2) }))
   }
   if (shops.includes(k)) {
-    if (v.menu === 'counter') return stockAt(k)
+    if (v.menu === 'counter') {
+      const credit = counterThanks(v, city, i)
+      if (!credit) return stockAt(k)
+      return stockAt(k).map(item => ({ ...item, price: Math.max(0, item.price - credit.amount) }))
+    }
     if (v.menu === 'shelf')
       return stockAt(k)
         .slice(-2)

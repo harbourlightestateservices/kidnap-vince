@@ -1,3 +1,37 @@
+interface Device {
+  width: number
+  height: number
+  cores?: number
+  touch?: boolean
+  memory?: number
+  saveData?: boolean
+}
+
+export function deviceBudget(d: Device) {
+  const mobile = d.touch && Math.min(d.width,d.height) <= 680
+  const tight = (d.memory ?? 8) <= 2 || (!!d.touch && (d.cores || 8) <= 4 && (d.memory ?? 4) <= 4)
+  return {
+    low: !!mobile || !!d.saveData || tight || d.width <= 680,
+    msaa: !tight,
+    loads: tight || d.saveData ? 2 : 3,
+  }
+}
+
+export function graphicsDefaults() {
+  const nav = globalThis.navigator as (Navigator & {
+    deviceMemory?: number
+    connection?: { saveData?: boolean }
+  }) | undefined
+  return deviceBudget({
+    width: globalThis.innerWidth || 1280,
+    height: globalThis.innerHeight || 720,
+    touch: !!nav?.maxTouchPoints,
+    cores: nav?.hardwareConcurrency,
+    memory: nav?.deviceMemory,
+    saveData: nav?.connection?.saveData,
+  })
+}
+
 // Keep the 3D back buffer bounded independently of HTML, touch coordinates and
 // the event HUD. A large Retina/4K monitor shouldn't allocate a 6K MSAA buffer.
 export function renderScale(

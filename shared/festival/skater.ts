@@ -24,18 +24,44 @@ export const gravity = 15.8,
 export const targets = [1800, 2500, 3400]
 export const holdPower = (p: Rider, now: number) => (!p.load ? 0 : cap((now - p.load) / 510))
 export const trickLength = (p: Rider) => moves[p.move].ms
+// A second stroke can flick the deck while the Ollie is still rising. A
+// grabbed board is already caught. Neither action buys extra flight time.
+export const canFlick = (p: Rider, now: number) =>
+  p.air && !p.catchAt && (p.began < 0 || p.move === 'pop') && (p.vy > -0.55 || now - p.takeoff < 218)
+export const lateFlick = (p: Rider) => p.move !== 'pop' && p.began - p.takeoff >= 165
 export const spinError = (p: Rider) => p.spin - round(p.spin / PI) * PI
 export const closestSpin = (p: Rider) => round(abs(p.spin) / PI) * 180
+// The board spins around its own Y axis. The body turns around the
+// opposite axis, so matching those turns adds up to a full deck rotation.
+const bigspin = (p: Rider) => p.began >= 0 && closestSpin(p) === 180 && moves[p.move].spin === -sign(p.spin)
+export function trickName(p: Rider) {
+  const name = bigspin(p)
+    ? (p.nose ? 'Nollie ' : '') + (moves[p.move].roll ? 'Big flip' : 'Bigspin')
+    : moveName(p.move, p.nose)
+  return (lateFlick(p) ? 'Late ' : '') + name
+}
 export const cleanAngle = 0.78
 export const pushMs = 595
 export const pushPhase = (p: Rider, t: number) => cap((t - p.pushAt) / pushMs)
+export const slideEnd = (style: string) => (style === 'Noseslide' ? 1 : style === 'Tailslide' ? -1 : 0)
+export function popOutWindow(p: Rider) {
+  if (p.grind < 0 || p.dist < 1.2 || abs(p.balance) > 0.33) return false
+  const q = surfaces[p.grind]
+  const d = forward(q, p.x, p.z)
+  const left = cos(direction(q) - p.yaw) < 0 ? d - q.start : q.end - d
+  // Leave time to read the cue and finish a full thumb flick before
+  // the trucks roll off. A centred approach still matters on release.
+  return left <= max(1.2, p.speed * 0.43)
+}
 export const truckPitch = (p: Rider, t: number) => {
   const tip =
     p.style === 'Nosegrind' || p.style === 'Nose manual'
       ? -0.28
       : p.style === '5-0 grind' || p.style === 'Manual'
         ? 0.28
-        : 0
+        : p.style === 'Crooked grind'
+          ? -0.19
+          : -0.24 * slideEnd(p.style)
   return tip * curve((t - p.railAt) / 126)
 }
 // Pump on the way through the bottom of a transition. Holding forward
@@ -163,7 +189,7 @@ function reward(p: Rider, now: number, name: string, base: number, spot = -1) {
   const scale = stationary ? 0.035 : p.speed < 3 ? 0.4 : 1
   if (stationary) endCombo(p)
   const pts = round(
-    (base * scale * [1, 0.65, 0.275, 0.109, 0.049, 0.018, 0.009][min(6, old)] + (fresh ? 95 : 0)) *
+    (base * scale * [1, 0.65, 0.065, 0.029, 0.014, 0.009, 0.005][min(6, old)] + (fresh ? 95 : 0)) *
       (1 + min(5, p.streak) * 0.22),
   )
   if (!pts) return
@@ -219,9 +245,9 @@ function bail(p: Rider, now: number, why: string) {
   notify(p, now, why)
 }
 function settleSlide(p: Rider, now: number) {
-  if (p.dist > 0.53) {
+  if (p.manual ? now - p.railAt >= 260 && p.dist >= 1.2 : p.dist > 0.53) {
     const precision = 1.12 - abs(p.balance) * 0.44
-    const base = (p.manual ? 17 : 36) * min(p.dist, 13) + (p.slide ? 65 : 35)
+    const base = (p.manual ? 17 : 36) * min(p.dist, 13) + (slideEnd(p.style) ? 92 : p.slide ? 65 : 35)
     reward(p, now, p.style, round(base * precision), p.grind)
   }
   // Keep the angle at release. The rider levels the board on the way up.
@@ -271,8 +297,8 @@ export function pop(p: Rider, key: Stroke, nose: boolean, now: number) {
   const load = p.load
   p.load = 0
   if (p.air) {
-    if (p.began < 0 && (p.vy > -0.55 || now - p.takeoff < 218)) {
-      flip(p, key, nose, now)
+    if (canFlick(p, now) && (p.began < 0 || key !== 'pop')) {
+      flip(p, key, p.began < 0 ? nose : p.nose, now)
       return
     }
     if (p.began >= 0 && now - p.began < 260 && p.move === key && (key === 'kick' || key === 'heel')) {
@@ -288,42 +314,67 @@ export function pop(p: Rider, key: Stroke, nose: boolean, now: number) {
   const floor = groundAt(p.x, p.z)
   const q = floor.part
   const style = p.style
+  const popOut = popOutWindow(p)
   if (p.grind >= 0 || p.manual) settleSlide(p, now)
   if (q && innerWall(q, floor.d, p.yaw) && p.pitch > 0.46 && p.speed > 2.2)
     vertLaunch(p, q, floor.d, now, power)
   else {
     const vault = style ? 0 : max(-1, min(2.6, sin(p.pitch) * p.speed * 0.79))
-    beginAir(p, now, 4.98 + power * 1.84 + vault, style || q?.name)
+    beginAir(p, now, 4.98 + power * 1.84 + vault, popOut ? 'Pop out' : q?.name || style)
   }
   flip(p, key, nose, now)
 }
-export function onGround(p: Rider, now: number) {
+// Check the path over both edges. A drop off the side can travel just
+// as far, while a clean Dock gap can land at the same height it left.
+function clearance(p: Rider) {
+  if (!p.from) return
+  for (const q of nearby(p.startX, p.startZ)) {
+    if (q.name !== p.from || (q.kind !== 'stairs' && q.kind !== 'gap')) continue
+    const start = forward(q, p.startX, p.startZ)
+    const end = forward(q, p.x, p.z)
+    const lip = q.kind === 'stairs' ? q.end : 2.9
+    if (start < q.start || start > 0 || end < lip) continue
+    const r = across(q, p.startX, p.startZ)
+    const drift = (across(q, p.x, p.z) - r) / (end - start)
+    if (abs(r - drift * start) <= q.wide && abs(r + drift * (lip - start)) <= q.wide) return q
+  }
+}
+export function onGround(p: Rider, now: number, locking = false) {
   const a = spinError(p)
   const count = closestSpin(p)
   if (abs(a) > cleanAngle) return bail(p, now, 'Sideways · release your turn sooner')
   if (p.began >= 0 && now - p.began < trickLength(p) - 62 && !p.catchAt)
-    return bail(p, now, 'Under-rotated · hold for more pop')
-  const held = p.held
+    return bail(p, now, lateFlick(p) ? 'Under-rotated · flick earlier' : 'Under-rotated · hold for more pop')
+  // Grab is also the rail modifier. Converting it into a grind earns
+  // neither an extra hand grab nor a late-release penalty.
+  const held = locking && !p.released ? 0 : p.held
   const release = p.released ? now - p.released : 0
   const caught = held > 110 && release >= 92 && release < 362 && abs(a) < 0.23
   const late = held > 110 && release < 57
   p.impact = cap((abs(p.vy) + abs(a) * 3 + (late ? 2 : 0)) / 10)
   if (p.began >= 0 || count || held > 110 || p.vert) {
-    const move = p.began >= 0 ? moveName(p.move, p.nose) : p.vert ? 'Air' : ''
+    const move = p.began >= 0 ? trickName(p) : p.vert ? 'Air' : ''
     const travel = Math.hypot(p.x - p.startX, p.z - p.startZ)
-    const clear = p.from.includes('stair') || p.from === 'Double set' || p.from === 'Dock gap'
-    const gap = clear && travel > 3.36 && p.y < 0.42
+    const gap = clearance(p)
+    const popOut = p.from === 'Pop out'
     const bonus =
       (abs(a) < 0.14 && count ? 60 : 0) + min(130, round(travel * 4)) + (gap ? 110 : 0) + (p.vert ? 95 : 0)
     const pts =
       (move ? moves[p.began >= 0 ? p.move : 'pop'].points : 0) +
       count * 0.49 +
+      (bigspin(p) ? 75 : 0) +
+      (popOut ? 65 : 0) +
+      (p.began >= 0 && p.stance < 0 ? 34 : 0) +
       (p.nose ? 50 : 0) +
+      (lateFlick(p) ? 55 : 0) +
       (late ? 12 : held > 110 ? 55 + min(140, held * 0.19) + (caught ? 82 : 0) : 0)
     const label = [count ? (p.spin < 0 ? 'BS ' : 'FS ') + count : '', move, held > 110 ? p.grab : '']
       .filter(Boolean)
       .join(' ')
-    reward(p, now, label, (pts + bonus) * (late ? 0.57 : 1))
+    reward(p, now, label, (pts + bonus) * (late ? 0.57 : 1), gap?.id)
+    if (p.began >= 0 && p.stance < 0 && p.noteAt === now) p.reason = 'Switch ' + p.reason
+    if (gap && p.noteAt === now) p.reason = gap.name + ' · ' + p.reason
+    if (popOut && p.noteAt === now) p.reason = 'Pop out · ' + p.reason
     if (late && p.noteAt === now) p.reason = 'Late release · ' + p.reason
     if (caught && p.noteAt === now) p.reason = 'Clean catch · ' + p.reason
   }
@@ -337,45 +388,53 @@ export function onGround(p: Rider, now: number) {
 }
 function tryRail(p: Rider, a: Entrant, now: number, next: Ground) {
   if (p.speed < 1.3 || p.vert || p.vy > 1.1 || now - p.takeoff < 185) return false
+  const grip = !!a.pad.hold && !a.locked
+  const reach = grip ? 0.68 : 0.37
   for (const part of nearby(p.x, p.z)) {
     const type = part.kind
     if (type !== 'rail' && type !== 'box') continue
     const d = forward(part, p.x, p.z),
       r = across(part, p.x, p.z)
-    if (d < part.start || d > part.end || abs(r) > part.wide + (a.pad.hold ? 0.68 : 0.37)) continue
+    if (d < part.start || d > part.end || abs(r) > part.wide + reach) continue
     const h = part.h(d)
     if (h < next.h - 0.07 || p.y < h - 0.17 || p.y > h + 0.14) continue
     const dir = direction(part)
-    if (abs(cos(dir - p.yaw)) < (a.pad.hold ? 0.54 : 0.77)) continue
+    if (abs(cos(dir - p.yaw)) < (grip ? 0.54 : 0.77)) continue
     if (p.began >= 0 && now - p.began < trickLength(p) - 91) continue
-    const slide = axis(a.pad.steer),
-      turned = abs(spinError(p)) > 0.81
-    const style =
-      turned || abs(slide) > 0.49
-        ? 'Boardslide'
-        : a.pad.hold
-          ? a.pad.go < -0.1
-            ? '5-0 grind'
-            : 'Nosegrind'
-          : a.pad.go < -0.32
-            ? 'Crooked grind'
-            : '50-50'
-    const side = sign(spinError(p)) || sign(slide) || 1
-    if (turned) p.spin = round(p.spin / PI) * PI
+    const steer = a.locked ? 0 : axis(a.pad.steer)
+    const go = a.locked ? 0 : axis(a.pad.go)
+    const angle = spinError(p)
+    const acrossBar = abs(angle) > cleanAngle || abs(steer) > 0.49
+    let style = grip ? (go < -0.1 ? '5-0 grind' : 'Nosegrind') : go < -0.32 ? 'Crooked grind' : '50-50'
+    if (acrossBar) {
+      style = 'Boardslide'
+      if (type === 'rail' && grip && abs(go) > 0.33) style = go > 0 ? 'Noseslide' : 'Tailslide'
+      p.spin = round(p.spin / PI) * PI
+    }
+    const side = sign(angle) || sign(steer) || 1
+    const travel = cos(dir - p.yaw) < 0 ? -1 : 1
+    const yaw = wrap(dir + (travel < 0 ? PI : 0))
+    // The trucks lock onto the centre of a bar or roll on the wide top of a box.
+    // An angled approach or an assisted catch still carries weight to that side.
+    const radius = type === 'rail' ? 0 : part.wide - 0.12
+    const line = cap(r, -radius, radius)
+    const offset = (travel * (r - line)) / (part.wide + reach - radius)
+    const approach = sin(p.yaw - yaw)
     p.y = h
     p.catchAt = now
-    onGround(p, now)
+    onGround(p, now, grip)
     if (p.stun > now) return true
     p.grind = part.id
     p.railAt = now
     p.style = style
-    p.balance = 0
-    p.drift = 0
+    p.balance = cap(offset * 0.65 + approach * 0.36, -0.78, 0.78)
+    p.drift = offset * 0.59 + approach * 1.04
     p.dist = 0
-    p.slide = style === 'Boardslide' ? -side * PI * 0.5 : style === 'Crooked grind' ? -0.41 : 0
-    p.exit = turned ? p.slide : 0
-    p.side = cap(r, -part.wide, part.wide)
-    p.yaw = wrap(dir + (cos(dir - p.yaw) < 0 ? PI : 0))
+    p.slide = acrossBar ? -side * PI * 0.5 : style === 'Crooked grind' ? -0.41 : 0
+    p.exit = -angle
+    p.side = line - 0.4 * slideEnd(style) * side * travel
+    p.yaw = yaw
+    Object.assign(p, world(part, d, p.side))
     return true
   }
   return false
@@ -455,14 +514,12 @@ function float(p: Rider, a: Entrant, now: number, dt: number, steer: number) {
   const y = p.y + (p.vy - gravity * dt * 0.5) * dt
   p.vy -= gravity * dt
   p.pitch += (cap(p.vy * 0.051, -0.41, 0.41) - p.pitch) * (1 - Math.exp(-8 * dt))
-  if (hitWall(nextX, nextZ) || (next.h > y + 0.165 && next.h - p.y > 0.15)) {
-    p.vy = min(0, p.vy)
-    if (p.vert) {
-      p.yaw = wrap(p.wall + PI)
-      p.vert = 0
-      p.turn = 0
-    }
-    rebound(p, now, steer)
+  const blocked = hitWall(nextX, nextZ)
+  if (blocked || (next.h > y + 0.165 && next.h - p.y > 0.15)) {
+    // A midair collision used to shorten the arc, yet still bank the flip.
+    // Recover facing away from the obstruction so the next push is usable.
+    p.yaw = wrap(p.yaw + PI)
+    bail(p, now, blocked ? 'Hit the barrier · turn before popping' : 'Clipped the ledge · pop higher')
     return
   }
   p.x = nextX
@@ -595,7 +652,12 @@ export function progress(p: Rider, a: Entrant, now: number, dt: number) {
     p.speed = 2.88
     p.land = now
   }
-  if (now > p.until && p.streak && !p.air && !p.manual && p.grind < 0) endCombo(p)
+  // The link clock measures free rolling. A committed jump, manual or
+  // grind stays live until the rider lands it, steps off or bails.
+  if (p.streak) {
+    if (p.air || p.manual || p.grind >= 0) p.until += dt * 1000
+    else if (now > p.until) endCombo(p)
+  }
   if (a.locked || (p.load && now - p.load > 6500)) p.load = 0
   if (a.locked) p.tail = false
   if (p.buffer && (a.locked || now - p.buffer.at > 244)) p.buffer = undefined
@@ -635,7 +697,9 @@ export function landingGuide(source: Rider, t: number) {
     if (n % 9 === 0) path.push({ x: copy.x, y: copy.y, z: copy.z })
     if (!copy.air) {
       const rail = copy.grind >= 0 ? surfaces[copy.grind] : undefined
-      return { x: copy.x, y: copy.y, z: copy.z, path, rail: rail?.name, ms: 10 * n }
+      const blocked = copy.stun > t
+      const clear = !rail && !blocked ? clearance(copy)?.name : undefined
+      return { x: copy.x, y: copy.y, z: copy.z, path, rail: rail?.name, clear, blocked, ms: 10 * n }
     }
   }
 }

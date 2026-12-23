@@ -2,12 +2,11 @@ import * as T from 'three'
 import { ball, box, group, line, ring, shade, tube } from '../art'
 import {
   bull,
+  bullCentre,
   flight,
-  fullDrive,
   rim,
-  rowRest,
   target,
-  throwCycle,
+  wallReturn,
   type Rower,
   type Wall,
 } from '../../shared/festival/workout-rules'
@@ -34,6 +33,7 @@ import {
 import { black, gull, pool, red, steel } from './workout-loft'
 import type { Body, GymFrame } from './workout-scene'
 import { wallProjection } from './workout-layout'
+import { rowPath, throwPath } from './workout-motion'
 
 const { min, max, sin, cos, atan } = Math
 const sides = [-1, 1]
@@ -87,6 +87,13 @@ function ergometer(o: Parent) {
     box(g, j === 0 ? gold : steel, j * 0.063, 1.036, -1.219, 0.041, 0.021, 0.025, 1)
   pack(g)
   shade(o, 0, -0.67, 0.567, 1.83)
+  const rotor = group(o, 0, 0.628, -1.565)
+  rotor.name = 'flywheel'
+  for (let j = 0; j < 10; j++) {
+    const a = (j * pi) / 5
+    box(rotor, j ? pool : gold, 0, 0.376 * sin(a), 0.376 * cos(a), 0.151, 0.027, 0.009).rotation.x = -a
+  }
+  return pack(rotor)
 }
 
 function monitor(o: Parent) {
@@ -94,15 +101,17 @@ function monitor(o: Parent) {
   const tex = lcd.material.map!
   const cv = tex.image as HTMLCanvasElement,
     c = cv.getContext('2d')!
-  let previous = -1
-  return (metres: number) => {
-    if (previous === metres) return
+  let previous = -1,
+    streak = 0
+  return (metres: number, chain: number) => {
+    if (previous === metres && chain === streak) return
     previous = metres
+    streak = chain
     c.fillStyle = '#081c27'
     c.fillRect(0, 0, cv.width, cv.height)
     c.fillStyle = '#8be9e0'
     c.font = '900 29px "Nunito Sans"'
-    c.fillText('DISTANCE', 17, 39)
+    c.fillText(chain >= 2 ? 'FAST  ×' + chain : 'DISTANCE', 17, 39)
     gull(c, 333, 34, 69)
     c.fillStyle = '#fcffd7'
     c.font = '900 93px "Barlow Condensed"'
@@ -118,7 +127,9 @@ function monitor(o: Parent) {
 export function rowing(body: Body) {
   const { scene, cam } = body
   const o = group(scene, 0.374, 0, -3.362)
-  ergometer(o)
+  const rotor = ergometer(o)
+  let last = -1,
+    spin = 0
   const counter = monitor(o)
   const slider = group(o),
     handle = group(o)
@@ -163,18 +174,21 @@ export function rowing(body: Body) {
   })
   return (f: GymFrame, s: Rower | undefined, t: number) => {
     limbs.visible = !!s
-    counter(s?.count || 0)
+    counter(s?.count || 0, s?.chain ?? 0)
     if (!s) {
+      last = -1
+      spin = 0
       handle.position.set(0, 0.776, -0.924)
       slider.position.z = 0
       belt(cable, handle.position)
       return
     }
-    const recover = 1 - ease(t - s.at, 54, rowRest)
-    const pull = s.held >= 0 ? min(1, max(0, t - s.held) / fullDrive) : (s.drive * recover) / fullDrive
-    const drive = ease(pull, 0, 0.838)
-    const legs = ease(pull, 0, 0.56)
-    const finish = ease(pull, 0.34, 0.858)
+    const { drive, legs, finish } = rowPath(s, t)
+    const dt = last >= 0 ? min(0.08, max(0, (t - last) / 1000)) : 0
+    last = t
+    const power = s.held < 0 ? 0 : (s.target < 900 ? 10 : 7) + min(2, s.chain ?? 0)
+    spin = T.MathUtils.damp(spin, power, power ? 6.4 : 2.7, dt)
+    if (!f.reduced) rotor.rotation.x += spin * dt
     cam.fov = min(109, max(66, (360 * atan(0.604 / (f.w / f.h))) / pi))
     const travel = f.reduced ? 0.086 * legs : 0.274 * legs
     cam.position.copy(o.position)
@@ -236,6 +250,7 @@ function medicineBall(o: Parent) {
     new T.Mesh(new T.SphereGeometry(0.126, 40, 24), new T.MeshStandardMaterial({ map, roughness: 0.76 })),
   )
   o.add(orb)
+  orb.name = 'medicine ball'
   return orb
 }
 
@@ -267,9 +282,10 @@ function board(o: Parent) {
   disk(coral, rim / 1000, 0.002, 0.027)
   disk(red, rim / 1000 - 0.031, 0.022, 0.032)
   disk(white, bull / 1000 + 0.017, 0.035, 0.025)
-  disk(gold, bull / 1000, 0.05, 0.025)
-  ring(pad, black, 0, 0, 0.064, 0.073, 0.011)
-  disk(black, 0.023, 0.063, 0.01)
+  disk(teal, bull / 1000, 0.05, 0.025)
+  disk(gold, bullCentre / 1000, 0.063, 0.008)
+  ring(pad, black, 0, 0, 0.069, 0.073, 0.011)
+  disk(black, 0.023, 0.069, 0.01)
   pack(pad)
   return { pad, label }
 }
@@ -278,6 +294,7 @@ function board(o: Parent) {
 // the thumbs meet at the back. Both hands fan away from the rebound.
 function catchHand(o: Parent, side: number, skin: number) {
   const palm = group(o)
+  palm.name = side < 0 ? 'left catch' : 'right catch'
   const pad = group(palm)
   ball(pad, skin, side * 0.103, -0.046, 0.077, 0.044, 0.064, 0.029).rotation.y = side * 0.91
   ball(pad, skin, side * 0.117, -0.079, 0.09, 0.039, 0.043, 0.037)
@@ -315,6 +332,7 @@ export function wallBalls(body: Body) {
   const { pad, label } = board(o)
   const limbs = group(o)
   const orb = medicineBall(limbs)
+  const heldAim = new T.Vector2()
   const hands = sides.map((side) => ({
     side,
     palm: catchHand(limbs, side, body.skin),
@@ -322,7 +340,7 @@ export function wallBalls(body: Body) {
     wrist: new T.Vector3(),
     elbow: new T.Vector3(),
   }))
-  return (f: GymFrame, s: Wall | undefined, t: number) => {
+  return (f: GymFrame, s: Wall | undefined, t: number, aim?: { x: number; y: number }) => {
     limbs.visible = !!s
     label.visible = !s || f.w < f.h
     const pos = target(f.event.data.seed, max(0, f.event.data.set), t)
@@ -336,25 +354,25 @@ export function wallBalls(body: Body) {
     cam.position.y = 1.584
     cam.rotation.set(0, 0, 0)
     cam.fov = (360 * atan(f.h / (2 * scale * 3.04))) / pi
-    const push = ease(age, 0, 116)
-    const out = min(1, max(0, (age - 108) / (flight - 108)))
-    const back = min(1, max(0, (age - flight) / (throwCycle - flight - 152)))
-    const progress = out - back
-    const extension = push * (1 - ease(back, 0.852, 1))
-    const rebound = age >= flight
-    const arc = rebound ? back * (1 - back) * 1.81 : out * (1 - out) * 0.659
-    const reach = 0.272 * extension
-    const cup = mix(1.351, 1.562, extension)
-    const restZ = -0.63 - reach
-    const x = s.x / 1000,
-      y = s.y / 1000
-    orb.position.set(x * progress, mix(cup, 1.834 + y, progress) + arc, mix(restZ, -2.914, progress))
-    orb.rotation.set(-0.277 - pi * 2 * progress, 0.35 * sin(t * 0.002) + x * progress, -x * 0.56 * progress)
+    // Start a throw from the last pose seen before the finger lifted.
+    // A quick tap starts at the chest, a drag starts to the side.
+    if (s.at < 0 || age >= wallReturn(s)) heldAim.set(aim?.x ?? 0, aim?.y ?? 0)
+    const { progress, extension, cup, restZ, spread, handX, ballX, ballY, ballZ } = throwPath(
+      s,
+      t,
+      age < flight ? heldAim : aim,
+    )
+    const x = s.x / 1000
+    orb.position.set(ballX, ballY, ballZ)
+    const turn = f.reduced ? 0 : progress
+    orb.rotation.set(
+      -0.277 - pi * 2 * turn,
+      (f.reduced ? 0 : 0.21 * sin(t * 0.002)) + x * turn,
+      -x * 0.56 * turn,
+    )
     orb.scale.set(1, 1, 1 - min(0.16, hit * 0.16))
     for (const h of hands) {
-      const spread = ease(out, 0, 0.34) * (1 - ease(back, 0.45, 0.937))
-      const handX = h.side * 0.137 * spread + x * reach * 0.57
-      h.palm.position.set(handX, cup + 0.033 * spread, restZ)
+      h.palm.position.set(handX + h.side * 0.137 * spread, cup + 0.033 * spread, restZ)
       h.palm.rotation.set(-0.637 * spread, h.side * -0.24 * spread, h.side * 0.219 * spread)
       h.wrist
         .set(h.side * 0.12, -0.085, 0.091)

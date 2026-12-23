@@ -1,7 +1,24 @@
 import { laserSolo, laserTrace, tagDrone } from '../shared/activities.ts'
+import { blasterStations, gearDuration, padRadius } from '../shared/signal.ts'
 import { active } from '../shared/data.ts'
 import { angle, clamp, dist, eye, stopX, toward, visible, type Driver, type Point } from '../shared/sim.ts'
 import type { Street } from './street.ts'
+
+// Each player can use every plate. Standing on one does not keep refreshing
+// its clock. Gear time is measured from the signal, including after a raid.
+export function visitStation(t: Street, p: Driver) {
+  if (t.w.signal === undefined) return
+  const x = p.x - stopX(t.w.trip)
+  const pad = blasterStations.find((q) => Math.hypot(q.x - x, q.z - p.z) <= padRadius)
+  if (!pad) {
+    if (p.blaster) {
+      p.blaster.onPad = false
+      if (p.blaster.end <= t.now - t.w.goal) delete p.blaster
+    }
+  } else if (!p.blaster?.onPad || p.blaster.mode !== pad.mode) {
+    p.blaster = { mode: pad.mode, end: t.now - t.w.goal + gearDuration, onPad: true }
+  }
+}
 
 // Only the referee needs the rivals' intentions. Use the round clock here
 // so an interruption never grants time to acquire a new target.
@@ -13,6 +30,7 @@ interface Search {
   to?: Point
   last?: Point
   until: number
+  nextPad?: number
 }
 const searches = new WeakMap<Driver, Search>()
 export function releaseTarget(p: Driver) {
@@ -36,12 +54,31 @@ const aisles = [
 ]
 
 function sweep(t: Street, p: Driver, memory: Search, seconds: number, dt: number, rate: number) {
-  if (!memory.to || seconds > memory.until || dist(p, memory.to) < 1.1) {
+  if (!memory.to || seconds > memory.until || dist(p, memory.to) < 0.84) {
     const x = stopX(t.w.trip)
-    for (let n = 0; n < aisles.length; n++) {
+    // Prefer a nearby open station when searching, with a slight bias
+    // towards a personal favourite. Never sense an unseen opponent.
+    let station: Point | undefined
+    if (!p.blaster && t.w.signal !== undefined && seconds >= (memory.nextPad ?? 2)) {
+      memory.nextPad = seconds + 3.4
+      let best = 8.2
+      const favorite = t.w.people.indexOf(p) % 2 ? 'focus' : 'rapid'
+      for (const pad of blasterStations) {
+        const point = { x: x + pad.x, z: pad.z }
+        const cost = dist(p, point) + (pad.mode === favorite ? 0 : 1.4)
+        if (cost >= best || !visible(p, point, x, t.w.signal, true)) continue
+        best = cost
+        station = point
+      }
+    }
+    if (station) {
+      memory.to = station
+      memory.until = seconds + 3
+    }
+    for (let n = 0; !station && n < aisles.length; n++) {
       const [dx, z] = aisles[memory.patrol++ % aisles.length]
       const point = { x: x + dx, z }
-      if (dist(point, p) < 3 || !visible(p, point, x)) continue
+      if (dist(point, p) < 3 || !visible(p, point, x, t.w.signal, true)) continue
       memory.to = point
       memory.until = seconds + 4.5
       break

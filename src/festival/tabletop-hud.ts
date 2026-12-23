@@ -1,10 +1,12 @@
 import { names } from '../../shared/data'
+import { keys as gameKeys } from '../bindings'
 import {
   distance,
   boardNames,
   boardRating,
   gain,
   gaps,
+  lanePlan,
   touching,
   unit,
   type BoardName,
@@ -14,13 +16,21 @@ import { panel, text, sparkle, type Brush, aqua, dark, cream, gold, warn } from 
 import { tau } from './sports-art'
 import { faceColor, stamp } from './tabletop-print'
 import type { Frame, Bounds, Spot } from './tabletop-room'
-import { goalLine, guideMove, readFace } from './tabletop-guide'
+import {
+  goalLine,
+  guideMove,
+  lastMoveGoal,
+  moveResult,
+  readFace,
+  rivalOpportunity,
+  seatName as name,
+  watchedSeat,
+} from './tabletop-guide'
 
 const paper = '#102638f5',
   line = '#ffffff40',
   pale = '#bcdbdb'
 const { min, max } = Math
-const name = (d: Tabletop, i: number) => (i === d.house ? 'Reese' : names[i])
 const rules: Record<BoardName, string> = {
   'Pearl Cove': 'Collect pearls before the rafts sink.',
   'Star Stack': '+1 per matching neighbour. +3 per line of three.',
@@ -65,16 +75,26 @@ export function layout(f: Frame) {
     flat = h < 413
   const side = flat ? w / h > 1.26 && w >= 448 : w / h > 1.48 && w >= 562
   const margin = min(18, max(6, min(w, h) * 0.019))
-  const rail = min(239, w * 0.183)
+  const rail = min(239, w * (flat ? 0.175 : 0.183))
   // On a landscape phone use more of the spare horizontal space for the
   // instructions, while fitting the camera between the two panels.
-  const info = side && flat ? min(202, w * 0.25) : rail
+  const info = max(142, side && flat ? min(202, w * 0.25) : rail)
   const head = flat ? 49 : 56
   const roster = flat ? 49 : 64
   const status = flat ? 75 : 91
+  const beside = side && !!f.event.data.board
+  const buttons: Bounds = {
+    x: beside ? margin + info / 2 : w / 2,
+    y: beside && !flat ? margin * 2 + head + 31 + 22 : h - margin - 22,
+    w: beside ? info : min(274, w - margin * 2),
+    h: 44,
+  }
+  const reserveButtons = beside ? 0 : buttons.h + margin
   let area: Bounds
   if (!f.event.data.board) {
-    area = { x: w * 0.5, y: h * 0.5 + (flat ? 8 : 18), w: w * 0.953, h: h - (flat ? 94 : 166) }
+    const top = flat ? 54 : min(h * 0.048, 42) + 83
+    const bottom = h - margin - reserveButtons
+    area = { x: w * 0.5, y: (top + bottom) * 0.5, w: w * 0.953, h: max(80, bottom - top) }
   } else if (side) {
     const reserve = flat ? 0 : status - 8
     area = {
@@ -85,10 +105,10 @@ export function layout(f: Frame) {
     }
   } else {
     const top = head + roster + 3 * margin
-    const bottom = h - status - 2.1 * margin
+    const bottom = h - status - 2.1 * margin - reserveButtons
     area = { x: w * 0.5, y: (top + bottom) / 2, w: w * 0.978, h: max(80, bottom - top) }
   }
-  return { area, flat, side, margin, info, rail, head, roster, status }
+  return { area, flat, side, margin, info, rail, head, roster, status, buttons, reserveButtons }
 }
 
 function picker(f: Frame, spots: Spot[], focus: number, held: boolean) {
@@ -111,6 +131,8 @@ function picker(f: Frame, spots: Spot[], focus: number, held: boolean) {
   const preview = boardNames[focus]
   const title = preview
     ? preview.toUpperCase()
+    : f.me < 0
+      ? 'CHOOSING A GAME'
     : multi
       ? voted
         ? 'VOTE CAST'
@@ -118,12 +140,14 @@ function picker(f: Frame, spots: Spot[], focus: number, held: boolean) {
       : 'PICK A GAME'
   text(c, title, w * 0.5, y - (flat ? 7 : 13), bw - 25, flat ? 21 : 36, cream)
   const note = preview
-    ? rules[preview]
+    ? held ? 'Release to choose · Slide off to cancel' : rules[preview]
+    : f.me < 0
+      ? 'Waiting for the table'
     : multi
       ? voted
         ? 'Change your vote until everyone picks'
         : 'Pick your favourite · Random tiebreak'
-      : 'You vs Reese, the games librarian'
+      : touch ? 'Tap a box to play Reese' : 'Click a box or press 1–4 to play Reese'
   text(c, note + '  ·  ' + time + 's', w * 0.5, y + (flat ? 11 : 17), bw - 22, flat ? 11 : 15, aqua, true)
   for (const { k, x, y, w, h, corners } of spots) {
     const mine = d.votes[f.me] === k
@@ -151,16 +175,6 @@ function picker(f: Frame, spots: Spot[], focus: number, held: boolean) {
       voters.forEach((i, j) => f.face(i, x + (j - (voters.length - 1) * 0.5) * r * 2.1, cy, r))
     }
   }
-  const noteH = flat ? 24 : 36
-  const confirm = multi ? 'vote' : 'play'
-  const footer = preview
-    ? (held ? 'Release' : 'Enter') + ' to ' + confirm
-    : touch
-      ? 'Tap a box to ' + confirm
-      : 'Click a box or press 1–4'
-  const width = flat ? 175 : 249
-  plate(c, w * 0.5, h - gap * 0.73 - noteH * 0.5, width, noteH)
-  text(c, footer, w * 0.5, h - gap * 0.73 - noteH * 0.5, width - 15, flat ? 12 : 16, cream, true)
 }
 
 function roster(f: Frame) {
@@ -187,7 +201,8 @@ function roster(f: Frame) {
     : left + ' ' + (left === 1 ? noun.slice(0, -1) : noun).toUpperCase() + ' LEFT'
   const cx = side ? margin + info * 0.5 : w * 0.5
   const top = margin + head * 0.5
-  const goal = goalLine(d, me)
+  const seat = watchedSeat(f)
+  const goal = (me < 0 ? name(d, seat) + ' · ' : '') + goalLine(d, seat)
   if (side) {
     const hh = head + (flat ? 15 : 31)
     plate(c, cx, margin + hh * 0.5, info, hh, '#d9ac60')
@@ -243,7 +258,7 @@ function roster(f: Frame) {
       if (rich)
         text(
           c,
-          own ? names[i] : i === d.house ? 'Librarian' : 'Player ' + (j + 1),
+          own ? names[i] : i === d.house ? 'Librarian' : me < 0 && i === seat ? 'Watching' : 'Player ' + (j + 1),
           nmX,
           y + 12,
           midR - midL,
@@ -263,7 +278,7 @@ export function tableMessage(f: Frame, focus: number, held: boolean, invalid: bo
     touch,
   } = f
   const b = d.board!
-  const mine = me === d.turn,
+  const mine = me >= 0 && me === d.turn,
     who = mine ? 'You' : name(d, d.turn)
   const last = d.last
   let title = mine ? 'Your move' : who + '’s move',
@@ -285,12 +300,14 @@ export function tableMessage(f: Frame, focus: number, held: boolean, invalid: bo
         ? 'Winning score  ·  ' + best
         : d.order.map((i) => (i === me ? 'You' : name(d, i)) + ' ' + d.points[i]).join('  ·  ')
     const noun = d.clear === 1 ? unit(b.kind).slice(0, -1) : unit(b.kind)
+    const seat = watchedSeat(f)
     sub =
-      d.points[me] >= d.gold
-        ? 'Gold  ·  ' + boardRating(d, me) + '/100'
-        : d.points[me] >= d.clear
-          ? 'Cleared  ·  ' + boardRating(d, me) + '/100'
+      d.points[seat] >= d.gold
+        ? 'Gold  ·  ' + boardRating(d, seat) + '/100'
+        : d.points[seat] >= d.clear
+          ? 'Cleared  ·  ' + boardRating(d, seat) + '/100'
           : d.clear + ' ' + noun + ' to clear'
+    if (me < 0) sub = name(d, seat) + ' · ' + sub
   } else if (d.phase === 'show' && last) {
     const noun = unit(b.kind)
     title =
@@ -312,7 +329,7 @@ export function tableMessage(f: Frame, focus: number, held: boolean, invalid: bo
         : b.kind === 'Lantern Lane'
           ? !b.edges.includes(-1)
           : false
-    sub = tip
+    sub = moveResult(d, me) ?? tip
     if (b.kind === 'Match Catch' && b.first >= 0 && b.second >= 0) {
       const first = readFace(b, b.first),
         second = readFace(b, b.second)
@@ -325,7 +342,11 @@ export function tableMessage(f: Frame, focus: number, held: boolean, invalid: bo
     if (preview)
       return {
         ...preview,
-        sub: held ? 'Release to play · Slide off to cancel' : 'Enter to play · Q / E to browse',
+        sub: held
+          ? 'Release to play · Slide off to cancel'
+          : touch
+            ? 'Tap ' + (b.kind === 'Match Catch' ? 'Flip' : 'Play') + ' or browse with the arrows'
+            : gameKeys.prompt('Enter to play · Q / E to browse'),
       }
     if (held)
       return {
@@ -360,6 +381,7 @@ export function tableMessage(f: Frame, focus: number, held: boolean, invalid: bo
         sub = rules[b.kind]
         break
     }
+    sub = lastMoveGoal(d) ?? sub
     if (invalid) {
       title = 'Try again'
       tip = {
@@ -372,6 +394,9 @@ export function tableMessage(f: Frame, focus: number, held: boolean, invalid: bo
   } else if (b.kind === 'Match Catch' && b.first >= 0) {
     const face = readFace(b, b.first)
     if (face) tip = 'Remember the ' + face
+  } else {
+    tip = rivalOpportunity(d, watchedSeat(f)) ?? tip
+    if (d.turn === d.house && b.kind === 'Match Catch') sub = 'Reese remembers earlier flips'
   }
   return { title, tip, sub, risk: invalid }
 }
@@ -384,12 +409,12 @@ function cue(f: Frame, focus: number, held: boolean, invalid: boolean) {
     event: { data: d },
     me,
   } = f
-  const { side, flat, info, margin, status, head } = layout(f)
+  const { side, flat, info, margin, status, head, buttons, reserveButtons } = layout(f)
   const compact = side && flat
   const bodyW = compact ? info : min(w - 2 * margin, 456)
-  const bodyH = compact ? min(146, h - head - margin * 4 - 18) : status
+  const bodyH = compact ? min(146, buttons.y - buttons.h / 2 - head - margin * 3 - 24) : status
   const x = compact ? margin + bodyW * 0.5 : w * 0.5,
-    y = compact ? head + 24 + margin * 2 + bodyH * 0.5 : h - margin - bodyH * 0.5
+    y = compact ? head + 24 + margin * 2 + bodyH * 0.5 : h - margin - bodyH * 0.5 - reserveButtons
   const { title, tip, sub, risk } = tableMessage(f, focus, held, invalid)
   const seconds = Math.max(0, Math.ceil((d.until - f.time) / 1000))
   const live = d.phase === 'turn'
@@ -454,17 +479,27 @@ export function hud(f: Frame, spots: Spot[], focus: number, previous?: Spot, hel
     picker(f, spots, focus, held)
     return
   }
+  const offered = b.kind === 'Lantern Lane' && focus >= 0 ? lanePlan(b, focus).exposed : []
   if (d.turn === f.me)
     for (const { k, x, y, w, h } of spots) {
       const hot = k === focus
       // Draw the column outline behind its score. In portrait the top
       // edge runs directly through the points badge.
       if (hot) {
-        c.strokeStyle = cream
-        c.lineWidth = 3
         c.beginPath()
         c.roundRect(x - w * 0.428, y - h * 0.446, w * 0.856, h * 0.892, min(12, w * 0.163))
+        c.strokeStyle = dark
+        c.lineWidth = 6
         c.stroke()
+        c.strokeStyle = cream
+        c.lineWidth = 3
+        c.stroke()
+      }
+      if (b.kind === 'Pearl Cove') {
+        const r = min(14, max(8, min(w, h) * 0.19))
+        const bx = x + w * 0.316, by = y - h * 0.31
+        disc(c, bx, by, r, hot ? cream : gold)
+        text(c, '+' + b.pearls[k], bx, by, r * 1.62, r * 1.39, dark)
       }
       if (b.kind === 'Star Stack') {
         const value = gain(b, k, d.turn).points
@@ -483,7 +518,11 @@ export function hud(f: Frame, spots: Spot[], focus: number, previous?: Spot, hel
       }
       if (b.kind === 'Lantern Lane') {
         const claims = touching(b, k).filter((lot) => gaps(b, lot) === 1).length
-        if (claims) {
+        if (offered.includes(k)) {
+          const r = min(17, max(9, min(w, h) * 0.33))
+          disc(c, x, y, r, warn)
+          text(c, '!', x, y, r * 1.6, r * 1.65, dark)
+        } else if (claims) {
           const r = min(17, max(9, min(w, h) * 0.32))
           disc(c, x, y, r, gold)
           text(c, '+' + claims, x, y, r * 1.58, r * 1.08, dark)

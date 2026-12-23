@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { expression, walkerScale } from './dialogue'
+import type { Shelter } from '../shared/weather'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { box, ball, tube, line, group, shade, ring } from './art'
 import { clamp, stopX, pi } from '../shared/sim'
@@ -69,7 +70,7 @@ export function part(parent: T.Object3D, key: string, build: Build, mat: T.Mater
   parent.add(mesh)
   return mesh
 }
-function loft(g: T.Group, c: number, rows: Row[], fold = 0, count = 18) {
+export function loft(g: T.Group, c: number, rows: Row[], fold = 0, count = 18) {
   const pos: number[] = [],
     idx: number[] = []
   rows.forEach(([y, w, d, z = 0, x = 0], j) => {
@@ -625,6 +626,21 @@ export function arrival(j: number, age: number) {
   }
 }
 export { pedestrianPath } from '../shared/sidewalk'
+function rainCanopy(g: T.Group, fabric: number) {
+  const top = group(g, 0.125, 0, -0.12)
+  loft(top, fabric, [[0.82, 0.59, 0.59], [0.9, 0.51, 0.51], [0.996, 0.34, 0.34], [1.06, 0.05, 0.05]], 0, 10)
+  tube(g, steel, 0, 0.4, 0, 0.012, 0.887)
+  tube(g, black, 0, -0.029, 0, 0.022, 0.17)
+  tube(top, black, 0, 1.072, 0, 0.022, 0.076)
+  for (let k = 0; k < 10; k++) {
+    const a = k * Math.PI / 5
+    const x = Math.sin(a), z = Math.cos(a)
+    line(top, 0xf8dcb5, [0.34 * x, 0.999, 0.34 * z], [0.51 * x, 0.903, 0.51 * z], 0.006)
+    line(top, 0xf8dcb5, [0.51 * x, 0.903, 0.51 * z], [0.59 * x, 0.82, 0.59 * z], 0.006)
+    line(top, 0xf8dcb5, [0.59 * x, 0.82, 0.59 * z], [0.59 * Math.sin(a + Math.PI / 5), 0.82,
+      0.59 * Math.cos(a + Math.PI / 5)], 0.014)
+  }
+}
 export class StreetPerson {
   root = new T.Group()
   hips = group(this.root, 0, 1, 0)
@@ -638,6 +654,8 @@ export class StreetPerson {
   hands: T.Group[] = []
   private mouth?: T.Mesh
   private lids?: T.Mesh
+  private canopy?: T.Mesh
+  private tote?: T.Mesh
   rifle?: T.Mesh
   phone?: T.Group
   right = new T.Vector3()
@@ -866,9 +884,11 @@ export class StreetPerson {
     a.scale.y = this.v.length()
     a.quaternion.setFromUnitVectors(this.axis, this.v.normalize())
   }
-  pose(phase: number, stride: number, calling = 0, look = 0, escort = 0, opening = 0, greeting=0, cheer=false, performer=0,gesture=-1,routine?:import('../shared/stories').Routine, talking = 0) {
+  pose(phase: number, stride: number, calling = 0, look = 0, escort = 0, opening = 0, greeting=0, cheer=false, performer=0,gesture=-1,routine?:import('../shared/stories').Routine, talking = 0, weather?: Shelter, bag = false) {
     if (this.mouth) this.mouth.visible=false
     if (this.lids) this.lids.visible=false
+    if (this.canopy) this.canopy.visible = false
+    if (this.tote) this.tote.visible = false
     const wave = Math.sin(phase) * stride,
       armed = !!this.rifle
     this.hips.position.y = 1 - 0.046 * stride * (1 - Math.abs(wave))
@@ -960,6 +980,29 @@ export class StreetPerson {
             this.head.rotation.x+=.19
             this.hips.position.y-=.064
           }
+        } else if (!calling && !opening && !cheer && (!routine || routine === 'walk' || routine === 'wave')) {
+          if (weather === 'umbrella' && j === 0) {
+            const color = this.id % 3
+            const umbrella = this.canopy ??= part(this.torso, 'rain canopy ' + color,
+              g => rainCanopy(g, [0x157779, 0xb93649, 0xe29027][color]))
+            this.elbow.set(-0.261, 0.12, 0.117)
+            wrist.set(-0.23, 0.258 + 0.013 * wave, 0.285)
+            umbrella.position.copy(wrist)
+            umbrella.rotation.set(-0.098, 0, -0.078 + 0.018 * wave)
+            umbrella.visible = true
+          } else if (weather === 'shiver' && !talking && !greeting) {
+            const shake = Math.cos(phase * 2.7) * 0.011
+            this.elbow.set(d * 0.213, 0.15, 0.125)
+            wrist.set(-d * 0.147, 0.301 + 0.037 * d + shake, 0.202 + 0.018 * d)
+            if (!j) {
+              this.head.rotation.x += 0.18 + shake
+              this.torso.rotation.x += 0.073 + shake
+            }
+          } else if ((weather === 'brim' || weather === 'mist') && j === 0 && !talking) {
+            this.elbow.set(-0.354, 0.502, 0.167)
+            wrist.set(-0.113, 0.788, weather === 'mist' ? 0.203 : 0.103)
+            this.head.rotation.x += weather === 'mist' ? -0.03 : 0.13
+          }
         }
       }
       if(performer===9){
@@ -983,6 +1026,21 @@ export class StreetPerson {
       }else if(performer===12&&j===0){
         this.elbow.set(-.29,.116,.077)
         wrist.set(-.231,.227,.348)
+      }
+      if (bag && j === 1 && !armed && !performer) {
+        this.elbow.set(0.294, 0.109, -0.034 - 0.084 * swing)
+        wrist.set(0.346, -0.143 + 0.021 * Math.abs(wave), 0.055 - 0.139 * swing)
+        const parcel = this.tote ??= part(this.torso, 'shopper tote', g => {
+          box(g, 0xe7b77d, 0, -0.32, 0, 0.183, 0.354, 0.325)
+          box(g, 0x288584, 0, -0.442, 0, 0.191, 0.101, 0.331)
+          box(g, 0x1d5f62, 0.095, -0.28, 0, 0.013, 0.115, 0.115).rotation.x = Math.PI / 4
+          for (const side of [-1, 1]) {
+            line(g, 0x864e30, [0, 0, 0], [0, -0.17, 0.093 * side], 0.012)
+          }
+        })
+        parcel.position.copy(wrist)
+        parcel.rotation.x = -0.17 * swing
+        parcel.visible = true
       }
       this.segment(this.arms[j], this.shoulder, this.elbow)
       this.segment(this.sleeves[j], this.elbow, wrist)

@@ -1,19 +1,38 @@
 import * as T from 'three'
 import { batch, box, softMask } from '../art'
-import { hand, house, ranks, type PokerState } from '../../shared/festival/poker'
+import { hand, ranks, visibleHand, type PokerState } from '../../shared/festival/poker'
 import type { ViewFrame } from './view'
 
+export { visibleHand }
 export type Frame = ViewFrame<PokerState>
 export type Layout = ReturnType<typeof tableLayout>
 
-export function chairOrder(d: PokerState, viewer: number) {
+const plural = 'twos threes fours fives sixes sevens eights nines tens jacks queens kings aces'.split(' ')
+const displayRank = (value: number) => (value === 10 ? '10' : ranks[value - 2])
+export function shownHand(hole: number[], board: number[]) {
+  if (hole.length !== 2) return ''
+  const { label, category, primary, secondary } = hand([...hole, ...board])
+  const rank = plural[primary - 2]
+  const high = primary < 11 ? String(primary) : ['Jack', 'Queen', 'King', 'Ace'][primary - 11]
+  if (category === 0) return high + ' high'
+  if (category === 1) return 'Pair of ' + rank
+  if (category === 2 || category === 6)
+    return label + ' · ' + displayRank(primary) + '/' + displayRank(secondary)
+  if (category === 3) return 'Three ' + rank
+  if (category === 4 || category === 5) return high + '-high ' + label.toLowerCase()
+  if (category === 7) return 'Four ' + rank
+  if (category === 8 && primary < 14) return label + ' · ' + displayRank(primary)
+  return label
+}
+
+export function chairOrder(d: PokerState, viewer: number, follow = -1) {
+  const target = d.seats[follow]
   const hero =
     viewer >= 0
       ? viewer
-      : Math.max(
-          0,
-          d.seats.findIndex((q) => q.dealt),
-        )
+      : target && (target.dealt || target.outAt >= 0)
+        ? follow
+        : Math.max(0, d.seats.findIndex((q) => q.dealt))
   const rivals: number[] = []
   for (let step = 1; step < d.seats.length; step++) {
     const i = (hero + step) % d.seats.length,
@@ -21,13 +40,6 @@ export function chairOrder(d: PokerState, viewer: number) {
     if (q.dealt || q.outAt >= 0) rivals.push(i)
   }
   return { hero, rivals }
-}
-
-// The server already filters hands. Apply the same visibility rule here so
-// even a spectator borrowing the hero's camera never peeks at that hand.
-export function visibleHand(d: PokerState, i: number, viewer: number) {
-  const q = d.seats[i]
-  return q?.dealt && ((i === viewer && i !== house) || (d.reveal && !q.folded)) ? q.hole : []
 }
 
 export interface Reading {
@@ -59,13 +71,15 @@ export function bestFive(d: PokerState, viewer: number) {
   return []
 }
 
-export function tableLayout(w: number, h: number) {
+export function tableLayout(w: number, h: number, watching = false) {
   const short = h < 435,
     portrait = w < 620 && !short
   const bh = short ? 44 : portrait ? 53 : 54
   // The raise slider replaces the hint. The table and the player's fingers
   // stay in the same place while placing or cancelling a bet.
-  const H = Math.max(90, h - bh - (short ? 57 : 62))
+  // Reserve two rows for watching, cheering and taking over an NPC.
+  // A landscape phone puts its gallery below the cards without a third hint.
+  const H = Math.max(90, h - bh - (short ? 57 : 62) - (watching && !short ? 65 : 0))
   const mid = w / 2,
     aspect = w / H
   const wide = aspect > 2.1 && h < 530
@@ -80,7 +94,11 @@ export function tableLayout(w: number, h: number) {
     size: Math.min(w * (wide ? 0.09 : 0.197), Math.max(40, H * (wide ? 0.257 : 0.203)), 172),
   }
   const actionW = Math.min(816, w - (short ? 22 : 18))
-  return { w, h, H, bh, short, portrait, mid, wide, board, own, actionW }
+  const chipsY = board.y - board.size * 0.792 - (wide ? 6 : 12)
+  // The low phone lens puts the pot directly in front of the middle
+  // player's cards. Keep the actual chips on the felt and lift their sign.
+  const potY = short ? 14 : chipsY
+  return { w, h, H, bh, short, portrait, mid, wide, board, own, actionW, potY, chipsY }
 }
 
 type Brush = CanvasRenderingContext2D

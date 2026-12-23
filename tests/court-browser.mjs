@@ -11,6 +11,12 @@ const idle = process.argv.includes('--idle')
 const defend = process.argv.includes('--block')
 const target = process.argv.includes('--target')
 const pause = process.argv.includes('--pause')
+const paint = process.argv.includes('--paint')
+const layup = process.argv.includes('--layup')
+const footwork = process.argv.includes('--footwork')
+const dish = process.argv.includes('--dish')
+const remap = process.argv.includes('--remap')
+const physical = { KeyW: 'KeyI', KeyS: 'KeyK', KeyQ: 'KeyO', KeyE: 'KeyJ', Space: 'KeyB' }
 
 async function arrive(p, n) {
   await p.evaluate(async (n) => {
@@ -45,13 +51,23 @@ async function arrive(p, n) {
     const api = CanvasRenderingContext2D.prototype
     const fill = api.fillText
     window.teammateLabels = {}
+    window.courtCalls = new Set()
     api.fillText = function (label, x, y, ...rest) {
+      if (this.canvas.closest('#festival') && /DUNK|LAYUP|STEP BACK|DRIVE|^(B|O|K)( · |$)/.test(label))
+        window.courtCalls.add(label)
       if (
         this.canvas.closest('#festival') &&
         ['Dominic', 'Brody', 'Cameron', 'Grant', 'Vince'].includes(label)
       )
         window.teammateLabels[label] = { x, y }
       return fill.call(this, label, x, y, ...rest)
+    }
+    window.openLane = (stationary) => {
+      // Stage a clean lane. The approach, gather, release and result below
+      // still use the real stick, action buttons and server simulation.
+      const d = event.data
+      Object.assign(d.players[6], { x: 5.1, z: 4 })
+      Object.assign(d.players[0], { x: 0, z: stationary ? 2.35 : 3.9, yaw: 0 })
     }
     window.readCourt = () => {
       const { data: d, elapsed: t } = event
@@ -76,7 +92,7 @@ async function arrive(p, n) {
         winner: d.winner,
         size: d.crew.length,
         count: d.players.filter(Boolean).length,
-        buttons: controls(d, me),
+        buttons: controls(d, me, t),
         view,
         result: guest.result,
         aim: charge(me),
@@ -91,6 +107,15 @@ async function arrive(p, n) {
 
 async function play({ p, snap: capture, touch }) {
   await arrive(p, count)
+  if (remap) {
+    assert(!touch)
+    await p.evaluate(async (map) => {
+      const { keys } = await import('/src/bindings.ts')
+      for (const [action, key] of Object.entries(map)) {
+        if (!keys.rebind(action, key)) throw Error('Could not rebind ' + action)
+      }
+    }, physical)
+  }
   await p.waitForSelector('#festival canvas')
   // A busy GPU can spend seconds reading a WebGL frame. Freeze only while
   // saving gallery shots so the file write cannot consume a possession.
@@ -108,13 +133,18 @@ async function play({ p, snap: capture, touch }) {
   const cdp = touch ? await p.context().newCDPSession(p) : undefined
   const contacts = new Map()
   const send = async (state, key, slot, id = 1, dx = 0, dy = 0) => {
-    if (!touch) return state === 'up' ? p.keyboard.up(key) : p.keyboard.down(key)
-    const action = (await read()).view[slot]
+    if (!touch) {
+      const code = (remap && physical[key]) || key
+      return state === 'up' ? p.keyboard.up(code) : p.keyboard.down(code)
+    }
+    const action = typeof slot === 'string' ? (await read()).view[slot] : slot
+    const lifted = contacts.get(id)
     if (state === 'up') contacts.delete(id)
     else contacts.set(id, { x: bounds.x + action.x + dx, y: bounds.y + action.y + dy, id })
     await cdp.send('Input.dispatchTouchEvent', {
       type: state === 'up' ? 'touchEnd' : state === 'move' ? 'touchMove' : 'touchStart',
-      touchPoints: [...contacts.values()],
+      // Multi-touch CDP ends the ids supplied, not their neighbours.
+      touchPoints: state === 'up' ? (lifted ? [lifted] : []) : [...contacts.values()],
     })
   }
   const press = async (key, slot) => {
@@ -139,6 +169,60 @@ async function play({ p, snap: capture, touch }) {
   await snap('intro-' + count)
   await seek(580)
   await snap('setup-' + count)
+  if (remap) {
+    const calls = await p.evaluate(() => [...window.courtCalls])
+    for (const key of ['B · Hold', 'O · Get open', 'K']) assert(calls.includes(key), JSON.stringify(calls))
+  }
+  if (footwork) {
+    assert.equal(count, 1)
+    await send('down', 'KeyS', 'stick', 2, 0, 39)
+    await p.waitForFunction(() => window.courtCalls.has('STEP BACK'), null, { timeout: 2400 })
+    await snap('step-back')
+    await press('KeyQ', 'side')
+    await send('up', 'KeyS', 'stick', 2)
+    await p.waitForFunction(() => window.readCourt().ball.cross?.stride === 'back', null, { timeout: 1500 })
+    await p.waitForFunction(() => window.readCourt().me.z > 8.25, null, { timeout: 1500 })
+    const b = await shoot()
+    assert.equal(b.points, 3)
+    await seek(b.at + b.ms + 60)
+    assert.equal((await read()).score[0], 3)
+    if (cdp) await cdp.detach()
+    return
+  }
+  if (paint || layup) {
+    assert.equal(count, 1)
+    const kind = layup ? 'layup' : 'dunk'
+    await p.evaluate((stationary) => window.openLane(stationary), layup)
+    if (!layup) {
+      await send('down', 'KeyW', 'stick', 2, 0, -46)
+      await p.waitForFunction(() => window.readCourt().me.z < 2.72)
+    }
+    await send('down', 'Space', 'main')
+    if (!layup) await send('up', 'KeyW', 'stick', 2)
+    await p.waitForFunction(() => window.readCourt().me.held >= 0, null, { timeout: 2400 })
+    const { me, aim } = await read()
+    assert.equal(me.takeoff?.kind, kind)
+    await seek(me.held + aim - 90)
+    await snap(layup ? 'layup' : 'takeoff')
+    await send('up', 'Space', 'main')
+    if (layup) {
+      const { ball } = await read()
+      assert.equal(ball.finish, 'layup')
+      await seek(ball.at + ball.ms * 0.65)
+      await snap('glass')
+    }
+    await p.waitForFunction(() => window.readCourt().score[0] === 2, null, { timeout: 3000 })
+    assert.equal((await read()).ball.finish, kind)
+    await snap(layup ? 'bank' : 'slam')
+    assert(
+      await p.evaluate(
+        (kind) => [...window.courtCalls].some((label) => label.includes(kind)),
+        kind.toUpperCase(),
+      ),
+    )
+    if (cdp) await cdp.detach()
+    return
+  }
   if (idle) {
     await p.waitForFunction(() => window.readCourt().score[1] > 0, null, { timeout: 55000 })
     await snap('rivals-score')
@@ -175,7 +259,22 @@ async function play({ p, snap: capture, touch }) {
   }
   if (count > 1) {
     const to = count > 2 ? 2 : 1
-    if (target) {
+    if (dish) {
+      const key = 'Digit' + (to + 1)
+      const name = to === 2 ? 'Brody' : 'Dominic'
+      await send('down', 'Space', 'main')
+      await p.waitForFunction(() => window.readCourt().me.held >= 0)
+      await p.evaluate(() => {
+        window.teammateLabels = {}
+      })
+      await p.waitForFunction((name) => window.teammateLabels[name], name, { timeout: 950 })
+      const label = await p.evaluate((name) => window.teammateLabels[name], name)
+      await snap('dish-' + count)
+      await send('down', key, label, 2)
+      await send('up', key, label, 2)
+      await send('up', 'Space', 'main')
+      assert.equal((await read()).me.shots, 0)
+    } else if (target) {
       if (touch) {
         const label = await p.evaluate((name) => window.teammateLabels[name], to === 2 ? 'Brody' : 'Dominic')
         assert(label)
@@ -184,7 +283,7 @@ async function play({ p, snap: capture, touch }) {
     } else await press('KeyE', 'side')
     const b = (await read()).ball
     assert.equal(b.kind, 'pass')
-    if (target) assert.equal(b.to, to)
+    if (target || dish) assert.equal(b.to, to)
     await seek(b.at + b.ms + 190)
     await snap('teammate-' + count)
     assert.equal((await read()).me.passes, 1)
@@ -243,7 +342,13 @@ async function play({ p, snap: capture, touch }) {
             await p.waitForTimeout(115)
             continue
           }
+          const drive = s.me.pattern?.move === 'cross'
+          if (drive) {
+            await send('down', 'KeyW', 'stick', 2, 0, -46)
+            await p.waitForTimeout(90)
+          }
           await press('KeyQ', 'side')
+          if (drive) await send('up', 'KeyW', 'stick', 2)
           await p.waitForTimeout(380)
           const b = await shoot()
           await seek(b.at + b.ms + 118)

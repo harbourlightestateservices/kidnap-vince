@@ -13,6 +13,7 @@ import {
   oak,
   glass,
 } from './frontages-parts'
+import { pool } from '../shared/footing'
 const { sin, cos, PI } = Math
 
 function lifeRing(f: Lot, x: number, y: number, d: number, r: number) {
@@ -32,6 +33,30 @@ function lifeRing(f: Lot, x: number, y: number, d: number, r: number) {
   }
 }
 
+function bathingSteps(f: Lot) {
+  const { stairs, centre, drop, tread, steps, lane, width, end, water } = pool
+  for (let i = 0; i < steps; i++) {
+    const y = 0.16 - drop * (i + 1), d = stairs + (i + 0.5) * tread
+    f.box(i % 2 ? oak : wood, centre, y - 0.086, d, 3.379, 0.172, tread)
+    if (y > water) f.box(ivory, centre, y + 0.004, d + 0.117, 3.335, 0.009, 0.049)
+  }
+  const buoy = (x: number, d: number, white = false) =>
+    f.gem(white ? snow : 0xff5925, x, water + 0.056, d, 0.198, 0.181, 0.198)
+  const y = water + 0.059
+  for (const side of sides) {
+    const rail = centre + side * 1.665, outer = centre + side * width / 2
+    f.beam(snow, rail, 0.972, stairs, rail, -0.278, lane, 0.079)
+    f.post(iron, rail, -0.827, lane, 0.049, 1.115)
+    f.post(brass, rail, -0.172, lane, 0.079, 0.248)
+    f.beam(lamp, rail, y, lane, outer, y, lane, 0.039)
+    f.beam(lamp, outer, y, lane, outer, y, end, 0.039)
+    buoy((outer + rail) / 2, lane, true)
+    for (let j = 0; j <= 6; j++) buoy(outer, lane + ((end - lane) * j) / 6, j % 2 !== 0)
+  }
+  f.beam(lamp, centre - width / 2, y, end, centre + width / 2, y, end, 0.039)
+  for (let j = -3; j <= 3; j++) buoy(centre + (j * width) / 8, end, j % 2 !== 0)
+}
+
 function jetty(f: Lot, c: number, beach: boolean) {
   // The shore has a 9m footpath edge. Run a short bridge to it between
   // the rail posts. The fishing boat behind Breakwater keeps its berth.
@@ -40,6 +65,7 @@ function jetty(f: Lot, c: number, beach: boolean) {
   for (let i = 0; i < 10; i++)
     f.box(i % 2 ? 0xbb804d : 0xd0995e, 0, 0.148, -1.068 + i * 0.493, 18.931, 0.04, 0.478)
   f.box(oak, -1.823, 0.029, 6.963, 3.641, 0.251, 6.954)
+  bathingSteps(f)
   for (let j = 0; j < 5; j++) f.box(ivory, -1.823, 0.187, 4.35 + j * 1.257, 3.513, 0.021, 0.092)
   for (const x of [-3.532, -0.105]) {
     for (const d of [5.334, 8.033, 10.305]) {

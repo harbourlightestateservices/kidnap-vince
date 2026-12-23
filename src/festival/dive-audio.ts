@@ -6,16 +6,17 @@ const { sin, max, min, PI, tanh } = Math
 const clamp = (x: number) => max(0, min(1, x))
 
 // Match time drives the sound as well as the camera, including on a late join.
-export function flightMix(t: number, pose: FlightPose, roll: number) {
+export function flightMix(t: number, pose: FlightPose, roll: number, wind = 0, braking = false) {
   const { exit, age, open, flare } = pose
   const speed = tanh(max(0, exit - 204) / 2890) * (1 - open)
   const rush = sin(PI * clamp((t - roll) / rollTime)) * (1 - open)
   const gust = 1 + 0.073 * sin(t * 0.0026) + 0.041 * sin(t * 0.0117)
   const snap = sin(PI * clamp((age - 609) / 420))
+  const buffeting = clamp(wind) * speed * (braking ? 0.12 : 1)
   return {
     engine: 0.019 * (1 - clamp((exit - 179) / 1220)),
-    wind: (0.036 + speed * 0.104 + snap * 0.123 + rush * 0.05) * (1 - flare) * gust,
-    cutoff: 340 + speed * 1160 * gust + snap * 1940 + rush * 1011,
+    wind: (0.036 + speed * 0.104 + snap * 0.123 + rush * 0.05 + buffeting * 0.048) * (1 - flare) * gust,
+    cutoff: 340 + speed * 1160 * gust + snap * 1940 + rush * 1011 + buffeting * 851,
   }
 }
 
@@ -77,7 +78,8 @@ export class FlightAudio {
     if (document.hidden) this.dispose()
   }
 
-  update(ctx: AudioContext | undefined, level: number, t: number, pose: FlightPose, roll: number) {
+  update(ctx: AudioContext | undefined, level: number, t: number, pose: FlightPose, roll: number,
+    gust = 0, braking = false) {
     if (!ctx || ctx.state !== 'running' || !level || document.hidden) {
       if (this.bed) this.dispose()
       return
@@ -89,7 +91,7 @@ export class FlightAudio {
     }
     if (t >= this.then && t - this.then < 50) return
     this.then = t
-    this.bed.update(level, flightMix(t, pose, roll))
+    this.bed.update(level, flightMix(t, pose, roll, gust, braking))
   }
 
   dispose() {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { Game } from '../server/game.ts'
 import { active, names } from '../shared/data.ts'
 import { pinFor } from '../shared/city.ts'
-import { counter, pizzaRound, slicePrice } from '../shared/commerce.ts'
+import { counter, pizzaRound, slicePrice, pizzaGuests, dinerPrice, boxPrice } from '../shared/commerce.ts'
 import { WalkBack } from '../shared/walkBack.ts'
 import { rideOption, atWheel } from '../shared/fleet.ts'
 import { beers } from '../shared/buzz.ts'
@@ -35,9 +35,11 @@ async function night(n: number, length: number, mode: string, seed: number) {
   const crew = names
     .slice(0, n)
     .map(() => ({ walk: new WalkBack(), drank: 0, at: 0, location: undefined as RouteWatch | undefined }))
-  const drinks = mode === 'drink' ? 1 : mode === 'rounds' ? 3 : 0
+  const drinks = mode === 'drink' ? 1 : mode === 'rounds' ? 3 : mode === 'diner' ? 2 : 0
   let supplies = 0,
     pizza = 0,
+    diners = 0,
+    shared = 0,
     restarts = 0,
     high = 0,
     busy = 0,
@@ -106,9 +108,20 @@ async function night(n: number, length: number, mode: string, seed: number) {
                 r.at = g.now
               }
             }
-          } else if (mode === 'food' && seq % 15 === i && s.sus >= 35 && (!u.use || u.use === 'guide')) {
+          } else if (
+            (mode === 'food' || mode === 'diner') &&
+            seq % 15 === i &&
+            s.sus >= 35 &&
+            (!u.use || u.use === 'guide')
+          ) {
             const offer = pizzaRound(s, i)
-            if (offer && !offer.bought && (a.cash ?? 0) >= slicePrice) u.use = offer.id
+            if (offer && !offer.bought && (a.cash ?? 0) >= slicePrice) {
+              u.use = offer.id
+              if (mode === 'diner') {
+                if (i === 0 && (a.cash ?? 0) >= boxPrice && pizzaGuests(s, i).length) u.use += ':box'
+                else if (p.buzz?.units && (a.cash ?? 0) >= dinerPrice) u.use += ':diner'
+              }
+            }
           }
         }
         r.location = routeWatch(w, i, u, g.now, r.location)
@@ -125,7 +138,11 @@ async function night(n: number, length: number, mode: string, seed: number) {
           r.drank++
           supplies++
         }
-        if (u.use?.startsWith('pizza:') && a.cash !== cash) pizza++
+        if (u.use?.startsWith('pizza:') && a.cash !== cash) {
+          pizza++
+          if (u.use.endsWith(':box')) shared++
+          if (u.use.endsWith(':diner')) diners++
+        }
       }
     }
     g.advance(g.now + 50)
@@ -161,6 +178,8 @@ async function night(n: number, length: number, mode: string, seed: number) {
     income,
     supplies,
     pizza,
+    diners,
+    shared,
     restarts,
   }
   console.log(JSON.stringify(report))

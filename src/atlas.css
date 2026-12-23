@@ -60,6 +60,40 @@
 #atlas-count {
   margin-left: auto;
 }
+#atlas .atlas-top > button {flex:none}
+#atlas #atlas-search {
+  width:42px;min-height:42px;border-radius:13px;
+  background:#28495e;color:#feffe9;
+}
+#atlas #atlas-search svg {width:22px;height:22px}
+#atlas #atlas-search span {display:none}
+#atlas.finding #atlas-search {width:52px;font-size:14px;background:#335e6d}
+#atlas.finding #atlas-search span {display:block}
+#atlas.finding #atlas-search svg,#atlas.finding .atlas-top > div {display:none}
+#atlas #atlas-find {
+  flex:1; width:auto;max-width:525px;min-width:0;
+  min-height:40px;font-size:16px;font-weight:800;
+  padding:5px 10px;border:1px solid #7399a5;border-radius:9px;
+  color:#11293f;background:#f1faf6;
+}
+#atlas #atlas-find[hidden]{display:none}
+#atlas #atlas-find::placeholder {color:#345466;opacity:1}
+#atlas .emptyPlaces {font-size:15px;text-align:center;padding:10px 0;color:#d1e3e9}
+#atlas #atlas-detail:empty {display:none}
+#atlas #atlas-filters button {min-width:0}
+@media(max-width:600px) {
+  #atlas .atlas-top {gap:4px}
+  #atlas .atlas-top > div {min-width:0}
+  #atlas .atlas-top h2 {overflow:hidden;text-overflow:ellipsis;font-size:17px}
+  #atlas.finding .atlas-top :is(#atlas-balance,#atlas-count) {display:none}
+  #atlas #atlas-balance {padding:6px}
+  #atlas #atlas-count {white-space:nowrap;font-size:11px}
+  #atlas .atlas-top small {font-size:9px;letter-spacing:.04em}
+}
+@media(max-width:390px){
+ #atlas #atlas-filters button {font-size:12px}
+ #atlas #atlas-find {font-size:16px; padding-inline:5px}
+}
 #atlas-balance {
   padding: 7px 12px;
   border: 1px solid #79d5bc80;
@@ -379,5 +413,22 @@
   #atlas #atlas-detail footer button {
     font-size: 12px;
     min-width: 53px;
+  }
+}
+@media (max-width: 760px) and (max-height: 520px) and (orientation: landscape) {
+  /* Three route buttons need their own row on a short phone. */
+  #atlas-detail {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  #atlas #atlas-detail footer {
+    grid-row: 3;
+    grid-column: 1;
+    max-width: none;
+    gap: 5px;
+  }
+  #atlas #atlas-filters button {
+    font-size: 11px;
+    padding-inline: 1px;
   }
 }

@@ -30,7 +30,7 @@ const kinds = {
   62: 'tabletop',
   63: 'skate',
 }
-const dir = '.tmp/team-sports'
+const dir = process.env.SPORTS_CLIMB === '1' ? '.tmp/climbing/online' : '.tmp/team-sports'
 await mkdir(dir, { recursive: true })
 const taps = (p, guest) => async (sel) => (guest ? p.tap(sel) : p.click(sel))
 try {
@@ -172,6 +172,14 @@ try {
         for (const p of people) {
           const [a, b] = (await frame(p)).data.players
           assert.deepEqual([a.height, b.height, a.feedback, b.feedback], [1, 0, 'steady', 'loose'])
+        }
+        await guest.waitForFunction(() => window.seen.SHAKE)
+        const shake = await guest.evaluate(() => window.seen.SHAKE)
+        await tap(shake.x, shake.y)
+        await wait(() => window.ctrl.state.world.festival.data.players[1].feedback === 'shake')
+        for (const p of people) {
+          const [a, b] = (await frame(p)).data.players
+          assert.deepEqual([a.height, b.height, a.feedback, b.stamina], [1, 0, 'steady', 100])
         }
       } else if (k === 63) {
         assert.deepEqual(Object.keys(d.riders), ['0', '1'])

@@ -1,7 +1,10 @@
+import { errandAction } from './hunt.ts'
 import {visitAction,visiting} from './visits.ts'
 import {serviceAction} from './commerce.ts'
+import { detour } from './fair.ts'
 import { jobStops, cityAim, cityPath, nearbyVenue, place, venues, places } from './city.ts'
-import { pierXs, onGrid, crossDistance,streets } from './blocks.ts'
+import { onGrid, crossDistance,streets } from './blocks.ts'
+import { footing, footObstacle, jettyAt, onJetty } from './footing.ts'
 import { giftAction } from './gifts.ts'
 import { jailAction } from './jail.ts'
 import { incidentAction } from './incident.ts'
@@ -9,8 +12,11 @@ import { perceivedProp, phantomAction } from './buzz.ts'
 import { ringInput } from './struggle.ts'
 import { cityEntrances, nearbyEntrance } from './getaway.ts'
 import { enclosed, guarded, nearbySpot, occupant } from './hiding.ts'
+import { distractTarget } from './raid.ts'
 import { overlapsRide, emptyWheel, atWheel, rideOf, vehicleIndex, mountPoint, vehicleOf } from './fleet.ts'
 import { activityAction, laserBack, laserWidth, type AxeThrow } from './activities.ts'
+import { floorWalls, type Blaster } from './signal.ts'
+export { covers } from './signal.ts'
 import { bedroomAction, type Bedroom } from './bedrooms.ts'
 import type { Watch } from './sidewalk.ts'
 import { laneZ, roadZ, roadBlocks, rideHandling, stopX } from './road.ts'
@@ -25,12 +31,22 @@ export type Body = Point & {
   braking?:boolean
   bumpAt?: number
   bump?: number
+  /** Vehicle-frame impact, in units of 10 m/s. Positive X is right, Z is back. */
+  impactX?: number
+  impactZ?: number
+  /** Damage and dents (front, right, rear, left) are percentages. Repair is 0–1. */
+  damage?: number
+  dents?: [number, number, number, number]
+  repair?: number
+  drift?: number
 }
 export type Driver = Body & {
   circuit?: import('./karts.ts').Circuit
   beam?: import('./activities.ts').LaserTrace
+  blaster?: Blaster
   saddle?: import('./activities.ts').Saddle
   line?: import('./charter.ts').FishingLine
+  tackle?: import('./charter.ts').Tackle
   ring?: import('./struggle.ts').Ring
   buzz?: import('./buzz.ts').BuzzState
   arrests?: number
@@ -38,6 +54,7 @@ export type Driver = Body & {
   boostUntil?: number
   hiddenUntil?: number
   focusUntil?:number
+  pair?: { id:number, until:number }
   noisyUntil?: number
   phoneNoise?: number
   inboxAt?: number
@@ -53,8 +70,16 @@ export type Driver = Body & {
   burstAt?: number
   lift?: number
   jumpAt?: number
+  vaultAt?: number
+  swimming?: boolean
+  strokeAt?: number
   punchAt?: number
   swipeAt?: number
+  // Short-lived visual cue. The server supplies the validated target, never the client.
+  gesture?: Point & {
+    at: number
+    kind: 'Dumpster' | 'Closet' | 'door' | 'slide' | 'board' | 'exit' | 'pick' | 'radio' | 'knock' | 'key' | 'switch' | 'unlock' | 'deflect'
+  }
   stumble?: number
   wobbleUntil?: number
   veilUntil?: number
@@ -66,6 +91,7 @@ export type Driver = Body & {
   firedAt?: number
   throws?: AxeThrow[]
   axeStep?: Point
+  axePattern?: number
   arrestedAt?: number
   pitch: number
   lastSeat?: number
@@ -107,6 +133,7 @@ export type World = {
   city?: import('./city.ts').City
   festival?: import('./festival/index.ts').Festival
   scanUntil?: number
+  reliefReady?: Partial<Record<'kit'|'outfit',number>>
   susProgress?: number
   jail?: import('./jail.ts').JailState
   jailVisited?: number
@@ -122,6 +149,7 @@ export type World = {
   starts?: Body[]
   parkedFleet?: boolean[]
   raid?: import('./raid.ts').RaidState
+  surprise?: Point & { at: number; lead:number; from: Point }
   chase?: {
     start: number
     deadline: number
@@ -149,6 +177,9 @@ export type World = {
   join: boolean
   delay: number
   trackStart: number
+  /** The race marshals fit the same barriers and pads for every seat. */
+  course?: number
+  signal?: number
   warning: string
   message: string
   until: number
@@ -265,7 +296,7 @@ export function eye(p: Driver, i: number) {
       ? 1.876
       : (p.stance === 'prone' ? 0.36 : p.stance === 'crouch' ? 1.04 : height[i] || 1.72) +
         (p.lift || 0) +
-        (pavement(p) ? 0.14 : 0)
+        footing(p)
 }
 export const crewPosition = (p: Driver, v: Body) => {
   const a = seatAt(p.seat)
@@ -309,6 +340,7 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
   } else if (nearVenue(w, p)) return direct('enterVenue', 'Enter ' + w.sign)
   if (emptyWheel(w, p.seat) >= 0) return direct('takeover', 'Take the wheel')
   if (w.step === 'hunt' && w.hunt) {
+    if (i === 5 && p.seat < 0) return errandAction(w.hunt,p) ?? talk
     if (p.seat < 0) return talk
     const k = vehicleIndex(w, p.seat)
     if (w.hunt.parked[k]) return direct('dismount', 'Get out')
@@ -328,6 +360,8 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
       return nearbyEntrance(w.fleet![k]) ? direct('alley', 'Take alley') : direct('guide', 'Steer assist')
     }
     if (p.seat >= 0) return direct('exit', 'Get out')
+    const ally = distractTarget(w, i)
+    if (ally >= 0) return direct('distract', 'Help ' + names[ally])
     const hide = r.hiding?.[i]
     if (hide) {
       if (hide.opened !== undefined || hide.exit !== undefined) return
@@ -540,31 +574,26 @@ export const station = (w: World, i = 0) => {
       return { x, z: -16.4 }
   }
 }
-export const covers = [
-  [-10, -16],
-  [10, -16],
-  [-5, -12],
-  [5, -12],
-  [-12, -6.5],
-  [12, -6.5],
-  [0, -6.5],
-  [-5, -1],
-  [5, -1],
-  [-10, 3],
-  [10, 3],
-]
-export function blocked(x: number, z: number) {
-  return covers.some(([dx, dz]) => Math.abs(dx - x) < 1.63 && Math.abs(dz - z) < 0.95)
+export function blocked(x: number, z: number, plan?: number) {
+  return floorWalls(plan).some(([dx, dz]) => Math.abs(dx - x) < 1.63 && Math.abs(dz - z) < 0.95)
 }
-export function visible(a: Point, b: Point, x: number) {
-  const n = Math.ceil(dist(a, b) * 5)
-  for (let j = 1; j < n; j++)
-    if (blocked(a.x + ((b.x - a.x) * j) / n - x, a.z + ((b.z - a.z) * j) / n)) return false
+export function visible(a: Point, b: Point, origin: number, plan?: number, walking = false) {
+  // A path needs shoulder room. A sight line uses just the physical
+  // faces, exactly like the shot. No sample interval can skip a corner.
+  const x = a.x - origin, z = a.z
+  const dx = b.x - a.x || 1e-12, dz = b.z - a.z || 1e-12
+  const wide = walking ? 1.63 : 1.36, deep = walking ? 0.95 : 0.7
+  for (const [cx, cz] of floorWalls(plan)) {
+    const left = (cx - wide - x) / dx, right = (cx + wide - x) / dx
+    const near = (cz - deep - z) / dz, far = (cz + deep - z) / dz
+    const entry = Math.max(0, Math.min(left, right), Math.min(near, far))
+    if (entry <= Math.min(1, Math.max(left, right), Math.max(near, far))) return false
+  }
   return true
 }
 export const destination = (w: World) => w.trip>=10?{x:stopX(w.trip)-2,z:place(w.trip).road-2.6}:(w.stop ? { x: stopX(w.trip) - 2, z: -31.4 } : bay)
 export function route(w: World): Point[] {
-  if (w.city && !w.hunt) return [w.van,...cityPath(w.van,place(w.city.pin))]
+  if (w.city && !w.hunt) return [w.van,...cityPath(w.van,place(w.city.pin), Infinity, detour(w.city))]
   if (!w.stop)
     return [home, { x: 0, z: -24 }, { x: 0.6, z: -28.5 }, { x: 3.2, z: -30.8 }, { x: 7, z: -31.4 }, bay]
   const points: Point[] = [w.checkpoint],
@@ -574,7 +603,7 @@ export function route(w: World): Point[] {
   return points
 }
 export function roadAim(w: World, v = w.van, lookahead = 6): Point {
-  if(w.city && !w.hunt) return cityAim(v,place(w.city.pin),lookahead)
+  if(w.city && !w.hunt) return cityAim(v,place(w.city.pin),lookahead,detour(w.city))
   if (!w.stop) {
     return route(w).find((q, j) => j && (j <= 2 ? v.z > q.z + 3 : v.x < q.x - 2.75)) || bay
   }
@@ -584,8 +613,13 @@ export function roadAim(w: World, v = w.van, lookahead = 6): Point {
 }
 // Karts can cross in the same simulation step. Use their distance past the
 // line to split equal times, just as we use progress for unfinished racers.
+export const bestLap = (p: Driver) => p.circuit?.split.length ? Math.min(...p.circuit.split) : Infinity
 export function compareKarts(a: Driver, b: Driver) {
-  return (a.finish || Infinity) - (b.finish || Infinity) || b.progress - a.progress
+  const gap = (a.finish || Infinity) - (b.finish || Infinity) || b.progress - a.progress
+  if (gap || !a.finish) return gap
+  // For a dead heat use the quickest lap, then the kart that started
+  // farther back. Grid slots are unique, so the live order never flips.
+  return bestLap(a) - bestLap(b) || b.kart - a.kart
 }
 export function rank(w: World, p: Driver) {
   return 1 + w.people.filter((q) => q.kart >= 0 && compareKarts(q, p) < 0).length
@@ -604,11 +638,19 @@ export const walls: number[][] = [
   [29.45, 29.95, -25.3, -22.89],
   [42, 42.45, -25.3, -22.89],
 ]
-export function canWalk(p: Point, v: Body, w?: World, outsideArena = false) {
+export function canWalk(p: Point, v: Body, w?: World, outsideArena = false, vault = false) {
   // Lock each side of the arena entrance when laser tag begins. Late
   // players can still use the pavement and their ride.
   if (w?.stop === 2 && w.step === 'activity' && w.goal && (p.z < -23.52) !== outsideArena) return false
   if (overlapsRide(w, v, p)) return false
+  if (w?.city && (w.step === 'road' || w.raid?.interrupted === 'road')) {
+    const obstacle = footObstacle(p)
+    if (obstacle && (!vault || obstacle !== 'low')) return false
+    if (p.x > 88 && p.z > roadZ(p.x) + 8.85) {
+      const dock = jettyAt(p)
+      if (dock) return onJetty(dock)
+    }
+  }
   if (w?.city && w.step==='road' && jobStops.some(id=>{
     const q=place(id)
     return Math.abs(p.x-q.x)<4.48&&p.z<q.z-.63&&p.z>q.z-3
@@ -623,8 +665,7 @@ export function canWalk(p: Point, v: Body, w?: World, outsideArena = false) {
   ) return true
   if (Math.abs(p.x + 6.87) < 1.26 && [-15, -7, 8, 15].some((z) => Math.abs(p.z - z) < 2.39)) return false
   if (p.x < -12 || p.x > stopX(9) + 21 || p.z < roadZ(p.x) - 9 || p.z > 25.5) return false
-  if (p.x > 88 && p.z <= -25.3 && p.z > roadZ(p.x) + 8.85)
-    return !!w?.city&&w.step==='road'&&p.z<=roadZ(p.x)+10.58&&pierXs.some(x=>Math.abs(p.x-x)<1.6)
+  if (p.x > 88 && p.z <= -25.3 && p.z > roadZ(p.x) + 8.85) return false
   if (
     roadBlocks.some(
       (b) => Math.abs(p.x - b.x) < b.width / 2 + 0.27 && Math.abs(p.z - b.z) < b.depth / 2 + 0.27,
@@ -645,7 +686,7 @@ export function canWalk(p: Point, v: Body, w?: World, outsideArena = false) {
     )
       return false
     if (w.stop === 6 && (Math.abs(x) > 2.52 || z > -14)) return false
-    if (w.stop === 2 && blocked(x, z)) return false
+    if (w.stop === 2 && blocked(x, z, w.signal)) return false
     if (w.stop === 4 && z > -15.7) return false
     if (w.stop === 9 && (z > -11.5 || (w.step === 'house' && Math.abs(x) > 5.32))) return false
     if (w.stop % 2 && w.stop !== 9 && z > -17.08) return false

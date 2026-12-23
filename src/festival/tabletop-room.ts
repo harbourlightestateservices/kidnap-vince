@@ -1,9 +1,8 @@
 import * as T from 'three'
 import { box, ball, group, line, ring, shade, tube } from '../art'
-import { decodeStyle } from '../../shared/style'
-import { skinColors, swatches } from '../stylist-colors'
 import { ModelKit } from './kit'
-import { hand, forearm, pi, tau, ink, white, coral, teal, gold } from './sports-art'
+import { pi, tau, ink, white, coral, teal, gold } from './sports-art'
+import { TableHands } from './tabletop-hands'
 import { sample, tint, stamp } from './tabletop-print'
 import type { ViewFrame } from './view'
 import type { Tabletop } from '../../shared/festival/tabletop-rules'
@@ -200,7 +199,7 @@ export class Table {
   private right = group(this.scene)
   private back = group(this.scene)
   private lights: T.PointLight[]
-  private hands: ReturnType<Table['arms']>
+  private hands: TableHands
   constructor(f: Frame) {
     this.scene.background = new T.Color(0x442a32)
     const key = new T.DirectionalLight(0xffdfb7, 2.34)
@@ -223,28 +222,11 @@ export class Table {
     stock(this.kit, group(this.left, -0.158, 0, 1.012))
     counters(this.kit, group(this.right, -0.22, 0, 1.213))
     this.lights = [-1, 1].map((s) => lantern(this.kit, this.back, s * 2.31, -0.25))
-    this.hands = this.arms(f)
+    this.hands = new TableHands(this.kit, this.scene, f)
   }
 
-  private arms(f: Frame) {
-    const i = f.me < 0 ? 0 : f.me,
-      style = decodeStyle(f.s.players[i]?.style)
-    const skin = skinColors[style.skin] || 0xd48b61
-    const cloth = swatches.shirt[style.shirt] || tint(i)
-    const root = group(this.scene)
-    const limbs = [-1, 1].map((s) => ({
-      s,
-      palm: hand(root, s, skin),
-      arm: forearm(root, skin, cloth),
-      elbow: new T.Vector3(),
-    }))
-    root.traverse((obj) => {
-      if (obj instanceof T.Mesh && obj.userData.sportsMesh) {
-        this.kit.keep(obj.geometry)
-        this.kit.keep(obj.material)
-      }
-    })
-    return limbs
+  touch(x: number, y: number, z: number) {
+    this.hands.play(this.frame!, this.deck, x, y, z)
   }
 
   // Fit the front corners, accounting for perspective and the board's
@@ -277,34 +259,13 @@ export class Table {
     cam.updateMatrixWorld()
     this.left.position.x = -size.w / 2 - 1.149
     this.right.position.x = size.w / 2 + 0.998
+    this.left.position.z = this.right.position.z = tilt ? -2.05 : -0.47
     this.back.position.z = tilt ? -2.01 : -size.h / 2 - 0.58
     for (const [i, o] of this.lights.entries())
       o.intensity = f.reduced
         ? 3.4
         : 3.47 + Math.sin(f.time * 0.007 + i) * 0.22 + Math.cos(f.time * 0.011) * 0.149
-    for (const { s, palm, arm, elbow } of this.hands) {
-      const tall = !menu && f.h > 1.68 * f.w && f.h > 570
-      const p = palm.position
-        .set(s * (f.w < f.h ? 0.788 : 0.849), tall ? -0.714 : f.w < f.h ? -0.835 : -0.964, 0.5)
-        .unproject(cam)
-        .sub(cam.position)
-      p.multiplyScalar((0.109 - cam.position.y) / p.y).add(cam.position)
-      const scale = Math.min(5.3, Math.max(2.25, p.distanceTo(cam.position) * 0.48))
-      const last = f.event.data.last
-      const tapping = last && last.i === f.me && !f.reduced && last.move >= 0
-      const reach = tapping ? Math.max(0, 1 - (f.time - last.at) / 460) : 0
-      if (s > 0) {
-        p.z -= reach * 0.38
-        p.x -= reach * 0.31
-        p.y += reach * 0.21
-      }
-      palm.scale.setScalar(scale)
-      palm.rotation.set(-1.52, s * 0.265, 0, 'YXZ')
-      elbow.copy(p)
-      elbow.z += 1.65
-      elbow.x += s * 0.46
-      arm(elbow, p, scale)
-    }
+    this.hands.rest(f, cam, area, this.point(size.w / 2, size.h / 2))
   }
 
   backdrop() {

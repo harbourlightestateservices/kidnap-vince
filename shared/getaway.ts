@@ -15,6 +15,8 @@ export const cityEntrances = [...entrances,...serviceYards.flatMap(({x:center,ro
 )]
 export type Entrance = (typeof entrances)[number]
 export type PullIn = { door: Entrance; from: Body; start: number; exit?: number; slot: number }
+export type Roadblock = Point & { yaw: number; until: number; hit?: number }
+export const blockHalfWidth = 2.34
 export type RoadSearch = {
   launch: Entrance
   destination?:Entrance
@@ -22,6 +24,10 @@ export type RoadSearch = {
   hide?: PullIn
   contact?: number
   lost?: boolean
+  last?: Body
+  backup?: number
+  obscuredAt?: number
+  impactUntil?: number
   noiseUntil?: number
   search?: number
   stalledSince?: number

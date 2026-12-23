@@ -152,8 +152,11 @@ function backboard(scene: T.Scene, props: T.Group) {
   }
   box(props, ink, 0, 2.856, -0.44, 1.968, 0.102, 0.156, 1)
   box(props, orange, 0, rim, -0.324, 0.152, 0.063, 0.22)
-  ring(props, 0xff450e, 0, rim, 0, 0.235, 0.017).rotation.x = pi / 2
-  const net = group(scene, 0, rim - 0.01, 0)
+  // The net and the front of the rim pivot together at the mounting plate.
+  const iron = group(scene, 0, rim, -0.235)
+  ring(iron, 0xff450e, 0, 0, 0.235, 0.235, 0.017).rotation.x = pi / 2
+  pack(iron)
+  const net = group(iron, 0, -0.01, 0.235)
   const strand = (j: number, row: number) => {
     const r = 0.233 - 0.086 * Math.sin((row * pi) / 7)
     return [r * Math.cos((tau * j) / 12), -0.086 * row, r * Math.sin((tau * j) / 12)]
@@ -181,7 +184,7 @@ function backboard(scene: T.Scene, props: T.Group) {
     ctx.fillText(label, 64, 68, 114)
     map.needsUpdate = true
   }
-  return { net, clock }
+  return { iron, net, clock }
 }
 
 function stand(g: T.Group, x: number, z: number, yaw: number, count: number, low: boolean) {

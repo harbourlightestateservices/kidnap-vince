@@ -1,7 +1,10 @@
 import type { GameView, TouchPoint } from './view'
+import { active } from '../../shared/data'
 import { effectsContext, prefs } from '../audio'
 import { FlightAudio } from './dive-audio'
-import { airRadius, leapBy, steerAt } from '../../shared/festival/dive-course'
+import {
+  airRadius, deployment, finals, gust, leapBy, maxWaves, steerAt, strikeAt,
+} from '../../shared/festival/dive-course'
 import { flareOpen, flareClose, readyAt, type DiveState } from '../../shared/festival/dive'
 import { FlightScene, frameSize, type Flight } from './dive-scene'
 import { overlay, stickAt, brakeAt, type Steering } from './dive-ui'
@@ -60,7 +63,7 @@ export default function create(): GameView<DiveState> {
       return
     }
     if (!finger || !scene) {
-      aim.goal = p.aim
+      aim.goal = keys.size ? undefined : p.aim
       aim.x =
         Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'))
       aim.z =
@@ -183,11 +186,27 @@ export default function create(): GameView<DiveState> {
   }
   return {
     cancelInputs,
-    how: ['Dodge red. Fly through green rings.', 'Steer with WASD or radar. Space rolls. Hold E to brake.'],
+    remaining(f) {
+      const d = f.event.data
+      let end = f.event.duration
+      if (d.winner >= 0) end = d.won + deployment
+      else if (d.wave >= finals) {
+        const alive = d.crew.filter((p, i) => !p.out && active(f.s.players[i])).length
+        const last = Math.min(maxWaves - 1, d.wave + Math.max(0, alive - 2))
+        end = strikeAt(last) + deployment
+      }
+      return Math.max(0, Math.min(f.event.duration, end) - Math.max(f.time, 0))
+    },
+    how: [
+      'Dodge red. Fly through rings. Last one flying wins.',
+      'WASD or radar to steer. Space rolls. Hold E against wind.',
+    ],
     draw(f) {
       scene ??= new FlightScene(f)
       const wave = scene.render(f)
-      audio.update(effectsContext(), prefs.effects, f.time, scene.view, f.event.data.crew[scene.actor].roll)
+      const pilot = f.event.data.crew[scene.actor]
+      const wind = wave ? gust(wave, f.time) : 0
+      audio.update(effectsContext(), prefs.effects, f.time, scene.view, pilot.roll, wind, pilot.braking)
       move(f)
       sound(f)
       overlay(f, scene, wave, aim)

@@ -1,6 +1,7 @@
 import { breakwaterX, breakwaterZ, lightX, deflectCharter, launchZ } from '../shared/boat.ts'
 import type { Street } from './street.ts'
-import type { RaidState } from '../shared/raid.ts'
+import { searchBeam, smokeScreen, type RaidState } from '../shared/raid.ts'
+import { spotlight } from './raidSearch.ts'
 import { active } from '../shared/data.ts'
 import { vehicleIndex, vehicleOf } from '../shared/fleet.ts'
 import { dispatch, roadPursuit } from './roadChase.ts'
@@ -183,10 +184,12 @@ export function pursue(t: Street, r: RaidState, dt: number) {
     Object.assign(o, mount, { yaw: q.yaw, alert: gap < 11, y: 0.62 })
     for (const [i, p] of w.people.entries()) {
       if (i !== k || done[i] || !active(s.players[i])) continue
-      const masked = (p.hiddenUntil || 0) > now || !!w.effects?.some((e) => e.id === 28 && dist(e, q) < 6)
+      const masked = (p.hiddenUntil || 0) > now || smokeScreen(w, q, target, 6)
       const talk = (p.phoneNoise || 0) > now
       c.gap[i] = Math.round(gap)
       const moving = c.boarded[i]
+      const lamp = moving && !masked && searchBeam(w, r, now, k)
+      const lit = spotlight(r, i, now, !!lamp && dist(lamp.aim, target) < lamp.radius)
       const clear = moving && (gap >= 32 + (talk ? 8 : 0) || masked)
       c.progress[i] = clamp(c.progress[i] + dt * (clear ? 0.31 : -0.3), 0, 1)
       r.hidden[i] = clear
@@ -196,7 +199,7 @@ export function pursue(t: Street, r: RaidState, dt: number) {
         continue
       }
       if (now < r.searchAt) continue
-      const danger = gap < 12 || !moving
+      const danger = gap < 12 || !moving || lit
       const rate =
         23 *
         detectionFactor(s, i) *

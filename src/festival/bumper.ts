@@ -1,4 +1,5 @@
 import {
+  basins,
   living,
   podium,
   protectedAt,
@@ -14,8 +15,8 @@ import type { GameView, TouchPoint } from './view'
 
 class BumperGame implements GameView<BumperState> {
   how: [string, string] = [
-    'Ram nose first. Brace just before a hit to recharge.',
-    'WASD drive · Space boost · F brace · Three hits and out',
+    'Three hits knock you out. Last driver wins.',
+    'WASD drive · Space boost · F brace',
   ]
   private scene?: BumperScene
   private aim?: Stick
@@ -39,6 +40,7 @@ class BumperGame implements GameView<BumperState> {
     if (d.finish) return d.winner
     if (f.me >= 0 && d.cars[f.me]?.hp) return f.me
     const options = living(d, podium(d, seats(f)))
+    if (f.follow !== undefined && options.includes(f.follow)) return f.follow
     const n = options.indexOf(this.target)
     return options[next ? (n + 1) % options.length : Math.max(n, 0)] ?? 0
   }
@@ -171,20 +173,20 @@ class BumperGame implements GameView<BumperState> {
       this.warning = seconds
     }
   }
+  remaining(f: BasinFrame) {
+    return (f.event.data.finish || f.event.duration) - Math.max(0, f.time)
+  }
   draw(f: BasinFrame) {
     if (!this.scene) {
       this.scene = new BumperScene(f)
-      if (f.touch)
-        this.how = [
-          'Ram nose first. Brace just before a hit to recharge.',
-          'Steer left · GO or REV right · Tap BOOST or BRACE',
-        ]
+      this.how[0] = basins[f.event.data.layout ?? 0] + ' · Three hits knock you out'
+      if (f.touch) this.how[1] = 'Stick to steer · GO or REV · Tap BOOST or BRACE'
     }
     this.frame = f
     this.target = this.focus(f)
     const l = controls(f)
     this.scene.render(f, this.target)
-    if (f.me !== this.target || f.event.data.finish) this.release()
+    if (f.interrupted || f.me !== this.target || f.event.data.finish) this.release()
     this.sounds(f)
     drawHud(
       f,

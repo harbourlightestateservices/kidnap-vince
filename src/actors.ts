@@ -1,15 +1,17 @@
 import { equipped } from '../shared/gear'
-import { asset } from './assets'
+import { loadCrewModel } from './crew-load'
+import { clipCrew } from './crew-view'
 import { CrewMotion } from './stylist-motion'
 import { Celebration } from './stylist-celebration'
-import { freeSleeves, expression } from './stylist-mesh'
+import { acting, freeSleeves, expression } from './stylist-mesh'
+import { brassKey } from './street-props'
 import { dress, costume, extras } from './wardrobe'
 import { tailoredLayer } from './wardrobe-layers'
 import { decodeStyle } from '../shared/style'
 import { accessorize, releaseAccessories } from './stylist-accessories'
 import * as T from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { group, ball, box, ring, line, tube, gold, snow, rust, teal, pink, ink } from './art'
+import { group, ball, box, ring, line, tube, gold, snow, rust, teal, pink, ink, batch } from './art'
 import { wear, names, colors } from '../shared/data'
 let sash: T.Mesh | undefined
 const loader = new GLTFLoader()
@@ -108,11 +110,18 @@ export class Actor {
   private motion = new CrewMotion()
   private celebration?: Celebration
   private phone?: T.Group
+  private key?: T.Group
   streetReach = false
   get steps() {
     return this.motion.legs
   }
   private skin?: T.SkinnedMesh
+  get surface() {
+    return this.skin
+  }
+  get holdingPhone() {
+    return !!this.phone?.visible
+  }
   root: T.Group
   model: T.Object3D = new T.Group()
   j: Record<string, T.Object3D> = {}
@@ -129,7 +138,7 @@ export class Actor {
   }
   async load() {
     try {
-      const gl = await loader.loadAsync(asset('/cast/' + this.name + '.glb'))
+      const gl = await loadCrewModel(loader, this.name)
       this.model = gl.scene
       gl.scene.traverse((o) => {
         if ((o as T.Bone).isBone) this.j[o.name.replaceAll('.', '')] = o
@@ -141,6 +150,7 @@ export class Actor {
           // and a seated pose, without reskinning vertices for every camera.
           o.boundingSphere = new T.Sphere(new T.Vector3(0, this.height * 0.5, 0), this.height)
           o.frustumCulled = true
+          clipCrew(o, this.name)
         }
       })
       if (
@@ -219,12 +229,15 @@ export class Actor {
       personal.jacketColor = this.name === 'Vince' ? 2 : 1
       personal.pants = personal.shoes = 1
       personal.legs = personal.footwear = personal.wrist = personal.neck = 0
+      personal.fit = personal.tattoo = personal.trim = 0
       personal.metal = 0
       if (personal.hat > 1) personal.hat = 0
       if (personal.glasses > 2) personal.glasses = 2
       if (personal.ears === 3) personal.ears = 0
     }
     this.motion.footwear = personal.footwear
+    this.motion.idleStyle = personal.idle
+    this.motion.walkStyle = personal.walk
     const voted = dress(this.model, outfit, this.name, personal)
     accessorize(add, this.name, personal)
     const clothing = this.skin && tailoredLayer(this.skin, this.name, personal, voted, outfit, formal)
@@ -286,10 +299,14 @@ export class Actor {
       g.userData.id = id
     }
   }
+  get expression() {
+    return this.skin && acting(this.skin)
+  }
   detained(time: number, cuff: number, walk: number) {
     this.animate(time, walk > 0 ? 'jog' : 'idle', 0, walk > 0 ? 1.05 : 0)
     const b = this.j
     if (!b.head) return
+    this.expression?.set(-0.0076, 0.0042, 0.511 * cuff, 0.511 * cuff)
     b.head.rotation.x = 0.16 + 0.18 * cuff
     b.chest.rotation.x = 0.09 * cuff
     const up = T.MathUtils.smoothstep(time, 0, 0.65) * (1 - cuff)
@@ -330,6 +347,7 @@ export class Actor {
         : undefined
     this.motion.pose(b, this.model, index, t, mode, dir, pace, lift, reaction)
     this.holdPhone(mode === 'phone')
+    if (this.key) this.key.visible = false
     if (this.skin) {
       freeSleeves(this.skin, this.streetReach || (mode !== 'idle' && mode !== 'portrait') || lift > 0)
       expression(this.skin, t, index, mode)
@@ -341,17 +359,17 @@ export class Actor {
     this.cameraPose(seconds, reduced, rank)
   }
   /** The formal lineup can be photographed on its first frame. */
-  photo(seconds: number, reduced: boolean) {
-    this.cameraPose(seconds, reduced)
+  photo(seconds: number, reduced: boolean, choice = 0) {
+    this.cameraPose(seconds, reduced, undefined, choice)
   }
-  private cameraPose(seconds: number, reduced: boolean, rank?: number) {
+  private cameraPose(seconds: number, reduced: boolean, rank?: number, choice=0) {
     if (!this.j.head || !this.steps) return
     const i = names.indexOf(this.name)
     if (i < 0) return
     this.celebration ??= new Celebration(this, i)
     const look =
       rank === undefined
-        ? this.celebration.photo(seconds, reduced)
+        ? this.celebration.photo(seconds, reduced, choice)
         : this.celebration.pose(seconds, rank, reduced)
     if (this.skin) {
       // Keep the reach weights on through the next base idle pose so that
@@ -361,14 +379,36 @@ export class Actor {
       expression(this.skin, reduced || rank === undefined || seconds > 3.59 ? 0 : seconds, i, look)
     }
   }
-  holdPhone(enabled: boolean) {
+  holdKey() {
+    if (!this.key) {
+      this.key = brassKey(this.j.handR)
+      this.key.position.set(0.024, -0.069, 0.033)
+      this.key.rotation.set(1.225, 0.28, -0.16)
+    }
+    this.key.visible = true
+  }
+  holdPhone(enabled: boolean, ear = false) {
     if (enabled && !this.phone && this.j.handL) {
       const phone = (this.phone = group(this.j.handL, -0.032, -0.093, 0.047))
+      phone.name = 'Crew handset'
+      box(phone, 0x0e6973, 0, 0, -0.002, 0.088, 0.161, 0.016, 1)
       box(phone, ink, 0, 0, 0, 0.085, 0.159, 0.015, 1)
+      for (const d of [-1, 1]) box(phone, 0xf6b539, d * 0.044, -0.024, -0.002, 0.003, 0.036, 0.008)
       box(phone, 0x71ded6, 0, 0, 0.008, 0.074, 0.137, 0.003, 1)
       box(phone, snow, 0, 0.013, 0.01, 0.049, 0.023, 0.002)
       ball(phone, 0x657f96, 0.025, -0.06, -0.008, 0.009)
+      batch(phone)
     }
-    if (this.phone) this.phone.visible = enabled
+    const phone = this.phone
+    if (!phone) return
+    phone.visible = enabled
+    if (!enabled) return
+    if (ear) {
+      phone.position.set(-0.05, -0.089, 0.011)
+      phone.rotation.set(2.68, -Math.PI / 2, 0)
+    } else {
+      phone.position.set(-0.032, -0.093, 0.047)
+      phone.rotation.set(0, 0, 0)
+    }
   }
 }

@@ -122,13 +122,62 @@ async function play(room, id) {
   }
   if (id === games[0]) await snap('shelf')
   const pick = (await read()).spots.find((s) => s.k === id)
-  if (!touch && id === 1) await p.keyboard.press('Digit2')
+  const nav = p.getByRole('group', { name: 'Board game moves' })
+  const checkButtons = async () => {
+    const buttons = await nav.getByRole('button').all()
+    assert.equal(buttons.length, 3)
+    for (const button of buttons) {
+      const r = await button.boundingBox()
+      assert(r.width >= 44 && r.height >= 44, 'Move control too small')
+      assert(r.x >= b.x && r.y >= b.y && r.x + r.width <= b.x + b.width && r.y + r.height <= b.y + b.height)
+      assert(await button.evaluate((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect()
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+      }), 'Blocked move control')
+    }
+  }
+  await checkButtons()
+  if (id === 3 && !full) {
+    if (touch) await nav.getByRole('button', { name: 'Previous legal move' }).tap()
+    else await p.keyboard.press('q')
+    const start = nav.getByRole('button', { name: 'Play Match Catch' })
+    await start.waitFor()
+    assert.equal((await read()).phase, 'vote')
+    if (touch) await start.tap()
+    else await p.keyboard.press('Enter')
+  } else if (!touch && id === 1) await p.keyboard.press('Digit2')
   else await press(pick)
   await p.waitForFunction(() => window.readTable().phase === 'turn')
   let state = await read()
   assert.equal(state.kind, ['Pearl Cove', 'Star Stack', 'Lantern Lane', 'Match Catch'][id])
   const name = state.kind.toLowerCase().replace(' ', '-')
   await snap(name)
+  if (id === 1 && !full) {
+    const point = (spot) => ({ x: b.x + spot.x, y: b.y + spot.y })
+    const cdp = touch ? await p.context().newCDPSession(p) : undefined
+    const drag = async (type, spot) => {
+      if (cdp) return cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: spot ? [{ ...point(spot), id: 1 }] : [],
+      })
+      if (spot) await p.mouse.move(point(spot).x, point(spot).y)
+      if (type === 'touchStart') await p.mouse.down()
+      if (type === 'touchEnd') await p.mouse.up()
+    }
+    const heard = (word) => p.waitForFunction((s) =>
+      document.querySelector('[data-board-status]')?.textContent.includes(s), word, { timeout: 2500 })
+    await drag('touchStart', state.spots[0])
+    await heard('Column 1')
+    await drag('touchMove', state.spots[3])
+    await heard('Column 4')
+    await snap('star-stack-drag')
+    await drag('touchMove', { x: 7, y: 6 })
+    await heard('cancel')
+    await drag('touchEnd')
+    await cdp?.detach()
+    await heard('Your move')
+    assert.equal((await read()).serial, state.serial, 'Sliding off played a chip')
+  }
   for (let i = 0; i < (full ? 70 : 2); i++) {
     await p.waitForFunction(
       () => {
@@ -141,7 +190,49 @@ async function play(room, id) {
     state = await read()
     if (state.result) break
     if (i === 4) await snap(name + '-play')
-    if (!touch && id === 0 && i === 0) {
+    if (i === 1 && !full) {
+      await checkButtons()
+      const preview = nav.getByRole('button', { name: /^(Play|Flip) / })
+      if (touch) await nav.getByRole('button', { name: 'Next legal move' }).tap()
+      else if (id === 2) {
+        await nav.getByRole('button', { name: 'Previous legal move' }).focus()
+        await p.keyboard.press('Enter')
+      } else if (id === 1) {
+        // Keep the remap in this page only. A new session starts with defaults.
+        await p.evaluate(async () => {
+          const url = performance.getEntriesByType('resource').find((a) => a.name.includes('/src/bindings.ts'))
+          const { keys } = await import(url?.name ?? '/src/bindings.ts')
+          keys.rebind('KeyE', 'KeyL')
+          window.resetTableKey = () => keys.rebind('KeyE', 'KeyE')
+        })
+        await p.keyboard.press('l')
+      } else await p.keyboard.press('e')
+      await preview.waitFor()
+      const before = await read()
+      assert.equal(before.serial, state.serial, 'Browsing spent the move')
+      const said = await p.locator('#festival [data-board-status]').textContent()
+      assert(said.length > 8)
+      if (id === 3) assert.match(said, /Row.*Tile/i)
+      if (!touch && id === 1) {
+        assert.match(said, /Q.*L to browse/)
+        assert.equal(await nav.getByRole('button', { name: 'Next legal move' }).getAttribute('aria-keyshortcuts'), 'L')
+      }
+      if (!touch && id === 2) {
+        const last = [...state.spots].sort((a, b) => a.y - b.y || a.x - b.x).at(-1).k
+        const location = await p.evaluate(async (k) => {
+          const { guideMove } = await import('/src/festival/tabletop-guide.ts')
+          return guideMove(window.playTable.d, k)?.location
+        }, last)
+        assert(said.includes(location), 'Keyboard activation did not browse backwards')
+      }
+      await snap(name + '-preview')
+      if (touch) await preview.tap()
+      else {
+        if (id === 2) await preview.focus()
+        await p.keyboard.press('Enter')
+        if (id === 1) await p.evaluate(() => window.resetTableKey())
+      }
+    } else if (!touch && id === 0 && i === 0) {
       const key = new Map([
         [1, 'ArrowRight'],
         [-1, 'ArrowLeft'],
@@ -162,6 +253,12 @@ async function play(room, id) {
     )
     if (i === 0) {
       await p.waitForTimeout(204)
+      if (id === 3) {
+        const status = await p.locator('#festival [data-board-status]').textContent()
+        const index = state.best.k
+        const where = 'row ' + (1 + Math.floor(index / 4)) + ', column ' + (1 + (index % 4))
+        assert(status.includes(where), 'Missing the public position of the first picture')
+      }
       await snap(name + '-first')
     }
   }
