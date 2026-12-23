@@ -18,6 +18,7 @@ import { crewPhoto } from './crew-photo'
 import { Simulator } from './world'
 import type { Controls } from './drive'
 import * as T from 'three'
+import {LastCall} from './paint-scene'
 import { Actor, ornament } from './actors'
 import { wear, morningSubject, targetOf, names, active, type RoomState, eventName } from '../shared/data'
 import {
@@ -40,6 +41,8 @@ export const photos: Record<string, string> = {}
 export const portraits: Record<string, string> = {}
 export const missing: string[] = []
 export class Stage {
+  paintInput?:import('./paint-screen').PaintScreen
+  private lastCall?:LastCall
   controls?: Controls
   first?: Simulator
   private winners?: Winners
@@ -376,7 +379,7 @@ export class Stage {
     const s = this.s
     const active = this.controls && s?.world && (s.phase === 'WORLD' || s.phase === 'DRAFT')
     if (active && !this.winners) this.prepareAwards()
-    const scene = active ? (inFestival(s) ? s.world!.festival!.kind : 'city') : ''
+    const scene = active ? (inFestival(s) ? s.world!.festival!.kind : 'city') : s?.phase==='PAINTBALL'?'paintball':''
     const scale = this.budget.scale
     // The pointer and controls have their own full-speed clocks. Leave
     // headroom for them when a software or overloaded GPU is drawing the city.
@@ -404,6 +407,13 @@ export class Stage {
       menu = ph === 'MENU',
       small = innerWidth < 710 && innerHeight > innerWidth,
       wide = this.cam.aspect
+    if (s?.phase==='PAINTBALL'&&s.paint&&this.paintInput){
+      this.first?.exit()
+      this.lastCall??=new LastCall()
+      this.lastCall.draw(this,this.paintInput,s.paint,ts)
+      return
+    }
+    if(this.lastCall?.showing)this.lastCall.exit(this)
     if (renderFestival(this, ts, portraits)) return
     if (renderRoom(this,ts))return
     if (ph==='WORLD' && s?.world?.step==='places' && s.order.length) {

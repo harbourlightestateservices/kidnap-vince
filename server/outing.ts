@@ -47,6 +47,7 @@ import {
 } from '../shared/activities.ts'
 
 const durations = [0, 24, 75, 24, 60, 24, 80, 24, 60, 0]
+import {scenarioDue,startPaint} from './paintball.ts'
 export class Outing {
   constructor(public street: Street) {}
   get w() {
@@ -106,6 +107,7 @@ export class Outing {
   arrive() {
     const w = this.w
     if (w.stop === 9) {
+      if(scenarioDue(this.street,true))return startPaint(this.game)
       this.street.step('house', w.city ? 110000 : 85000)
       openBedrooms(this)
       this.street.say('Shhh • wake your wife or baby and SWAT takes you away')

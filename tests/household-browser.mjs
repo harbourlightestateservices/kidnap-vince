@@ -28,6 +28,7 @@ try {
           g = window.practiceRoom.game,
           t = g.street,
           w = t.w
+        g.s.paintWon = true // Start at the post-match doorstep.
         w.stop = w.trip = 9
         delete w.hunt
         delete w.chase

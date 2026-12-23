@@ -3,6 +3,7 @@
 // samples. Never give a pilot a private reference to server state.
 import { writeFile, mkdir } from 'node:fs/promises'
 import { Client } from '@colyseus/sdk'
+import { ArenaPilot } from './night-paint.ts'
 import { WalkBack } from '../shared/walkBack.ts'
 import { cityControls, routeWatch } from './city-controls.ts'
 import { names, active } from '../shared/data.ts'
@@ -58,6 +59,7 @@ async function connect(i) {
   r.reconnection.enabled = false
   const a = {
     walk: new WalkBack(),
+    paint: new ArenaPilot(217+i*17),
     r,
     i,
     s: null,
@@ -183,6 +185,11 @@ try {
     for (const c of players) {
       const { s, i, now } = c
       assert(Date.now() - c.lastPacket < 12500, 'No snapshots for ' + c.me)
+      if (s.phase==='PAINTBALL'&&s.paint&&!s.paint.finish) {
+        const pad=c.paint.input(s.paint,s.players.findIndex(p=>p.id===c.me),now+lags[i])
+        if(pad)c.send('paint',pad)
+        continue
+      }
       const scene = s.world
       if(s.phase==='WEDDING' && process.env.HOUSE_ONLY==='1' && !hosted && !c.posed) {
         c.send('photoPose', i%3)
@@ -275,7 +282,7 @@ try {
       if (!pad.use && (c.seq * 11 + i) % 67 === 0) snapshot.missed++
       else c.send('control', pad)
     }
-    if (a.now - changed > 220000 || Date.now() - start > 60 * 75 * 1000) throw Error('No progress at ' + key)
+    if (a.now - changed > (step==='PAINTBALL'?760000:220000) || Date.now() - start > 60 * 75 * 1000) throw Error('No progress at ' + key)
     await delay(75)
   }
   await views?.finish(a.s)
@@ -309,6 +316,7 @@ try {
   await until(() => players.every((p) => p.s.phase === 'RECAP'))
   for (const p of players) {
     assert.deepEqual(p.s.world.city.done, done)
+    assert.deepEqual(p.s.paintResult, a.s.paintResult)
     if(houseOnly) assert.deepEqual(p.s.players.map(q=>q.pose),[0,1,2,0,1,2],'Photo choice lost on '+p.me)
     assert.deepEqual(
       p.s.players.map((q) => q.history),
@@ -328,6 +336,7 @@ try {
       a.s.players.filter((p) => p.passed).length +
       ' made it home',
   )
+  if (a.s.paintResult) console.log('Last Call',a.s.paintResult)
   console.log(
     'Wallet at recap',
     a.s.players.map((p) => p.cash),
@@ -337,10 +346,14 @@ try {
   if(houseOnly)assert(a.s.players.every(p=>p.passed),'A careful client did not reach bed')
   if (process.env.REQUIRE_HOME !== '0') {
     assert.deepEqual(done, route)
-    assert(
-      a.s.players.some((p) => p.passed),
-      'Nobody got home',
-    )
+    if (a.s.paintResult?.won===false && process.env.REQUIRE_HOME!=='1') {
+      const [crew,swat]=a.s.paintResult.score
+      assert(swat>crew,'A paintball defeat must have a higher SWAT score')
+      assert(a.s.players.some(p=>p.caught==='SWAT paintball'),'The match did not capture a survivor')
+      assert(a.s.players.every(p=>p.caught&&!p.passed),'A player went home despite the paintball loss')
+    } else {
+      assert(a.s.players.some(p=>p.passed),'Nobody got home')
+    }
   }
 } catch (e) {
   const a = players[0]

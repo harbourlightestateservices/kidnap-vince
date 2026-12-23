@@ -344,7 +344,7 @@ class Crew extends Room {
     }
     // During play the clock, movement and transient effects change each
     // tick. Avoid also serializing the entire unfiltered world to compare it.
-    const moving = g.s.phase === 'WORLD' && !this.paused()
+    const moving = (g.s.phase === 'WORLD'||g.s.phase==='PAINTBALL') && !this.paused()
     const current = moving ? '' : JSON.stringify(g.s)
     const changed = moving || current !== this.previous || t - this.sentAt > (testing ? 60 : 700)
     if (changed) {

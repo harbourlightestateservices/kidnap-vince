@@ -142,6 +142,7 @@ export function advanceFestival(t: Street, dt: number) {
   return true
 }
 export function stateFor(s: RoomState, seat: string, t?: Street) {
+  if(s.phase==='PAINTBALL')return {...s,world:undefined}
   if (t || s.world?.city) {
     const i = names.indexOf(seat)
     if (t) s = t.side.view(t.jail.view(s, i), i)

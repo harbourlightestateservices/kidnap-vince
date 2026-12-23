@@ -147,6 +147,8 @@ function applyReadability() {
 }
 applyReadability()
 void checkRevision()
+import {PaintScreen,paintChoice} from './paint-screen'
+const paintScreen = new PaintScreen(send,clock)
 const controls = new Controls(send, clock, portraits)
 const crewPanel = new CrewPanel(overlay,send,esc,portraits)
 let stage!: Stage
@@ -168,6 +170,7 @@ try {
   stage.resize()
   stage.time = clock
   stage.controls = controls
+  stage.paintInput = paintScreen
 } catch (e) {
   console.error(e)
   graphicsHelp(ui, linkCode)
@@ -299,7 +302,8 @@ function lobby(a: RoomState) {
     ready = online.every((p) => p.ready)
   const short=a.night??6
   const readyCount=online.filter(p=>p.ready).length
-  const setupInfo=a.resume?'Everyone keeps their wallet and prizes.':a.quick ?
+  const overflow=!!a.paintSize&&online.length>a.paintSize*2
+  const setupInfo=a.paintSize?(overflow?'Choose a larger team size to include everyone.':'Random teams split live players where possible. NPCs fill empty seats.'):a.resume?'Everyone keeps their wallet and prizes.':a.quick ?
     'Skip the vote. Random outfit and kit.' :
     'Vote on a ride, outfit and kit.'
   return `<section class="sheet lobby briefing${a.quick?' quickSetup':''}" aria-labelledby="roomcode">
@@ -318,24 +322,25 @@ function lobby(a: RoomState) {
     </button>`
   }).join('')}</div>
   ${a.resume?`<div class="resumeBrief"><strong>Continue · ${a.resume.events}/${a.resume.total} events</strong><span>${rideLabel(a.ride)} · ${costumes[a.outfit]}</span></div>`:`
-  <div class="nightModes" role="group" aria-label="Night length">
+  ${paintChoice(a,host,online.length)}
+  <div class="nightModes" role="group" aria-label="Night length" ${a.paintSize?'style="display:none"':''}>
    ${([3,6,11] as const).map((size,j)=>`<button data-night="${size}" aria-pressed="${short===size}" ${host?'':'disabled'}><b>${['Quick','Medium','Long'][j]}</b><small>${size} events</small></button>`).join('')}
   </div>
   <div class="startOptions">
    <label>NPC skill<select id="skill" ${host?'':'disabled'}>${hostOptions.map((v,i)=>`<option ${a.skill===i?'selected':''} value="${i}">${v}</option>`).join('')}</select></label>
-   <button data-act="quick" class="${a.quick?'blue':''}" aria-pressed="${!!a.quick}" ${host?'':'disabled'}>Quick start ${a.quick?'✓':'○'}</button>
-   ${a.quick?`<label>Ride<select id="quickride" ${host?'':'disabled'}>${rides.map((_,i)=>`<option value="${i}" ${a.ride===i?'selected':''}>${rideLabel(i)}</option>`).join('')}</select></label>`:roomRules(a)}
+   ${a.paintSize?'':`<button data-act="quick" class="${a.quick?'blue':''}" aria-pressed="${!!a.quick}" ${host?'':'disabled'}>Quick start ${a.quick?'✓':'○'}</button>
+   ${a.quick?`<label>Ride<select id="quickride" ${host?'':'disabled'}>${rides.map((_,i)=>`<option value="${i}" ${a.ride===i?'selected':''}>${rideLabel(i)}</option>`).join('')}</select></label>`:roomRules(a)}` }
   </div>
-  ${a.quick ? quickRide(a.ride) : ''}
+  ${a.quick&&!a.paintSize ? quickRide(a.ride) : ''}
   `}
-  <div class="roomExtras">
+  <div class="roomExtras" ${a.paintSize?'style="display:none"':''}>
    ${a.quick || a.resume ? roomRules(a):''}
    ${a.solo&&!a.resume&&room&&'quickActivity' in room?btn('activities','Try an activity','blue',!mine):''}
   </div>
-  <p class="nightDetail">${setupInfo} ${a.resume?'':(short===11?'Play all 11 events':'Play any '+short+' of 11 events')+' in any order, then head home.'}</p>
+  <p class="nightDetail">${setupInfo} ${a.paintSize?'10 minutes at Last Call.':a.resume?'':(short===11?'Play all 11 events':'Play any '+short+' of 11 events')+' in any order. Beat SWAT at paintball, then sneak home.'}</p>
  </div>
  <div class="row startNight"><button type="button" data-act="jumpOptions" hidden>Setup ↓</button>${btn('ready', mine?.ready ? '✓ Ready' : 'Ready up', mine?.ready ? 'blue' : 'yellow', !mine)}
- ${host ? btn('start','Start game '+icon('next'),'yellow',!ready) : '<small>'+(ready?'Waiting for host':readyCount+' / '+online.length+' ready')+'</small>'}</div>
+ ${host ? btn('start',(a.paintSize?'Play paintball ':'Start game ')+icon('next'),'yellow',!ready||overflow) : '<small>'+(ready?'Waiting for host':readyCount+' / '+online.length+' ready')+'</small>'}</div>
  </section>
  <div class="nameplate">${me ? tag(me) : 'Spectating'}${missing.includes(me) ? ' · stand-in' : ''}</div>`
 }
@@ -509,6 +514,7 @@ function render() {
     }
   controls.set(s || undefined, me)
   lessonOverlay(s)
+  if(paintScreen.set(s,me,ui))return
   if (s?.phase === 'WORLD') {
     if (stage && s.world?.step === 'places') preparePrizes(stage.gl, s.hand)
     return
@@ -741,6 +747,11 @@ async function connect(retry = false,resume=false) {
       warning = stir
       // Simulation frames always update the HUD. Serialising every piece
       // of scenery here was expensive, particularly on mobile browsers.
+      if(s.phase==='PAINTBALL'){
+        signature='PAINTBALL'
+        render()
+        return
+      }
       if (s.phase==='WORLD'){
         signature='WORLD'
         render()
@@ -1266,5 +1277,6 @@ if (import.meta.env.DEV && stage) import('./dev').then((m) => m.debug(stage))
 
 addEventListener('change', (e) => {
   const el = e.target as HTMLSelectElement
+  if (el.id === 'paintSize') send('option',{paint:+el.value})
   if (el.id === 'quickride') send('option', { ride: +el.value })
 })

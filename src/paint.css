@@ -1,0 +1,671 @@
+.pbChoose {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--ink);
+  margin: 0.65rem 0;
+}
+label.pbChoose #paintSize {
+  color: var(--ink);
+  background: #fff;
+  min-height: 41px;
+  flex: 1;
+  max-width: 82%;
+  min-width: 0;
+  font-size: 15px;
+  padding: 6px 10px;
+}
+#lastCall {
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+  color: var(--cream);
+  isolation: isolate;
+  user-select: none;
+  --top: max(10px, env(safe-area-inset-top));
+  --bot: max(12px, env(safe-area-inset-bottom));
+  --left: max(14px, env(safe-area-inset-left));
+  --right: max(14px, env(safe-area-inset-right));
+  --panel: #0b1a2cea;
+}
+#lastCall button {
+  font-weight: 900;
+  touch-action: none;
+}
+#lastCall
+  :is(.pbScore, .pbKicker, .pbCaption, .pbRounds, .pbAlert, .pbCount, .pbStatus, .pbTip, .pbPan, .pbFeed) {
+  font:
+    900 22px/1.06 'Barlow Condensed',
+    Impact,
+    sans-serif;
+  text-transform: uppercase;
+  text-shadow: 0 2px 4px #09152c;
+  pointer-events: none;
+}
+.pbMode-brief {
+  background: linear-gradient(90deg, #091629ee 0%, #08182dca 26%, #08162834 65%, transparent);
+  display: flex;
+  align-items: center;
+  padding: var(--top) var(--right) var(--bot) max(4vw, var(--left));
+}
+.pbBrief {
+  max-width: 440px;
+  font-size: clamp(14px, 1.94vh, 18px);
+  text-shadow: 0 1px 4px #051029;
+  letter-spacing: 0.006em;
+  max-height: 95%;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+#lastCall .pbKicker {
+  color: var(--gold);
+  font-size: 1.06em;
+  letter-spacing: 0.13em;
+}
+#lastCall h1 {
+  font-size: clamp(46px, 10vh, 110px);
+  font-style: italic;
+  float: none;
+  transform: none;
+  display: block;
+  width: 100%;
+  color: var(--cream);
+  margin: 5px 0 10px;
+  text-shadow: 0 4px 0 #081628;
+}
+#lastCall h3 {
+  font-size: clamp(19px, 3vh, 30px);
+  color: var(--team);
+  letter-spacing: 0.02em;
+}
+.pbBrief p {
+  margin: 0.85em 0;
+}
+.pbBrief b,
+.pbBrief strong,
+.pbFinal > strong {
+  color: #ffdb71;
+}
+.pbKeys {
+  background: var(--panel);
+  padding: 12px 16px;
+  border-left: 4px solid var(--gold);
+  line-height: 1.6;
+}
+.pbKeys b {
+  color: var(--sea);
+}
+#lastCall .pbSkip {
+  position: absolute;
+  bottom: var(--bot);
+  right: var(--right);
+  min-height: 44px;
+  min-width: 128px;
+}
+.pbMode-film {
+  box-shadow:
+    inset 0 5vh #08101d,
+    inset 0 -5vh #08101d;
+}
+#lastCall :is(.pbCaption, .pbPan) {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 12%;
+  max-width: 88%;
+  background: #09142be6;
+  width: max-content;
+  padding: 8px 12px;
+  border-radius: 6px;
+  text-align: center;
+  font-size: clamp(19px, 3.5vh, 30px);
+  text-transform: none;
+}
+#lastCall .pbPan {
+  top: 9%;
+  bottom: auto;
+  font-size: 17px;
+}
+.pbFade {
+  position: absolute;
+  inset: 0;
+  background: #071125;
+  pointer-events: none;
+}
+.pbCaption:empty,
+.pbTip:empty,
+.pbAlert:empty,
+.pbPan:empty,
+.pbFeed:empty,
+.pbList:empty {
+  display: none;
+}
+.pbMode-final,
+.pbList {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #06172cb5;
+}
+.pbFinal {
+  max-width: min(790px, 95%);
+  text-align: center;
+  overflow: auto;
+  max-height: 93%;
+  touch-action: pan-y;
+}
+.pbFinal > p {
+  margin-top: 14px;
+}
+.pbList {
+  position: absolute;
+  inset: 68px 5% 8%;
+  pointer-events: none;
+  background: none;
+}
+.pbBoard {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  width: min(750px, 94vw);
+  margin: 16px auto 0;
+  text-align: left;
+  font-size: 15px;
+}
+.pbBoard section {
+  background: #0b1c30f7;
+  padding: 14px 17px;
+  border-top: 4px solid var(--team);
+  border-radius: 6px;
+}
+.pbBoard h3 strong {
+  float: right;
+}
+.pbLine {
+  display: grid;
+  grid-template-columns: 1.9fr 1fr 1fr 1fr;
+  text-align: right;
+  padding: 7px 0;
+  border-bottom: 1px solid #ffffff20;
+}
+.pbLine:first-of-type {
+  font-size: 0.81em;
+  color: #a8c1d1;
+}
+.pbLine > :first-child {
+  text-align: left;
+}
+.pbMine {
+  color: var(--team);
+}
+#lastCall .pbScore {
+  position: absolute;
+  top: var(--top);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pbScore > span {
+  min-width: 108px;
+  white-space: nowrap;
+  word-spacing: 5px;
+  padding: 7px 13px 8px;
+  background: var(--panel);
+  border-radius: 7px 0 0 7px;
+  border-left: 5px solid #41ebca;
+  color: #41ebca;
+}
+.pbScore span:last-child {
+  border-left: none;
+  border-right: 5px solid #ff7b5d;
+  border-radius: 0 7px 7px 0;
+  color: #ff8d71;
+}
+.pbScore strong {
+  padding: 10px 14px;
+  font-size: 1.25em;
+  min-width: 90px;
+  background: #081623;
+  border-radius: 4px;
+}
+#lastCall :is(.pbStats, .pbGear) {
+  position: absolute;
+  top: var(--top);
+  padding: 6px 12px;
+  min-width: 42px;
+  min-height: 42px;
+  border: 1px solid #fff4;
+  background: #09192cd9;
+  color: white;
+  font-size: 14px;
+  box-shadow: none;
+  z-index: 3;
+}
+.pbStats {
+  left: var(--left);
+}
+#lastCall .pbGear {
+  right: var(--right);
+  padding: 4px;
+  font-size: 22px;
+}
+#lastCall :is(.pbStatus, .pbRounds) {
+  position: absolute;
+  bottom: var(--bot);
+  padding: 9px 14px 11px;
+  background: var(--panel);
+  min-width: 158px;
+  border-radius: 8px;
+  font-size: 18px;
+}
+.pbStatus {
+  left: var(--left);
+}
+.pbStatus > div {
+  display: flex;
+  gap: 4px;
+  margin-top: 10px;
+  transform: skew(-11deg);
+}
+.pbStatus i {
+  height: 11px;
+  flex: 1;
+  background: #42546a;
+}
+.pbStatus i.full {
+  background: var(--team);
+}
+#lastCall .pbRounds {
+  right: var(--right);
+  text-align: right;
+  min-width: 130px;
+  padding: 8px 12px;
+}
+.pbRounds strong {
+  font-size: 1.6em;
+}
+.pbRounds small {
+  display: block;
+  color: var(--gold);
+  font-size: 0.82em;
+}
+.pbRounds span {
+  color: #afcbdc;
+}
+#lastCall :is(.pbTip, .pbAlert, .pbCount) {
+  position: absolute;
+  top: 63%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  width: max-content;
+  max-width: 87%;
+  padding: 6px 10px;
+  border-radius: 5px;
+  background: #071832cc;
+}
+#lastCall .pbTip {
+  top: auto;
+  bottom: calc(var(--bot) + 7px);
+  font-size: 16px;
+}
+#lastCall .pbFeed {
+  position: absolute;
+  right: var(--right);
+  top: calc(var(--top) + 52px);
+  background: #0a182b99;
+  padding: 6px 10px;
+  border-radius: 4px;
+  font-size: 17px;
+}
+#lastCall .pbAlert {
+  color: var(--gold);
+}
+#lastCall .pbCount {
+  top: 34%;
+  padding: 0;
+  color: var(--gold);
+  font-size: clamp(70px, 15vh, 145px);
+  font-style: italic;
+  text-shadow:
+    0 6px 0 #102035,
+    0 1px 15px #182c42;
+  background: none;
+}
+.pbScope,
+.pbSplat {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pbSplat {
+  box-shadow: inset 0 0 19vmin #f05240;
+}
+.pbZoom .pbScope {
+  background: radial-gradient(circle at center, transparent 27vmin, #0a172545 46vmin, #091424a6);
+}
+.pbReticle,
+.pbHit {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px #000);
+}
+.pbReticle {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: white;
+}
+.pbReticle:before,
+.pbReticle:after,
+.pbHit:before,
+.pbHit:after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  height: 2px;
+  width: 30px;
+  background: linear-gradient(to right, white 26%, transparent 26% 74%, white 74%);
+  transform: translate(-50%, -50%);
+}
+.pbReticle:after,
+.pbHit:after {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+.pbHit {
+  transform: rotate(45deg);
+}
+.pbHit:before,
+.pbHit:after {
+  height: 3px;
+  width: 43px;
+  background: linear-gradient(to right, #ffdf52 28%, transparent 28% 72%, #ffdf52 72%);
+}
+.pbZoom .pbReticle:before,
+.pbZoom .pbReticle:after,
+.pbDown .pbReticle,
+.pbDown .pbTouch,
+.pbWatching .pbTouch,
+.pbTouch {
+  display: none;
+}
+.pbMobile:not(.pbDown, .pbWatching) .pbTouch {
+  display: block;
+}
+#lastCall .pbTouch button,
+.pbStick {
+  position: absolute;
+  border-radius: 50%;
+  background: #0c203aa3;
+  backdrop-filter: none;
+  border: 2px solid #fff8;
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  width: 54px;
+  height: 54px;
+  text-transform: capitalize;
+  box-shadow: 0 3px 8px #0003;
+  touch-action: none;
+}
+#lastCall .pbTouch svg {
+  width: 25px;
+  height: 25px;
+  margin: 0;
+}
+.pbWatchClock {
+  position: absolute;
+  bottom: var(--bot);
+  right: var(--right);
+  background: var(--panel);
+  color: var(--gold);
+  padding: 9px 14px;
+  border-radius: 7px;
+}
+.pbRounds:after {
+  position: absolute;
+  bottom: 0;
+  left: 6%;
+  width: 88%;
+  height: 4px;
+  background: linear-gradient(to right, var(--team) var(--fill), #405069 var(--fill));
+  content: '';
+  border-radius: 5px;
+}
+.pbLow .pbRounds strong,
+#lastCall.pbLow .pbTip {
+  color: #ffda68;
+}
+.pbDirection {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: clamp(105px, 23vmin, 225px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  background: conic-gradient(
+    from -33deg,
+    transparent,
+    #ff693e 22deg,
+    #ffab59 33deg,
+    #ff693e 44deg,
+    transparent 66deg
+  );
+  mask-image: radial-gradient(closest-side, transparent 87%, black 94%);
+  transform: translate(-50%, -50%);
+}
+#lastCall .pbTouch button.on,
+#lastCall .pbTouch button:active {
+  background: #006b68e8;
+  border-color: var(--sea);
+}
+.pbStick {
+  left: calc(var(--left) + 5px);
+  width: 122px;
+  height: 122px;
+  bottom: calc(var(--bot) + 16px);
+  box-shadow: inset 0 0 0 15px #fff1;
+}
+.pbStick i {
+  display: block;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: #fff7dddc;
+  pointer-events: none;
+}
+#lastCall button[data-pb='fire'] {
+  right: calc(var(--right) + 5px);
+  bottom: calc(var(--bot) + 60px);
+  width: 78px;
+  height: 78px;
+  border: 3px solid var(--gold);
+  background: #18344dc9;
+  color: var(--gold);
+  font-size: 13px;
+}
+#lastCall button[data-pb='fire'] svg {
+  width: 36px;
+  height: 36px;
+}
+[data-pb='jump'] {
+  bottom: calc(var(--bot) + 143px);
+  right: var(--right);
+}
+[data-pb='aim'] {
+  right: calc(var(--right) + 89px);
+  bottom: calc(var(--bot) + 80px);
+}
+[data-pb='crouch'] {
+  bottom: var(--bot);
+  right: var(--right);
+}
+[data-pb='reload'] {
+  right: calc(var(--right) + 63px);
+  bottom: calc(var(--bot) + 13px);
+}
+[data-pb='left'] {
+  left: var(--left);
+  bottom: calc(var(--bot) + 151px);
+}
+[data-pb='right'] {
+  left: calc(var(--left) + 61px);
+  bottom: calc(var(--bot) + 151px);
+}
+#lastCall.pbMobile :is(.pbRounds, .pbStatus) {
+  bottom: auto;
+  top: calc(var(--top) + 56px);
+  font-size: 15px;
+  padding: 5px 9px;
+  min-width: 102px;
+}
+.pbMobile .pbRounds small {
+  max-width: 124px;
+}
+#lastCall.pbMobile .pbFeed {
+  top: calc(var(--top) + 109px);
+  font-size: 14px;
+}
+#lastCall.pbMobile .pbTip {
+  bottom: auto;
+  top: max(21%, calc(var(--top) + 158px));
+  font-size: 15px;
+}
+@media (max-width: 680px) {
+  #lastCall .pbScore {
+    font-size: 16px;
+  }
+  .pbScore > span {
+    min-width: 67px;
+    padding: 7px 5px;
+    word-spacing: 1px;
+  }
+  .pbScore strong {
+    min-width: 54px;
+    padding: 8px 6px;
+  }
+  #lastCall .pbStats {
+    font-size: 12px;
+    padding: 4px 6px;
+  }
+  #lastCall .pbBrief {
+    padding: 17px;
+    background: #07182cc7;
+    border-radius: 9px;
+    max-height: calc(100% - 70px);
+    margin-bottom: 51px;
+  }
+  #lastCall .pbCaption {
+    bottom: 16%;
+  }
+  .pbBoard {
+    font-size: 13px;
+    grid-template-columns: 1fr;
+    gap: 8px;
+    width: min(390px, 90vw);
+  }
+  .pbBoard section {
+    padding: 7px 12px;
+  }
+  .pbLine {
+    padding: 3px 0;
+  }
+  .pbList {
+    inset: 64px 0 5%;
+  }
+  #lastCall .pbTip {
+    top: 23%;
+    bottom: auto;
+    width: 56%;
+  }
+}
+@media (max-width: 365px) {
+  #lastCall .pbScore {
+    font-size: 14px;
+  }
+  .pbScore > span {
+    min-width: 59px;
+  }
+  .pbScore strong {
+    min-width: 44px;
+  }
+}
+@media (max-height: 525px) {
+  #lastCall .pbBrief {
+    font-size: 13px;
+    max-width: 410px;
+    width: 62%;
+  }
+  #lastCall .pbBrief h1 {
+    font-size: 42px;
+    margin: 2px 0 3px;
+  }
+  .pbBrief p {
+    margin: 0.4em 0;
+  }
+  .pbKeys {
+    padding: 5px 10px;
+    line-height: 1.33;
+  }
+  #lastCall .pbCount {
+    font-size: 62px;
+  }
+  #lastCall.pbMobile .pbTip {
+    top: 25%;
+    max-width: 48%;
+  }
+  #lastCall.pbMobile .pbAlert {
+    max-width: 51%;
+    font-size: 16px;
+  }
+  #lastCall.pbMobile .pbStatus,
+  #lastCall.pbMobile .pbRounds {
+    top: calc(var(--top) + 48px);
+  }
+  #lastCall.pbMobile .pbTip,
+  #lastCall.pbMobile .pbFeed {
+    font-size: 13px;
+  }
+  #lastCall.pbMobile .pbFeed {
+    display: none;
+  }
+  #lastCall .pbCaption {
+    bottom: 18%;
+  }
+  #lastCall .pbFinal h1 {
+    font-size: 36px;
+  }
+  .pbBoard {
+    margin-top: 6px;
+    font-size: 13px;
+  }
+  .pbLine {
+    padding: 3px 0;
+  }
+  .pbBoard section {
+    padding: 7px;
+  }
+}
+@media (max-height: 355px) {
+  .pbTouch {
+    zoom: 0.84;
+  }
+}

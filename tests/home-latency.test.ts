@@ -20,6 +20,7 @@ function finalLeg(seed: number, lag: number, stagger = false) {
     t = g.street!,
     w = t.w
   g.now = 1500
+  s.paintWon = true // Post-match home inputs and latency.
   s.sus = 63
   w.stop = w.trip = 9
   delete w.hunt

@@ -257,7 +257,7 @@ export class Simulator {
     this.vehicle.visible = !ride
     this.motorPool.root.visible = !!ride
     if (ride) this.motorPool.update(w, dt, f)
-    const modelFor = (seat: number) => (ride ? this.motorPool.models[vehicleIndex(w, seat)] : this.vehicle)
+    const modelFor = (seat: number) => (ride ? (this.motorPool.models[vehicleIndex(w, seat)] ?? this.motorPool.models[0] ?? this.vehicle) : this.vehicle)
     const seated = p.seat >= 0,
       kart = p.kart >= 0
     const lineup = w.stop === 0 && w.step === 'places' && !w.raid

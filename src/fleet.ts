@@ -484,7 +484,7 @@ function openCart(root: T.Group, g: T.Group, ride: number, index: number, paint:
   }
 }
 
-function buildVehicle(parent: T.Group, ride: number, index: number) {
+export function buildVehicle(parent: T.Group, ride: number, index: number) {
   const root = group(parent),
     g = group(root),
     { halfWidth: w, halfLength: l } = rideHandling[ride],

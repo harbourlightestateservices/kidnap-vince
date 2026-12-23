@@ -344,6 +344,7 @@ it.each(['intro', 'driver cleared', 'driver gone', 'crew cleared'])(
 
 it('lets all six riders leave the market after the driver gets the first pursuit save', () => {
   const { game, s, w, t } = market(559.65, -150.94)
+  s.paintWon = true // Keep driving through the market after the finale.
   t.startSquad()
   let driverFirst = false
   let contact = false

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { nightSquad } from './night-paint.ts'
 import { Game } from '../server/game.ts'
 import { names, active } from '../shared/data.ts'
 import { action } from '../shared/sim.ts'
@@ -23,7 +24,9 @@ export function playCity(seed: number, n: number, night: number, ride: number, r
     at = 0,
     road = 0
   const timeline: string[] = []
+  const paint=nightSquad(g,n)
   for (let seq = 1; seq < 115000 && s.phase !== 'RECAP'; seq++) {
+    paint()
     if (s.phase === 'WORLD') {
       for (let i = 0; i < n; i++) {
         if (!active(s.players[i])) continue
@@ -38,7 +41,7 @@ export function playCity(seed: number, n: number, night: number, ride: number, r
     const key = [phase, w.stop, w.raid?.pursuit?.kind ?? (w.raid ? 'raid' : ''), w.incident?.phase, c.pin]
       .filter((v) => v !== undefined && v !== '')
       .join('/')
-    if (w.step === 'road') road += 0.05
+    if (s.phase==='WORLD'&&w.step === 'road') road += 0.05
     if (key !== mark) {
       mark = key
       at = seq
@@ -56,7 +59,7 @@ export function playCity(seed: number, n: number, night: number, ride: number, r
       timeline.push(note)
       if (process.env.TRACE) console.log(note)
     }
-    if (seq - at > 8000) break
+    if (seq - at > (s.phase==='PAINTBALL'?15500:8000)) break
   }
   const result = {
     night,
@@ -69,6 +72,8 @@ export function playCity(seed: number, n: number, night: number, ride: number, r
     seconds: Math.round(g.now / 1000),
     road: Math.round(road),
     history: s.players[0].history.length,
+    paint:s.paintResult,
+    home:s.players.filter(p=>p.passed).length,
   }
   console.log(JSON.stringify(result))
   if (s.phase !== 'RECAP' || c.done.length !== night) {

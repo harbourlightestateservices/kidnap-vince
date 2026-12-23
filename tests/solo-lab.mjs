@@ -60,6 +60,10 @@ export async function solo(browser, size = '390x844', options = {}) {
       await p.waitForSelector(target + '.selected')
     }
     if (options.quick !== false) await click('quick')
+    if (options.ride!==undefined) {
+      await p.selectOption('#quickride',String(options.ride))
+      await p.waitForFunction(ride=>window.practiceRoom.game.s.ride===ride,options.ride)
+    }
     await click('ready')
     await click('start')
     await p.waitForSelector(options.quick === false ? '.ballot' : '#fp')

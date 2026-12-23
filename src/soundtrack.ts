@@ -45,7 +45,7 @@ export interface Mix {
 const mountain = [ski, snowboard, toboggan, paraglide, wingsuit, peak]
 const sports = [court, gym, skate]
 const soaring = [paraglide, wingsuit]
-export function mixScene(s: RoomState | null, i: number): Mix {
+export function mixScene(s: RoomState | null, i: number, clock = 0): Mix {
   const w = s?.phase === 'WORLD' ? s.world : undefined
   const m: Mix = {
     style: 'toast',
@@ -59,6 +59,28 @@ export function mixScene(s: RoomState | null, i: number): Mix {
     z: 0,
     yaw: 0,
     hidden: false,
+  }
+  if (s?.phase === 'PAINTBALL' && s.paint) {
+    const game = s.paint
+    const p = game.players.find(a => a.seat === i)
+    if (game.finish) return m
+    if (clock < game.intro) {
+      const age = clock - game.start
+      m.style = age < 15400 ? 'hush' : age < 24000 ? 'escape' : age < 36800 ? 'hush' : 'drive'
+      m.muffled = age < 15400 || (age >= 24000 && age < 42500)
+      m.setting = m.muffled ? 'inside' : 'street'
+      return m
+    }
+    m.style = clock < game.go ? 'coast' : 'rush'
+    m.pressure = game.end - clock <= 60000
+    m.setting = 'sea'
+    if (p) {
+      m.x = p.x
+      m.z = p.z
+      m.yaw = p.yaw
+      if (p.hp && Math.abs(p.vy) < 0.5 && !p.move) m.foot = 'shoe'
+    }
+    return m
   }
   if (!s || !w) return m
   const p = w.people[i] ?? w.people[0]

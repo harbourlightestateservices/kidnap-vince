@@ -58,10 +58,10 @@ export class RoomTime {
   }
   note(m: { type: string; value?: unknown }, now: number) {
     const v = m.value as
-      { steer?: number; go?: number; use?: string; hold?: boolean; brake?: boolean } | undefined
+      { fire?:boolean; right?:number; steer?: number; go?: number; use?: string; hold?: boolean; brake?: boolean } | undefined
     // Stationary clients also submit control samples every frame.
-    const acted = m.type === 'control'
-      ? (typeof v?.use === 'string' && !!v.use) || v?.hold === true || v?.brake === true ||
+    const acted = m.type==='paint' || m.type === 'control'
+      ? v?.fire===true||!!v?.right||(typeof v?.use === 'string' && !!v.use) || v?.hold === true || v?.brake === true ||
         (typeof v?.go === 'number' && Math.abs(v.go) > 0.06) ||
         (typeof v?.steer === 'number' && Math.abs(v.steer) > 0.06)
       : ['hit', 'claim', 'ready', 'start', 'cheer', 'standin', 'draft', 'vote', 'jailKnock', 'setup',

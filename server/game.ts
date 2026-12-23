@@ -1,3 +1,4 @@
+import {startPaint,paintTick,paintControl} from './paintball.ts'
 import { betweenEvents, openCrew } from '../shared/lateJoin.ts'
 import {credit} from './rewards.ts'
 import {prizeChoice} from '../shared/crew-roles.ts'
@@ -397,6 +398,10 @@ export class Game {
       if (m.type === 'style') p.style = normalizeStyle(v)
       if (m.type === 'ready') p.ready = !p.ready
       if (host && m.type === 'option'&&!this.savedNight) {
+        if (!this.legacyTest && [0,1,2,3].includes(v?.paint) && (!v.paint||s.players.filter(a=>a.online).length<=v.paint*2)) {
+          if((s.paintSize||0)!==v.paint)for(const a of s.players)if(a.id!==s.host)a.ready=false
+          s.paintSize=v.paint||undefined
+        }
         if (!this.legacyTest && typeof v === 'object' && [3,6,11].includes(v?.night)) {
           s.night=v.night
           s.skill=v.night===3?0:v.night===11?2:1
@@ -413,6 +418,10 @@ export class Game {
       if (host && m.type === 'start' && s.players.filter((a) => a.online).every((a) => a.ready)) {
         // A guest refreshing as we start keeps their reserved character.
         if(this.savedNight)return resumeNight(this,this.savedNight)
+        if(s.paintSize){
+          if(s.players.filter(a=>a.online).length<=s.paintSize*2)startPaint(this,s.paintSize)
+          return
+        }
         if (s.quick) {
           s.ride = this.legacyTest ? this.pick(rides.length) : s.ride
           s.outfit = this.pick(costumes.length)
@@ -425,6 +434,7 @@ export class Game {
       return
     }
     if (m.epoch !== s.epoch) return
+    if(s.phase==='PAINTBALL')return paintControl(this,s.players.indexOf(p),m)
     if (s.phase === 'RECAP' && m.type === 'rematch' && host) {
       this.reset()
       return
@@ -1152,6 +1162,11 @@ export class Game {
     this.phase('RECAP', 0)
     s.tallies = readBook(this.tallies)
     s.awards = []
+    if(s.paintResult){
+      const r=s.paintResult
+      s.awards.push('Last Call • Crew '+r.score[0]+' – '+r.score[1]+' SWAT')
+      if(r.outs)s.awards.push('Top marker • '+names[r.best]+' · '+r.outs+' outs')
+    }
     if (s.first) s.awards.push('First One Caught — ' + s.first)
     if (s.world?.people[5].escapes) s.awards.push('Vince escaped ' + (s.world.people[5].escapes === 1 ? 'once' : s.world.people[5].escapes + ' times'))
     if (s.world && s.interrupts) s.awards.push('SWAT raids · ' + s.interrupts)
@@ -1174,6 +1189,7 @@ export class Game {
         if (now - t >= 30000) this.forget(k)
       return
     }
+    if (s.phase==='PAINTBALL')return paintTick(this,step)
     if (s.phase === 'WORLD' && this.street) {
       if (s.cheer && this.now >= s.cheer.at + cheerDuration) delete s.cheer
       this.street.tick(step)

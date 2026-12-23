@@ -190,6 +190,7 @@ export const cfg = {
   roomIdle: 15 * 60000,
 }
 export type Phase =
+  | 'PAINTBALL'
   | 'WORLD'
   | 'LOBBY'
   | 'VOTE'
@@ -269,6 +270,10 @@ export type RoomState = {
   tallies?: import('./journal.ts').Scorebook
   rules?: import('./rules.ts').HouseRules
   night?: 3 | 6 | 11
+  paintSize?: number
+  paint?: import('./paint.ts').Match
+  paintWon?: boolean
+  paintResult?: {score:number[],won:boolean,best:number,outs:number}
   kit?: number
   reveal?: { round: number; picks: Record<string, number>; winner: number; until: number }
   draftPicks?: Record<string, number>

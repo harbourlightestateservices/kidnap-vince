@@ -305,6 +305,16 @@ export function buildTransport(mode: Vehicle) {
   let lastRun = -1, roll = 0
   return {
     root,
+    shot(x:number,y:number,z:number,yaw:number,age:number,reduced:boolean,travel=0){
+      root.position.set(x,y,z)
+      root.rotation.y=yaw
+      move(age,mode==='van'?travel/.509:1,reduced)
+      for(const {glow,block,d} of lamps){
+        const lit=reduced||Math.sin(age*6.6)*d>0
+        glow.scale.setScalar(lit?2.6:.24)
+        block.material.color.setHex(d<0?0xff3043:0x278aff).multiplyScalar(lit?2.15:.34)
+      }
+    },
     update(r: RaidState, now: number, reduced: boolean, unit = 0) {
       const age = (now - r.started) / 1000
       const patrol = r.pursuit?.police[unit]

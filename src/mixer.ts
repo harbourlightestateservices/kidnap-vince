@@ -302,7 +302,7 @@ export class HarbourMix {
     const now = this.ctx.currentTime
     if (this.levels.muted || now < this.nextFrame) return
     this.nextFrame = now + 0.043
-    const m = mixScene(s, i)
+    const m = mixScene(s, i, clock)
     m.duck ||= overlay || this.focusUntil > now
     this.set(this.score.gain, m.duck ? 0.21 : m.hidden ? 0.39 : m.style === 'hush' ? 0.66 : 1, 0.083)
     this.set(this.environment.gain, m.duck ? 0.31 : 1, 0.122)

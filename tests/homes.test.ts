@@ -18,6 +18,7 @@ function atHome(seed = 37, humans = 6) {
   const street = game.street!,
     { w, s } = street
   game.now = 1500
+  s.paintWon = true // This fixture starts at the front door, after Last Call.
   s.sus = 0
   w.stop = w.trip = 9
   delete w.hunt

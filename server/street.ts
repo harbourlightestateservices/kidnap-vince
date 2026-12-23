@@ -113,6 +113,7 @@ function person(i: number): Driver {
     tag: '',
   }
 }
+import {scenarioDue,startPaint} from './paintball.ts'
 export class Street {
   // Enabled by LocalRoom when entering a single activity. This flag never
   // comes from a client or a saved night.
@@ -689,7 +690,7 @@ export class Street {
     const door = entrance(w)
     w.fleet!.forEach((_, k) => this.convoy.park(k))
     this.park()
-    if (w.city && w.step === 'house') return
+    if (this.s.phase==='PAINTBALL'||(w.city && w.step === 'house')) return
     // Keep each player's seat preference for the return trip. Everyone starts
     // clear of traffic, facing the entrance, including players from other rides.
     for (const [i, p] of w.people.entries()) {
@@ -1070,6 +1071,7 @@ export class Street {
     }
   }
   tick(dt: number) {
+    if (scenarioDue(this))return startPaint(this.game)
     const cut = this.w.surprise
     if(cut && (this.w.step!=='meet'||this.now-cut.at>=1670||dist(this.w.people[5],cut)>.62||dist(this.w.people[cut.lead],cut.from)>.62))delete this.w.surprise
     for (const p of this.w.people)

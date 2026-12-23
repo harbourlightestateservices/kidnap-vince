@@ -1,6 +1,7 @@
 // Complete nights through ordinary room input. Vary decisions, not the
 // random generator, witnesses, wallet, traffic, or server timeouts.
 import assert from 'node:assert/strict'
+import { nightSquad } from './night-paint.ts'
 import { Game } from '../server/game.ts'
 import { active, names } from '../shared/data.ts'
 import { pinFor } from '../shared/city.ts'
@@ -53,6 +54,7 @@ async function night(n: number, length: number, mode: string, seed: number) {
     stuck = 0
   const wallet = () => s.players.slice(0, n).reduce((sum, a) => sum + (a.cash ?? 0), 0)
   let bank = wallet()
+  const paint=nightSquad(g,n)
   for (let seq = 1; seq < 90000 && s.phase !== 'RECAP'; seq++) {
     if (seq % 300 === 0) await setImmediate()
     const step = s.phase === 'WORLD' ? w.step : s.phase
@@ -62,7 +64,8 @@ async function night(n: number, length: number, mode: string, seed: number) {
       if (process.env.TRACE)
         console.log(phase, w.stop, seq, s.sus, c.pin, c.done.length, Math.round(w.van.x), Math.round(w.van.z))
     }
-    if (seq - stuck > 6400) break
+    if (seq - stuck > (s.phase==='PAINTBALL'?15500:6400)) break
+    paint()
     if (s.phase === 'DRAFT' && names.slice(0, n).includes(s.turn))
       g.input(s.turn, { type: 'draft', epoch: s.epoch, value: s.hand[0] })
     if (s.phase === 'WORLD') {
@@ -165,6 +168,7 @@ async function night(n: number, length: number, mode: string, seed: number) {
     mode,
     done,
     phase: s.phase,
+    paint:s.paintResult,
     seconds,
     raids: s.interrupts,
     busy: Math.round(busy / 20),

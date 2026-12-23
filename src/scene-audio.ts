@@ -14,6 +14,19 @@ const textures: Bed[] = ['waterline', 'cab', 'response']
 // Local scene only. Distance to a vehicle is audible, an officer's hidden
 // search path, a private phone or a different player's activity never is.
 export function sceneSounds(s: RoomState | null, i: number, clock: number, m: Mix): Layers {
+  if (s?.phase === 'PAINTBALL' && s.paint) {
+    const game = s.paint
+    if (clock >= game.intro) {
+      const player = game.players.find(a => a.seat === i)
+      return { waterline: { speed: 0.95, pan: 0, gain: clock < game.go ? 0.25 : 0.05 + 0.09 * clamp(-(player?.z ?? 0) / 33, 0, 1) } }
+    }
+    const t = (clock - game.start) / 1000
+    const layers: Layers = {}
+    const sirens = clamp((t - 16.2) / 2, 0, 1) * clamp((24.4 - t) / 1.3, 0, 1)
+    if (sirens > 0) layers.response = { pan: Math.sin(t * 1.85) * 0.43, gain: sirens * 0.36, speed: 0.97 }
+    if (t < 46) layers.cab = { pan: 0, speed: t < 24 ? 1.04 : t < 37 ? 0.86 : 1.12 + 0.21 * Math.sin(t * 0.78), gain: t < 37 ? 0.105 : 0.32 * clamp((46 - t) / 3, 0, 1) }
+    return layers
+  }
   const w = s?.phase === 'WORLD' ? s.world : undefined
   const p = w?.people[i]
   if (!s || !w || !p || m.hidden || w.jail || w.step === 'house') return {}
