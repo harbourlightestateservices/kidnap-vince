@@ -13,9 +13,13 @@ const sdk = createRequire(new URL('../cloud/api/session.js', import.meta.url))
   .replaceAll('\\', '/')
 vi.doMock(sdk, () => ({
   Sandbox: {
-    list: async () => ({
-      sandboxes: boxes.map((b) => ({ name: b.name, status: 'running', createdAt: b.createdAt.getTime() })),
-    }),
+    list: async ({ limit }) => {
+      // Enforce the same page limit as the hosted discovery service.
+      if (limit > 50) throw Error('Invalid request: limit should be <= 50')
+      return {
+        sandboxes: boxes.slice(0, limit).map((b) => ({ name: b.name, status: 'running', createdAt: b.createdAt.getTime() })),
+      }
+    },
     get: async ({ name }) => boxes.find((b) => b.name === name),
   },
 }))

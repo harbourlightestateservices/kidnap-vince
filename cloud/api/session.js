@@ -87,7 +87,7 @@ async function openServer() {
 }
 async function running() {
   // The SDK lists stopped sandboxes too. Only query active room servers.
-  const { sandboxes } = await Sandbox.list({ namePrefix: prefix, sortBy: 'createdAt', sortOrder: 'desc', limit: 100 })
+  const { sandboxes } = await Sandbox.list({ namePrefix: prefix, sortBy: 'createdAt', sortOrder: 'desc', limit: 50 })
   return sandboxes.filter(
     (s) => s.status === 'running' && s.name.startsWith(prefix) && Date.now() - s.createdAt < maximum + 60_000,
   )
