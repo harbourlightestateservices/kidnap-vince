@@ -21,14 +21,32 @@ const aliases = {
   Home: 'bedroom wife baby stealth',
   'Calls and gifts': 'wife phone chocolate flowers',
   'Optional stops': 'snack break refreshments',
+  'A night with the crew': 'new',
+  'Shops and supplies': 'new stores shopping items',
+  'Competition highlights': 'new games events competitions',
+  'After hours': 'new activities challenges',
+  'Wedding album': 'new camera photo photography wedding jobs',
+  'The finish line': 'new standings ranking',
+  'Six seats online': 'new multiplayer online group friends',
+  'Chases and comebacks': 'new police swat chase pursuit getaway raid',
 }
 let sections = [],
   visible = [],
   list = [],
   current,
   timer
-const galleryURL = new URL(location.href)
-galleryURL.hash = ''
+// Keep the exact collection and search in shared links, including when
+// opening an image from the filtered set and returning with Back.
+function galleryURL() {
+  const url = new URL(location.pathname, location.origin)
+  if (album.value) url.searchParams.set('collection', album.value)
+  if (search.value.trim()) url.searchParams.set('q', search.value.trim())
+  return url
+}
+function rememberCollection() {
+  const url = galleryURL()
+  if (!viewer.open && url.href !== location.href) history.replaceState(null, '', url)
+}
 const notify = (text) => {
   const el = document.querySelector(viewer.open ? 'dialog .notice' : 'body > .notice')
   clearTimeout(timer)
@@ -36,7 +54,7 @@ const notify = (text) => {
   timer = setTimeout(() => (el.textContent = ''), 2100)
 }
 async function share() {
-  const url = viewer.open ? location.href : galleryURL.href
+  const url = viewer.open ? location.href : galleryURL().href
   try {
     if (navigator.share) await navigator.share({ title: viewer.open ? current.title : 'Bachelor Party', url })
     else {
@@ -126,6 +144,7 @@ function show(item) {
   if (!viewer.open) viewer.showModal()
 }
 function open(item) {
+  rememberCollection()
   if (!viewer.open) history.pushState({ frame: true }, '', '#shot-' + item.id)
   else history.replaceState(history.state, '', '#shot-' + item.id)
   show(item)
@@ -134,7 +153,13 @@ function locationChange() {
   const found = list.find((x) => '#shot-' + x.id === location.hash)
   if (found) {
     if (!visible.includes(found)) {
-      reset()
+      // A shared image can outlive a renamed collection or a changed caption.
+      album.value = ''
+      search.value = ''
+      render(true)
+      const direct = galleryURL()
+      direct.hash = location.hash
+      history.replaceState(history.state, '', direct)
     }
     show(found)
   } else if (viewer.open) viewer.close()
@@ -142,7 +167,7 @@ function locationChange() {
 function close() {
   if (history.state?.frame) history.back()
   else {
-    history.replaceState(null, '', galleryURL)
+    history.replaceState(null, '', galleryURL())
     viewer.close()
   }
 }
@@ -153,6 +178,7 @@ function reset() {
   album.value = ''
   search.value = ''
   render(true)
+  rememberCollection()
 }
 $('clear').onclick = reset
 $('close').onclick = close
@@ -233,7 +259,9 @@ $('up').onclick = () => {
 album.onchange = () => {
   search.value = ''
   render(true)
+  rememberCollection()
 }
+search.onchange = rememberCollection
 search.oninput = () => render(true)
 search.onkeydown = (e) => {
   if (e.key === 'Enter') search.blur()
@@ -248,18 +276,24 @@ try {
     return {
       name,
       slug: id,
-      items: items.map(([id, title, w, h, caption]) => ({
+      items: items.map(([id, title, w, h, caption, keywords]) => ({
         id,
         title,
         w,
         h,
         caption,
         group: name,
-        search: normalize([name, title, aliases[name], caption, h > w ? 'phone mobile' : ''].join(' ')),
+        search: normalize(
+          [name, title, aliases[name], caption, keywords, h > w ? 'phone mobile' : ''].join(' '),
+        ),
       })),
     }
   })
   list = sections.flatMap((s) => s.items)
+  const params = new URLSearchParams(location.search)
+  const collection = params.get('collection')
+  album.value = sections.some((g) => g.slug === collection) ? collection : ''
+  search.value = (params.get('q') || '').slice(0, 120)
   $('total').textContent = list.length
   render()
   locationChange()

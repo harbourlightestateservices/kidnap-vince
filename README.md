@@ -4,6 +4,8 @@ A first-person bachelor-party game for one to six friends. Vince knows about the
 
 ## [Play online](https://kidnap-vince.vercel.app/)
 
+Read [A night with the crew](docs/crew-update.md) for a quick tour of the shops, jobs, sports and emergency controls.
+
 [Browse the gameplay gallery](https://kidnap-vince.vercel.app/screenshots/) on a phone or computer. Choose a collection or search for a game, tap a screenshot and swipe left or right. Share a single screenshot, a whole collection, or a filtered search.
 
 On a phone or computer, choose **Play solo** or **Host game**. Share **Invite** in a private game, or choose **Public game** to appear under **Join game**. Refresh the same tab to reconnect to an active room. A friend arriving late can watch, then open **Join the crew** to play an available NPC on a safe street. That character keeps their wallet, gear and progress. Disconnected players keep their seats while they reconnect.

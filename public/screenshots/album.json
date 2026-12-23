@@ -1,5 +1,736 @@
 [
   {
+    "name": "A night with the crew",
+    "items": [
+      [
+        "311",
+        "Customize / Layer a jacket and choose the colours",
+        1366,
+        768,
+        "",
+        "customize outfit wardrobe jacket driver"
+      ],
+      [
+        "312",
+        "Check the fit / Phone in hand",
+        1366,
+        768,
+        "",
+        "customize outfit wardrobe jacket driver"
+      ],
+      [
+        "313",
+        "Check the fit / Behind the wheel",
+        1366,
+        768,
+        "",
+        "customize outfit wardrobe jacket driver"
+      ],
+      [
+        "314",
+        "Driving downtown / Shopfronts",
+        1152,
+        648,
+        "",
+        "city exploring streets weather"
+      ],
+      [
+        "315",
+        "Evening on the quay",
+        1152,
+        648,
+        "",
+        "city exploring streets weather"
+      ],
+      [
+        "316",
+        "Wet weather / Rain on the road",
+        1152,
+        648,
+        "",
+        "city exploring streets weather"
+      ],
+      [
+        "317",
+        "Gull Point / The waterfront",
+        1168,
+        657,
+        "",
+        "city exploring streets weather"
+      ],
+      [
+        "318",
+        "Meet a local / A new lead",
+        1180,
+        675,
+        "",
+        "NPC conversation story errand side quest cash favour"
+      ],
+      [
+        "319",
+        "Take a job / Remember the clue",
+        1180,
+        675,
+        "",
+        "NPC conversation story errand side quest cash favour"
+      ],
+      [
+        "320",
+        "Make the delivery / Pick the right order",
+        1180,
+        675,
+        "Remember what Gus said to earn $18 and lower Group Sus by six.",
+        "NPC conversation story errand side quest cash favour"
+      ],
+      [
+        "321",
+        "Phone wardrobe / Layered outfits",
+        390,
+        844,
+        "",
+        "customization clothes jacket outfits"
+      ],
+      [
+        "322",
+        "Phone wardrobe / Accessories",
+        390,
+        844,
+        "",
+        "customization clothes jacket outfits"
+      ],
+      [
+        "323",
+        "Pack / Order a slice of pizza",
+        390,
+        844,
+        "",
+        "food shop snack refreshment pizza delivery"
+      ],
+      [
+        "324",
+        "A local favour / Phone",
+        390,
+        844,
+        "",
+        "NPC job story quest favour"
+      ]
+    ]
+  },
+  {
+    "name": "Shops and supplies",
+    "items": [
+      [
+        "325",
+        "Harbour Pharmacy / Walk in",
+        1168,
+        657,
+        "",
+        "pharmacy drugstore medicine"
+      ],
+      [
+        "326",
+        "Alex / Pharmacy counter",
+        1168,
+        657,
+        "",
+        "pharmacy drugstore medicine"
+      ],
+      [
+        "327",
+        "Bottle Stop / Liquor store",
+        1168,
+        657,
+        "",
+        "liquor store bottle stop drinks beer"
+      ],
+      [
+        "328",
+        "Brie / Drink cooler",
+        1168,
+        657,
+        "",
+        "liquor store bottle stop drinks beer"
+      ],
+      [
+        "329",
+        "Rae / Union Market",
+        1168,
+        657,
+        "",
+        "grocery water market"
+      ],
+      [
+        "330",
+        "Buying water at the pharmacy / Desktop",
+        1180,
+        675,
+        "",
+        "drug store water pharmacy"
+      ],
+      [
+        "331",
+        "Enter the liquor store / From a vehicle",
+        1180,
+        675,
+        "Choose Enter to walk inside. Use Pack to shop without leaving the ride.",
+        "liquor store bottle stop enter vehicle"
+      ],
+      [
+        "332",
+        "Bottle Stop / Checkout",
+        1180,
+        675,
+        "",
+        "liquor store bottle stop enter vehicle"
+      ],
+      [
+        "333",
+        "Dumpster search / Sober pill",
+        390,
+        844,
+        "",
+        "search sober pill dumpster"
+      ],
+      [
+        "334",
+        "Harbour Pharmacy / Enter on foot",
+        390,
+        844,
+        "",
+        "pharmacy medicine drug store enter"
+      ],
+      [
+        "335",
+        "Pharmacy / Tripping",
+        390,
+        844,
+        "",
+        "pharmacy medicine drug store enter sober pill mushroom trip intoxication hand pack"
+      ],
+      [
+        "336",
+        "Use sober pill / From your hand or Pack",
+        390,
+        844,
+        "Tap Use or press G when you are intoxicated. If you are already sober, you keep the pill.",
+        "pharmacy medicine drug store enter sober pill mushroom trip intoxication hand pack"
+      ],
+      [
+        "337",
+        "Pharmacy / After the pill",
+        390,
+        844,
+        "",
+        "pharmacy medicine drug store enter sober pill mushroom trip intoxication hand pack"
+      ],
+      [
+        "338",
+        "Liquor store / Phone",
+        390,
+        844,
+        "",
+        "liquor store bottle stop beer"
+      ]
+    ]
+  },
+  {
+    "name": "Competition highlights",
+    "items": [
+      [
+        "339",
+        "Harbour Circuit / Start lights",
+        1360,
+        820,
+        "",
+        "go kart racing harbour circuit"
+      ],
+      [
+        "340",
+        "Go-karts / Take the corner",
+        1360,
+        820,
+        "",
+        "go kart racing harbour circuit"
+      ],
+      [
+        "341",
+        "Laser tag / Line up a shot",
+        1360,
+        820
+      ],
+      [
+        "342",
+        "Axe throwing / Aim for the moving target",
+        1360,
+        820
+      ],
+      [
+        "343",
+        "Fishing / The cast",
+        1360,
+        820
+      ],
+      [
+        "344",
+        "Fishing / At sea",
+        1360,
+        820
+      ],
+      [
+        "345",
+        "Mechanical bull / Ride it out",
+        1360,
+        820
+      ],
+      [
+        "346",
+        "Poker / Check your hand",
+        1360,
+        810,
+        "",
+        "poker casino"
+      ],
+      [
+        "347",
+        "Pottery / Glaze the clay",
+        1360,
+        810
+      ],
+      [
+        "348",
+        "Brawl / Combo moves",
+        1360,
+        810,
+        "",
+        "arcade brawl"
+      ],
+      [
+        "349",
+        "Mini Golf Quest / Swing",
+        1360,
+        820,
+        "",
+        "mini golf putt"
+      ],
+      [
+        "350",
+        "Skydiving / Free fall",
+        1360,
+        810
+      ],
+      [
+        "351",
+        "Bumper karts / Boost",
+        1360,
+        810,
+        "",
+        "bumper cars"
+      ],
+      [
+        "352",
+        "Poker / Half pot on a phone",
+        390,
+        844,
+        "",
+        "poker casino"
+      ],
+      [
+        "353",
+        "Arcade brawl / Dodge",
+        390,
+        844
+      ],
+      [
+        "354",
+        "Skydiving / Flare for landing",
+        390,
+        844
+      ]
+    ]
+  },
+  {
+    "name": "After hours",
+    "items": [
+      [
+        "355",
+        "Free skate / Catch the board",
+        1360,
+        810,
+        "",
+        "skateboarding skateboard skate park trick jump"
+      ],
+      [
+        "356",
+        "Skatepark / Halfpipe",
+        1360,
+        810,
+        "",
+        "skateboarding skateboard skate park trick jump"
+      ],
+      [
+        "357",
+        "Skatepark / The ledge",
+        1360,
+        810,
+        "",
+        "skateboarding skateboard skate park trick jump"
+      ],
+      [
+        "358",
+        "Skiing / Big air",
+        1360,
+        810,
+        "",
+        "snow park slopes mountain ski"
+      ],
+      [
+        "359",
+        "Snowboarding / Rail",
+        1360,
+        810,
+        "",
+        "snow park slopes mountain ski"
+      ],
+      [
+        "360",
+        "Basketball / Steal and break away",
+        1360,
+        810,
+        "",
+        "basketball sport court Malik hoops"
+      ],
+      [
+        "361",
+        "Sunset Court / Take the shot",
+        1360,
+        810,
+        "",
+        "basketball sport court Malik hoops"
+      ],
+      [
+        "362",
+        "Gym / Box the pads",
+        1360,
+        810,
+        "",
+        "gym workout exercise fitness"
+      ],
+      [
+        "363",
+        "Gym / Rowing",
+        1360,
+        810,
+        "",
+        "gym workout exercise fitness"
+      ],
+      [
+        "364",
+        "Table for Six / Plan a move",
+        1360,
+        810,
+        "",
+        "board games tabletop lounge table for six"
+      ],
+      [
+        "365",
+        "Table for Six / Match Catch",
+        1360,
+        810,
+        "",
+        "board games tabletop lounge table for six"
+      ],
+      [
+        "366",
+        "Pearl Cove / Phone",
+        390,
+        844,
+        "",
+        "board games tabletop lounge table for six"
+      ],
+      [
+        "367",
+        "Star Stack / Phone",
+        390,
+        844,
+        "",
+        "board games tabletop lounge table for six"
+      ]
+    ]
+  },
+  {
+    "name": "The finish line",
+    "items": [
+      [
+        "368",
+        "Podium / Top three",
+        1180,
+        675,
+        "",
+        "podium winner prizes items draft"
+      ],
+      [
+        "369",
+        "Prizes / Pick in finish order",
+        1180,
+        675,
+        "The winner chooses first. Everyone has five seconds to pick before the game chooses for them.",
+        "podium winner prizes items draft"
+      ],
+      [
+        "370",
+        "Wedding / Six made it home",
+        1320,
+        780,
+        "",
+        "wedding recap scores group"
+      ],
+      [
+        "371",
+        "Final standings / Prizes and points",
+        1320,
+        780,
+        "",
+        "wedding recap scores group"
+      ],
+      [
+        "372",
+        "Results / All eleven events",
+        1320,
+        780,
+        "",
+        "wedding recap scores group"
+      ],
+      [
+        "373",
+        "Phone podium / First pick",
+        390,
+        844,
+        "",
+        "winner prizes draft podium"
+      ],
+      [
+        "374",
+        "Wedding / Four made it home",
+        1080,
+        1350,
+        "",
+        "wedding recap scores group"
+      ],
+      [
+        "375",
+        "Phone / Check each finish",
+        390,
+        844,
+        "",
+        "wedding recap scores group"
+      ],
+      [
+        "376",
+        "Phone / Morning after",
+        1080,
+        1350,
+        "",
+        "wedding recap scores group"
+      ]
+    ]
+  },
+  {
+    "name": "Wedding album",
+    "items": [
+      [
+        "377",
+        "Map / Photo requests",
+        1180,
+        675,
+        "Choose a camera icon under Jobs, then set photo GPS. Split the three requests between friends or finish them alone."
+      ],
+      [
+        "378",
+        "Street photography / Frame the sign",
+        1180,
+        675
+      ],
+      [
+        "379",
+        "City sights / Second stop",
+        1180,
+        675
+      ],
+      [
+        "380",
+        "Complete the wedding album",
+        1180,
+        675
+      ],
+      [
+        "381",
+        "At the wedding / Album credits",
+        1180,
+        675,
+        "Each player can save their own shots from Album before leaving the results screen."
+      ],
+      [
+        "382",
+        "Phone / Take a photo",
+        390,
+        844,
+        "Tap Aim to line up the sign and Take photo to collect $8."
+      ],
+      [
+        "383",
+        "Phone / Save a photo",
+        390,
+        844
+      ]
+    ]
+  },
+  {
+    "name": "Six seats online",
+    "items": [
+      [
+        "384",
+        "The grab / Brody's view",
+        740,
+        360,
+        "Dominic grabbed Vince. Hold Grab nearby to help him.",
+        "kidnap Vince struggle multiplayer"
+      ],
+      [
+        "385",
+        "Fishing / Leaving the pier",
+        800,
+        510,
+        "Cameron and the crew on their way out to sea.",
+        "fishing boat"
+      ],
+      [
+        "386",
+        "SWAT incoming / Driver",
+        900,
+        540,
+        "",
+        "police SWAT chase"
+      ],
+      [
+        "387",
+        "Hunting for Vince / Dominic's view",
+        360,
+        740,
+        "Passengers can help the driver by calling the next turn.",
+        "car drive"
+      ]
+    ]
+  },
+  {
+    "name": "Chases and comebacks",
+    "items": [
+      [
+        "388",
+        "Around the corner / SWAT arrival",
+        1360,
+        800,
+        "",
+        "car van drive road chase"
+      ],
+      [
+        "389",
+        "Back behind the wheel / Find an alley",
+        1360,
+        800,
+        "The rear-view mirror comes on automatically during the chase. You can also turn it on while driving with C or Mirror.",
+        "car van drive road chase"
+      ],
+      [
+        "390",
+        "A raid at the circuit",
+        1180,
+        675,
+        "",
+        "go karts race circuit"
+      ],
+      [
+        "391",
+        "Back in your kart",
+        1180,
+        675,
+        "",
+        "go karts race circuit"
+      ],
+      [
+        "392",
+        "Losing the patrol boats / Jet ski",
+        1360,
+        800,
+        "Watch the boats in your mirror. Get 32 metres ahead and keep the gap until the bar fills. A noisy phone adds another eight metres.",
+        "fishing jet ski patrol boat sea"
+      ],
+      [
+        "393",
+        "A raid at the casino / Find shelter",
+        390,
+        844,
+        "",
+        "poker casino"
+      ],
+      [
+        "394",
+        "Same hand, same bet / Back at the table",
+        390,
+        844,
+        "",
+        "poker casino"
+      ],
+      [
+        "395",
+        "Back on the green / Mini Golf Quest",
+        390,
+        844,
+        "",
+        "mini putt golf"
+      ],
+      [
+        "396",
+        "Back on the bull",
+        390,
+        844,
+        "",
+        "mechanical bull"
+      ],
+      [
+        "397",
+        "From the deck / Board a jet ski",
+        390,
+        844,
+        "",
+        "fishing jet ski patrol boat sea"
+      ],
+      [
+        "398",
+        "Jet ski getaway / Phone",
+        390,
+        844,
+        "",
+        "fishing jet ski patrol boat sea"
+      ],
+      [
+        "399",
+        "Fishing / Back on deck",
+        390,
+        844,
+        "",
+        "fishing jet ski patrol boat sea"
+      ],
+      [
+        "400",
+        "Pursuit / The van arrives",
+        390,
+        844,
+        "",
+        "road drive chase police van"
+      ]
+    ]
+  },
+  {
     "name": "Competitions",
     "items": [
       [
