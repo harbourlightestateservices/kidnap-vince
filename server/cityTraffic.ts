@@ -223,13 +223,13 @@ export function cityTraffic(
   fleet = w.fleet ?? [w.van],
 ) {
   const near = [...fleet, ...onFoot]
-  if (w.crossings && w.step === 'road') {
+  if (w.crossings && (w.step === 'road' || w.step === 'hunt')) {
     for (let i = 0; i < w.crossings.length; i++) {
       w.crossings[i].style = citizen(w, w.crossings[i]).style
       const original = old.find((a) => a.id === w.crossings![i].id)
       if ((original?.pause ?? -1) > now) w.crossings[i] = original!
     }
-    sidewalk(w, now, old, onFoot)
+    if (w.step === 'road') sidewalk(w, now, old, onFoot)
   }
   if (!w.traffic || w.step === 'hunt') return
   for (const car of fleet) {

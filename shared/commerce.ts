@@ -140,21 +140,59 @@ export function counter(w: World, i: number) {
 import { citizen } from './locals.ts'
 import { artist } from './streetActs.ts'
 export { citizen, locals } from './locals.ts'
-export function neighbour(w: World, p: Driver, r = 2.65) {
-  if (!w.city || w.step !== 'road' || p.seat >= 0 || w.raid || w.incident || w.jail) return
-  const partner = w.city.acts?.[w.people.indexOf(p)]?.id
-  let first: Crossing | undefined,
-    best = r
-  for (const a of w.crossings ?? []) {
-    const d = Math.hypot(p.x - a.x, p.z - a.z)
-    if (d >= r) continue
-    if (partner === a.id) return a
-    const priority = artist(a.id) && d < 2.65 ? 2.65 : 0
-    if (d - priority < best) {
-      best = d - priority
+// The callers at each venue and the free-roaming walkers are rendered by
+// different systems. Keep the caller's phone index local to its block.
+export const witnessId = (w: World, n: number) => 8200 + ((w.watch?.block ?? -1) + 1) * 16 + n
+const asLocal = (w: World, q: import('./sidewalk.ts').Witness): Crossing => ({
+  id: witnessId(w, q.id), x: q.x, z: q.z, yaw: Math.PI - q.yaw, style: q.style, pause: q.pause,
+})
+export function streetPerson(w: World, id: number) {
+  const walker = w.crossings?.find((n) => n.id === id)
+  if (walker) return walker
+  const q = w.watch?.crowd.find((n) => witnessId(w, n.id) === id)
+  if (q && !q.dropped && !q.call) return asLocal(w, q)
+}
+
+export function faceGuest(w: World, target: Crossing, p: Driver, until: number) {
+  const q = w.watch?.crowd.find((n) => witnessId(w, n.id) === target.id)
+  target.pause = until
+  target.yaw = Math.atan2(p.x - target.x, target.z - p.z)
+  if (q) {
+    q.pause = until
+    q.yaw = Math.PI - target.yaw
+  }
+}
+
+export function canChat(w: World, p: Driver) {
+  if (!w.city || p.seat >= 0 || p.kart >= 0 || p.inside || w.raid || w.incident || w.jail || p.ring) return false
+  const i = w.people.indexOf(p)
+  if (i < 0 || w.city.guests?.[i] || p.phone?.state === 'call' || p.phone?.talk) return false
+  if (w.chase && w.chase.holder >= 0 && (i === 5 || w.chase.holder === i)) return false
+  return ['road', 'hunt', 'meet', 'return', 'park', 'grid'].includes(w.step) ||
+    (w.step === 'activity' && !w.goal)
+}
+
+export const talkRange = 3.45
+export function neighbour(w: World, p: Driver, r = talkRange) {
+  if (!canChat(w, p)) return
+  const partner = w.city!.acts?.[w.people.indexOf(p)]?.id
+  let first: Crossing | undefined, best = Infinity
+  const dx = Math.sin(p.yaw), dz = -Math.cos(p.yaw)
+  function consider(a: Crossing) {
+    const x = a.x - p.x, z = a.z - p.z
+    if (Math.abs(x) >= r || Math.abs(z) >= r) return
+    const d = Math.hypot(x, z)
+    if (d >= r) return
+    const facing = (x * dx + z * dz) / Math.max(0.01, d)
+    const score = partner === a.id ? -10 : d - facing * 1.28 - (artist(a.id) && d < 2.65 ? 0.36 : 0)
+    if (score < best) {
+      best = score
       first = a
     }
   }
+  for (const a of w.crossings ?? []) consider(a)
+  for (const q of w.watch?.crowd ?? [])
+    if (!q.call && !q.dropped && Math.abs(q.x - p.x) < r && Math.abs(q.z - p.z) < r) consider(asLocal(w, q))
   return first
 }
 export function risk(s: RoomState, i: number, q: Crossing) {
@@ -239,7 +277,7 @@ export const disguise = (id: number) => [2, 18, 19, 20, 29, 33].includes(id)
 export function serviceAction(w: World, i: number): Action | undefined {
   const city = w.city,
     p = w.people[i]
-  if (!city || w.step !== 'road' || w.raid || w.jail || w.incident || p.ring) return
+  if (!city || w.raid || w.jail || w.incident || p.ring) return
   const v = p.seat < 0 ? p : vehicleOf(w, p.seat)
   const offer = (key: string, label: string, pos: Point): Action => ({
     id: 'local:' + key,
@@ -249,6 +287,10 @@ export function serviceAction(w: World, i: number): Action | undefined {
     y: 1.3,
     range: 0,
   })
+  if (w.step !== 'road') {
+    const person = neighbour(w, p)
+    return person ? offer('chat', 'Talk to ' + citizen(w, person).name, person) : undefined
+  }
   const a = jobFor(city, i)
   if (a && a.kind !== 0 && within(v, place(a.to), p.seat >= 0))
     return offer('finish', jobs[a.kind].goal, place(a.to))

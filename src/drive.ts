@@ -14,7 +14,7 @@ import { jailTarget } from '../shared/jail'
 import { jailHUD } from './jail'
 import { incidentTarget } from '../shared/incident'
 import { incidentHint } from './incident'
-import { pillHint } from '../shared/commerce'
+import { citizen, neighbour, pillHint } from '../shared/commerce'
 import { impaired, perceivedProp } from '../shared/buzz'
 import { buzzHUD } from './buzz'
 import { closestShop, shops } from '../shared/gifts'
@@ -225,6 +225,13 @@ export class Controls {
       if (atlasOpen()){
        if(e.code==='Escape'||e.code==='KeyM'){this.atlas.close();e.preventDefault()}
        return
+      }
+      if (e.code === 'KeyY' && this.active() && this.state?.world && !inFestival(this.state) &&
+          !$('contents')?.matches(':not([hidden])') && !$('cell')?.matches(':not([hidden])') &&
+          neighbour(this.state.world, this.state.world.people[this.me])) {
+        e.preventDefault()
+        this.shops.begin('local:chat')
+        return
       }
       if(e.code==='KeyN' && $('shutter') && !$('shutter').closest('[hidden],:disabled')) {
         e.preventDefault()
@@ -1463,10 +1470,13 @@ export class Controls {
     if (i === 5 && p.escapes) tags.push(p.escapes + ' escapes')
     if (p.flairUntil && p.flairUntil > now && p.flair) tags.push(p.flair)
     const stash = p.seat >= 0 && p.held < 0 ? w.loot.find((l) => l.who === -2) : undefined
+    const person = a?.id !== 'local:chat' && w.city && neighbour(w, p)
+    const talk = person ? button('local:chat', (touch ? '' : 'Y · ') + 'Talk to ' + citizen(w, person).name) : ''
     const pocket =
       !this.active() || w.incident || w.jail || w.step === 'places'
         ? ''
         : (tags.length ? '<small>' + tags.join(' · ') + '</small>' : '') +
+          talk +
           (focusGrab && canUse && !reach ? button(a.id, a.label) : '') +
           (p.held >= 0
             ? button(

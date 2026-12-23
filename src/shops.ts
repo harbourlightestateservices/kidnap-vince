@@ -7,7 +7,9 @@ import { active, names, type RoomState } from '../shared/data'
 import {
   assignments,
   counter,
+  canChat,
   neighbour,
+  streetPerson,
   citizen,
   notes,
   risk,
@@ -83,7 +85,8 @@ export class ShopView {
         return { person: { id: q.id, ...clerkAt(q) }, ...this.framing(),clerk:true }
     }
     if (this.current !== 'local:chat') return
-    const person = this.controls.state?.world?.crossings?.find((n) => n.id === this.guest)
+    const w = this.controls.state?.world
+    const person = w && streetPerson(w, this.guest)
     if (person) return { person, ...this.framing(),clerk:false }
   }
   close() {
@@ -93,6 +96,7 @@ export class ShopView {
     this.said=''
     this.riff = ''
     $('streetDesk').remove()
+    if (this.current === 'local:chat') this.controls.flush('local:bye:' + this.guest)
     if(this.anchor?.isConnected)this.anchor.focus({preventScroll:true})
     this.anchor=undefined
     this.storyOpen=false
@@ -112,16 +116,19 @@ export class ShopView {
     const c = this.controls,
       s = c.state,
       w = s?.world
-    if (!w?.city || !c.active() || serviceAction(w, c.me)?.id !== command) return
+    if (!w?.city || !c.active()) return
+    const speaking = command === 'local:chat'
+    const target = speaking ? neighbour(w, w.people[c.me]) : undefined
+    if (speaking ? !target : serviceAction(w, c.me)?.id !== command) return
     if (shopOpen()) this.close()
     c.release(false)
-    c.flush(command)
+    c.flush(target ? command + ':' + target.id : command)
     if (document.pointerLockElement) document.exitPointerLock()
     this.anchor=document.activeElement instanceof HTMLElement? document.activeElement : undefined
     this.storyOpen=false
     this.current = command
     this.since = c.clock()
-    this.guest = neighbour(w, w.people[c.me])?.id ?? -1
+    this.guest = target?.id ?? -1
     this.tips = ''
     const root = document.createElement('div')
     root.id = 'streetDesk'
@@ -231,7 +238,7 @@ export class ShopView {
       !s ||
       !p ||
       !c.active() ||
-      w.step !== 'road' ||
+      (this.current === 'local:chat' ? !canChat(w, p) : w.step !== 'road') ||
       !!w.raid ||
       w.incident ||
       w.jail ||
@@ -241,7 +248,7 @@ export class ShopView {
       return this.close()
     const q = counter(w, i),
       a = s.players[i]
-    const person = w.crossings?.find((n) => n.id === this.guest)
+    const person = streetPerson(w, this.guest)
     if (this.current === 'local:chat') {
       if (!person || Math.hypot(p.x - person.x, p.z - person.z) > 4.7) return this.close()
     } else if (serviceAction(w, i)?.id !== this.current) return this.close()
@@ -439,8 +446,8 @@ export class ShopView {
           1,
           'social:pick:' + person.id,
           '$',
-          'Pick a pocket',
-          'Risk a report and an immediate raid.',
+          'Pickpocket',
+          'Take cash · +4 Sus. Caught? +15 Sus and SWAT.',
           'Risk ' + Math.round(risk(s, i, person) * 100) + '%',
         )
         menu += option(
@@ -480,7 +487,7 @@ export class ShopView {
         const offer=option(0,'story',request.story.icon,teamJob?'Help '+names[teamJob.owner]:request.story.title,
           teamJob?'Join the errand from this corner.':'Ask what happened. You can decide after.','Story')
         menu=offer+menu
-        note='Local story · '+request.story.title+' · '+(teamJob?'Join in':'Earn $18')
+        note = 'One choice per local · ' + (teamJob ? 'Help a friend' : 'Story pays $18') + ' · Directions are free.'
       } else if(known)note='You’ve met '+local.name+' before. Ask for directions any time.'
     } else if (this.current === 'local:job' && q) {
       const live = assignments(w.city).find((j) => j.from === q.id)

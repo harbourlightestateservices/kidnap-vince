@@ -15,6 +15,7 @@ export type Witness = {
   react: number
   by?: number
   reporting?: boolean
+  pause?: number
 }
 export type Watch = {
   crowd: Witness[]

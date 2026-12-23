@@ -1,3 +1,4 @@
+import { berth, offshore } from './boat.ts'
 import { covers, eye, stopX, visible, type Action, type Driver, type World } from './sim.ts'
 import { active, type RoomState } from './data.ts'
 import { intox } from './buzz.ts'
@@ -256,13 +257,13 @@ export const sailingMs = 8000
 // Even the quickest shoal bite (1.34 s) and shortest reel (over 1.7 s)
 // need more than three seconds. Hooked fish still count until lines-in.
 export const stowMs = 3000
-export const dockZ = -11.1
+export const dockZ = berth
 export function voyage(w: World, now: number) {
   const remaining = w.limit - now
   const elapsed = now - w.goal
   const underway = w.step === 'activity' && w.stop === 6 && !!w.goal
   const fraction = underway ? Math.max(0, Math.min(1, Math.min(elapsed, remaining) / sailingMs)) : 0
-  const distance = 80 * fraction ** 2 * (3 - 2 * fraction)
+  const distance = (offshore - dockZ) * fraction ** 2 * (3 - 2 * fraction)
   const lineMs = Math.max(0, remaining - sailingMs)
   const fishing = underway && elapsed >= sailingMs && lineMs > 0
   return {

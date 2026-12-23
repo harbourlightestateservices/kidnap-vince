@@ -90,6 +90,7 @@ export class Witnesses {
     this.due = this.due ? Math.min(this.due, this.now + delay) : this.now + delay
   }
   private start(q: Witness, report: boolean, target: Point) {
+    delete q.pause
     q.call = Math.max(1, this.now)
     q.until = this.now + (report ? 6650 : 7050) + this.pick(1750)
     if (report) this.reports.add(q.id)
@@ -219,7 +220,7 @@ export class Witnesses {
       ['meet', 'park', 'return', 'grid', 'road'].includes(w.step) || (w.step === 'activity' && !w.goal)
     const crowd = state.crowd
     if (exterior && t >= this.nextCall && !crowd.some((q) => q.call)) {
-      const options = crowd.filter((q) => !q.dropped)
+      const options = crowd.filter((q) => !q.dropped && !(t < (q.pause ?? 0)))
       if (options.length) {
         const q = options[this.pick(options.length)]
         this.start(q, false, w.van)
@@ -244,7 +245,10 @@ export class Witnesses {
           q.yaw += clamp(angle(yaw - q.yaw), -dt * 3.3, dt * 3.3)
           q.look = 0.39
         } else q.look = report ? -0.22 : -0.05
+      } else if (t < (q.pause ?? 0)) {
+        q.look = 0.09
       } else if (!q.dropped) {
+        delete q.pause
         q.look = 0
         q.walk += dt
         const dest = pedestrianPath(q.id, q.walk, block, this.opening)

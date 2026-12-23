@@ -1,3 +1,4 @@
+import { breakwaterX, breakwaterZ, lightX } from '../shared/boat'
 import * as T from 'three'
 import { group, box, ball, ring, line, shade, tube, pools, softMask } from './art'
 import { metal, amber, cream, glass, red, asphalt, curb, finish, plate, paving } from './town'
@@ -284,8 +285,22 @@ function dock(a: T.Group, sign: T.Group) {
   }
   pools(sign, 0x093e4e, 0.48, [[0, 0.079, -19, 4.971, 10.259]])
   for (const d of [-1, 1]) {
-    for (let k = 0; k <= 5; k++)
-      ball(a, 0x496959, d * (12 + k * 6), 0, 32 + Math.cos(k) * 4, 6.3, 3.2 + Math.sin(k) * 2.6, 6)
+    for (let k = 0; k <= 5; ++k) {
+      // Low interlocking blocks of rock with a pale wash at the tide line.
+      const x = d * breakwaterX(k), z = breakwaterZ(k)
+      const ridge = group(a, x, 0, z)
+      ridge.rotation.y = k * 0.394 + d * 0.21
+      for (let j=0; j<7; ++j) {
+        const angle = 2.4*j
+        const r = j === 0 ? 0 : 3.36
+        const h = (j === 0 ? 2.4 : 0.86) + 0.75*Math.sin(j*2.72+k)
+        const rock = group(ridge,Math.cos(angle)*r,h/2-0.37,Math.sin(angle)*r)
+        rock.rotation.set(0.24*Math.sin(angle),angle,0.19*Math.cos(k+j))
+        box(rock, j%3===0 ? 0x304557 : j%3===1 ? 0x4c636a : 0x586e74, 0, 0, 0, 3.89, h+0.83, 3.05)
+        if (j===0 || (k+j)%2===0)box(rock,0x52775e,0,h/2+0.46,0,3.79,0.26,3.03)
+      }
+      tube(ridge,0x9bcac7,0,0.063,0,5.3,0.105)
+    }
     for (let n = 0; n < 4; n++) {
       const x = d * 5.6,
         z = 5 + n * 16
@@ -310,11 +325,15 @@ function dock(a: T.Group, sign: T.Group) {
     tube(a,metal,x,1.29,z,.061,.98)
     ball(a,amber,x,1.86,z,.147)
   }
+  tube(a, 0x536372, lightX, 0.23, 27, 1.86, 0.723, 0.82)
+  box(a, metal, lightX, 1.38, 25.77, 0.65, 1.54, 0.116)
+  for (const z of [1, -1])
+    for (const y of [3.54, 6.94]) box(a, glass, lightX, y, 27 + z * (y > 5 ? 0.75 : 1.047), 0.42, 0.705, 0.16)
   for (let i = 0; i < 4; i++)
-    tube(a, i % 2 ? red : white, 8, 1.075 + i * 2.15, 27, 1.306 - i * 0.166, 2.152, 0.86)
-  tube(a, red, 8, 8.992, 27, 1.32, 0.91)
-  tube(a, cream, 8, 10.073, 27, 0.72, 1.33)
-  tube(a, red, 8, 10.85, 27, 1.12, 0.6, 0.2)
+    tube(a, i % 2 ? red : white, lightX, 1.075 + i * 2.15, 27, 1.306 - i * 0.166, 2.152, 0.86)
+  tube(a, red, lightX, 8.992, 27, 1.32, 0.91)
+  tube(a, cream, lightX, 10.073, 27, 0.72, 1.33)
+  tube(a, red, lightX, 10.85, 27, 1.12, 0.6, 0.2)
   for (const d of [-1, 1]) {
     const boat = group(a, d * 13, 0.122, 9 + d * 5)
     box(boat, d < 0 ? blue : red, 0, 0.31, 0, 4.073, 0.723, 1.756, 1)
@@ -329,11 +348,11 @@ function dock(a: T.Group, sign: T.Group) {
     const angle = (i * pi) / 5,
       dx = Math.sin(angle),
       dz = Math.cos(angle)
-    tube(a, metal, 8 + dx * 0.746, 10.096, 27 + dz * 0.746, 0.053, 1.317)
-    tube(a, metal, 8 + dx * 1.285, 9.65, 27 + dz * 1.285, 0.033, 0.528)
+    tube(a, metal, lightX + dx * 0.746, 10.096, 27 + dz * 0.746, 0.053, 1.317)
+    tube(a, metal, lightX + dx * 1.285, 9.65, 27 + dz * 1.285, 0.033, 0.528)
   }
-  ring(a, metal, 8, 9.961, 27, 1.285, 0.043).rotation.x = pi / 2
-  tube(a, metal, 8, 11.514, 27, 0.041, 0.867)
+  ring(a, metal, lightX, 9.961, 27, 1.285, 0.043).rotation.x = pi / 2
+  tube(a, metal, lightX, 11.514, 27, 0.041, 0.867)
   return buildCharter(sign)
 }
 export function buildBlock(parent: T.Object3D, trip: number, k: number) {

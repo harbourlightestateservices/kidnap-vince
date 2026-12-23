@@ -393,7 +393,7 @@ export class Simulator {
                   : pavement(q)
                     ? 0.14
                     : 0.025
-      const body = jet
+      let body = jet
         ? jet.yaw
         : sitting
           ? vehicleOf(w, q.seat).yaw + chair.yaw
@@ -413,7 +413,11 @@ export class Simulator {
         // Attach the rider and camera to the same craft transform, including at full throttle.
         g.position.set(jet.x, elev, jet.z)
         g.rotation.y = pi - jet.yaw
-      } else if (charter && q.inside) g.position.set(q.x, deck, charter.z)
+      } else if (charter && q.inside) {
+        const cruising = pullback * Math.min(1, Math.max(0, (pullback - 0.22) * 4))
+        g.position.set(q.x, deck, charter.z + cruising * (i % 2 ? 0.37 : -0.48))
+        body += cruising * (i % 2 ? 0.54 : -0.46)
+      }
       else if (off)
         g.position.set(q.x+off.x,.994+off.lift,q.z-.137*off.seat)
       else if (bull)
@@ -559,7 +563,7 @@ export class Simulator {
       mount && !stage.reduced ? -0.37 * saddle.roll - 0.082 * p.energy : 0,
       'YXZ',
     )
-    const canTalk = own && p.seat<0 && w.step==='road' && !w.raid && !w.incident && !w.jail && !w.city?.guests?.[subject]
+    const canTalk = own && p.seat < 0 && !p.inside && !w.raid && !w.incident && !w.jail && !w.city?.guests?.[subject]
     const conversation=canTalk&&c.shops?.lookingAt()
     let focus:FrameSubject | undefined
     if(conversation){
@@ -593,13 +597,18 @@ export class Simulator {
       cam.rotation.set(-0.25, Math.PI - (own ? c.yaw : p.yaw), 0, 'YXZ')
     }
     if (pullback > 0) {
-      // Rise past the wheelhouse before pulling back to show the full crew.
-      const side = charter!.returning ? -1 : 1
-      cam.position.x += (stopX(w.trip) + side * 5.5 - p.x) * pullback
-      cam.position.y += 4.4 * Math.sqrt(pullback)
-      cam.position.z -= 9.8 * pullback
-      cam.rotation.y += angle(pi - side * 0.46 - cam.rotation.y) * pullback
-      cam.rotation.x += (-0.43 - cam.rotation.x) * pullback
+      // Orbit high enough to clear the pilothouse. The long side of the
+      // charter stays in view even on a narrow portrait screen.
+      const t = pullback
+      const radius = Math.max(12.35, 7.95 / (cam.aspect * Math.tan(cam.fov * pi / 360))) * t
+      const yaw = cam.rotation.y + angle((charter!.returning ? 1.87 : 1.02) - cam.rotation.y) * t
+      const rise = 6.05 * Math.sqrt(t)
+      const pitch = -Math.atan2(rise + 0.42 * t, radius + 0.5)
+      cam.position.x += (stopX(w.trip) - p.x) * t + radius * Math.sin(yaw)
+      cam.position.y += rise
+      cam.position.z += radius * Math.cos(yaw) - t * 1.75
+      cam.rotation.y = yaw
+      cam.rotation.x += (pitch - cam.rotation.x) * Math.min(1, t * 3.25)
     }
     if (!stage.reduced) {
       const body = kart ? p : vehicleOf(w, p.seat),

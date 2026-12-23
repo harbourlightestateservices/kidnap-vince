@@ -11,7 +11,8 @@ import { StreetPerson } from './street-people'
 import { deckHeight } from './charter'
 import { custodyView } from '../shared/raid'
 import { RaidView } from './raid'
-import { sound } from './audio'
+import { sound, streetSpeech } from './audio'
+import { witnessId } from '../shared/commerce'
 import type { Actor } from './actors'
 const ease = (t: number) => T.MathUtils.smoothstep(t, 0, 1)
 const vec = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z)
@@ -160,9 +161,14 @@ export class Patrol {
       actor.root.position.set(q.x, 0.148, q.z)
       actor.root.rotation.y = q.yaw
       const progress = q.call ? ease((now - q.call) / 300) : 0
-      const walking = q.call || q.dropped ? 0 : 0.72
+      const walking = q.call || q.dropped || (q.pause ?? 0) > now ? 0 : 0.72
       const time = q.walk * (5.4 + 0.33 * (q.id % 4)) + q.id
-      actor.pose(time, walking, progress, q.look + (q.react > now ? 0.46 : 0))
+      const talking = !q.call && !q.dropped && (q.pause ?? 0) > now
+      actor.pose(time, walking, progress, q.look + (q.react > now ? 0.46 : 0), 0, 0, 0, false, 0, -1, undefined, talking ? 1 : 0)
+      if (!reduced && d < 7) {
+        const id = witnessId(w, q.id)
+        actor.express(id, now, talking ? streetSpeech(id) : 0)
+      }
       if (q.dropped) {
         const t = clamp((now - q.dropped) / 645, 0, 1)
         if (t < 1 && q.by === this.local) {

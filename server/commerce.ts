@@ -10,7 +10,11 @@ import {
   disguise,
   jobs,
   limitUse,
+  canChat,
+  faceGuest,
   neighbour,
+  streetPerson,
+  talkRange,
   notes,
   procured,
   ribbon,
@@ -112,9 +116,8 @@ export class Commerce {
     // Hold the identity of the person addressed. A passer-by can walk
     // between the pair while the player reads the question.
     const focus=this.chat.get(i)
-    const speaker=focus && focus.until>now && p.seat<0 && focus.id===id ?
-      w.crossings?.find(n=>n.id===id && dist(p,n)<4.75) : undefined
-    const target = speaker ?? neighbour(w, p, 4.75)
+    const speaker = focus && focus.until > now && focus.id === id ? streetPerson(w, id) : undefined
+    const target = speaker && dist(p, speaker) < 4.75 ? speaker : neighbour(w, p, talkRange)
     if (!target || target.id !== id || city.guests?.[i] || city.acts?.[i] && city.acts[i].id !== id) return
     if (key === 'story' && !artist(id)) {
       if (jobFor(city,i) || city.contacts?.[i]?.[profession(w,id)] || city.acts?.[i]) return
@@ -129,7 +132,7 @@ export class Commerce {
       const q=storyFor(w,target)
       if(!q)return
       this.accept(i,q.offer)
-      target.pause=now+2400
+      faceGuest(w, target, p, now + 2400)
       markLocal(this.t,i,id)
       party.feed(i,citizen(w,target).name+' · '+q.story.clues[sceneAnswer(q.code)])
       return
@@ -195,9 +198,9 @@ export class Commerce {
       }
       if (offer.price) credit(me, -offer.price)
       party.feed(i, person.name + ' · ' + reply)
-      target.pause = now + 2390
+      faceGuest(w, target, p, now + 2390)
     } else if (key === 'dance') {
-      target.pause = now + 2600
+      faceGuest(w, target, p, now + 2600)
       p.dance = now + 2500
       const money = game.pick(6) + 2
       credit(s.players[i], money)
@@ -334,7 +337,7 @@ export class Commerce {
       c = w.city,
       p = w.people[i]
     if (!c || p.ring || v.length > 44) return
-    if (now < this.next[i] && !/^bag:[0-3]:35$/.test(v)) return
+    if (now < this.next[i] && !v.startsWith('local:') && !/^bag:[0-3]:35$/.test(v)) return
     const recovery = /^bag:[0-3]:(32|35)$/.test(v) && !p.buzz?.blackout
     if (impaired(p, now) && !recovery) return
     const args = v.split(':')
@@ -351,6 +354,31 @@ export class Commerce {
       item.who = -3
       this.t.party.feed(i, props[item.id] + ' saved in your pack')
       return
+    }
+    if (args[0] === 'local' && args[1] === 'bye') {
+      const chat = this.chat.get(i)
+      if (!chat || chat.id !== Number(args[2])) return
+      this.chat.delete(i)
+      const other = [...this.chat.values()].some(x => x.id === chat.id && x.until > now)
+      const a = streetPerson(w, chat.id)
+      if (a && !other && a.pause === chat.until) faceGuest(w, a, p, now + 450)
+      return
+    }
+    if (args[0] === 'local' && args[1] === 'chat') {
+      if (!canChat(w, p)) return
+      // A phone may render a slightly older frame. Bind the addressed
+      // pedestrian explicitly, and still check distance on the server.
+      const target = args[2] ? streetPerson(w, Number(args[2])) : neighbour(w, p)
+      if (!target || dist(target, p) >= talkRange + 0.8) return
+      faceGuest(w, target, p, now + 26000)
+      this.chat.set(i, { id: target.id, until: now + 26000 })
+      return
+    }
+    if (args[0] === 'social') {
+      if (!canChat(w, p)) return
+      const id = Number(args[2])
+      if (artist(id) && args[1]?.startsWith('play')) this.next[i] = now + 60
+      return this.meet(i, args[1], id)
     }
     if (w.step !== 'road' || w.raid || w.incident || w.jail) return
     if (args[0] === 'snap') {
@@ -398,12 +426,6 @@ export class Commerce {
       return
     }
     if (args[0] === 'local') {
-      const target = neighbour(w, p)
-      if (args[1] === 'chat' && target) {
-        target.pause = now + 26000
-        this.chat.set(i,{id:target.id,until:target.pause})
-        target.yaw = Math.atan2(p.x - target.x, target.z - p.z)
-      }
       const job = jobFor(c, i)
       if (p.seat >= 0 && (counter(w, i) || (job && within(vehicleOf(w, p.seat), place(job.to), true)))) {
         const v = vehicleOf(w, p.seat)
@@ -412,11 +434,6 @@ export class Commerce {
       return
     }
     if (args[0] === 'shop' && counter(w, i)?.id === Number(args[1])) return this.receive(i, args[2])
-    if (args[0] === 'social') {
-      const id = Number(args[2])
-      if (artist(id) && args[1]?.startsWith('play')) this.next[i] = now + 60
-      return this.meet(i, args[1], id)
-    }
     if (args[0] === 'job') {
       if (args[1] === 'finish') return this.finish(i, Number(args[2]))
       const q = counter(w, i)

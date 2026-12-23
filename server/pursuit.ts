@@ -1,3 +1,4 @@
+import { breakwaterX, breakwaterZ, lightX, deflectCharter, launchZ } from '../shared/boat.ts'
 import type { Street } from './street.ts'
 import type { RaidState } from '../shared/raid.ts'
 import { active } from '../shared/data.ts'
@@ -22,7 +23,7 @@ export function startPursuit(t: Street, r: RaidState, indices: number[], goal: n
   const anchor = sea ? w.people[indices.find((i) => w.people[i].inside)!].z : 0
   const craft = w.people.map((p, i) => ({
     x: stopX(w.trip) + (i - 2.5) * 2,
-    z: anchor + 3.3,
+    z: anchor + launchZ,
     yaw: Math.PI + (2.5 - i) * 0.16,
     speed: 0,
   }))
@@ -95,10 +96,10 @@ export function keepAfloat(v:{x:number;z:number},centre:number,clearance:number)
   }
   if(v.z<47){
     for(const side of [-1,1]){
-      for(let j=0;j<6;j++)shift(side*(12+j*6),32+Math.cos(j)*4,6.22)
+      for(let j=0;j<6;j++)shift(side*breakwaterX(j),breakwaterZ(j),6.22)
       shift(side*13,9+side*5,2.1)
     }
-    shift(8,27,1.39)
+    shift(lightX,27,1.84)
   }
 }
 function clearBoat(boat:Body,p:{x:number;z:number},space:number){
@@ -130,10 +131,7 @@ function ski(t: Street, i: number, v: Body, dt: number) {
   v.z = clamp(n.z, -7.8, 205)
   keepAfloat(v,x,.94)
   if (v.x !== n.x || v.z !== n.z) v.speed *= 0.73
-  if (Math.abs(v.x - x) < 4.1 && Math.abs(v.z - w.raid!.pursuit!.anchor) < 3) {
-    v.z = w.raid!.pursuit!.anchor + 3
-    v.speed = 0
-  }
+  deflectCharter(v, x, w.raid!.pursuit!.anchor)
   Object.assign(p, { x: v.x, z: v.z, speed: v.speed })
 }
 export function pursue(t: Street, r: RaidState, dt: number) {
@@ -166,6 +164,7 @@ export function pursue(t: Street, r: RaidState, dt: number) {
       for(let j=0;j<k;j++)if(c.police[j].x>-200)clearBoat(q,c.police[j],4.28)
       for(const [j,other] of c.craft.entries())if(c.boarded[j])clearBoat(q,other,4.18)
       clearBoat(q,target,4.18)
+      deflectCharter(q, stopX(w.trip), c.anchor)
     }
     const mount = local(q, 0, 0.2)
     Object.assign(o, mount, { yaw: q.yaw, alert: gap < 11, y: 0.62 })

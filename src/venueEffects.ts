@@ -1,3 +1,4 @@
+import { clearCast } from '../shared/boat'
 import * as T from 'three'
 import { castDistance, laserSolo, tagDrone } from '../shared/activities'
 import { school } from '../shared/charter'
@@ -329,7 +330,7 @@ export class CharterShow {
   private preview(p: Driver, aim: Pick<Driver, 'pitch' | 'yaw'>) {
     const length = castDistance(aim.pitch)
     const pos = this.marker.position
-    pos.set(p.x + Math.sin(aim.yaw) * length, 0.142, p.z - Math.cos(aim.yaw) * length)
+    pos.set(p.x + Math.sin(aim.yaw) * length, 0.142, p.z + clearCast(-Math.cos(aim.yaw) * length))
     this.marker.rotation.y = -aim.yaw
     this.arc.set(this.tip, pos, -1.2375)
     this.marker.scale.setScalar(0.47 + length * 0.043)

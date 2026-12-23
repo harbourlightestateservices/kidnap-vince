@@ -1,3 +1,4 @@
+import { clearCast } from '../shared/boat'
 import { bullShift, reelLength, remountMs } from '../shared/activities'
 import { fishRun } from '../shared/charter'
 import { clamp, type Driver, type World } from '../shared/sim'
@@ -46,7 +47,7 @@ export function castPoint(
 ) {
   const free = ease(cast.flight / 0.31)
   const x = p.x + Math.sin(cast.yaw) * cast.distance,
-    z = p.z - Math.cos(cast.yaw) * cast.distance
+    z = p.z + clearCast(-Math.cos(cast.yaw) * cast.distance)
   return {
     x: tip.x + (x - tip.x) * free,
     y: cast.height + (tip.y - 0.54 - 1.47) * (1 - free),

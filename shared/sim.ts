@@ -290,7 +290,9 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
   const interact=serviceAction(w,i)
   if(interact?.id==='local:finish')return interact
   if(visit)return visit
-  if(interact)return interact
+  // Do not displace time-sensitive commands when a bystander walks into reach.
+  const talk = interact?.id === 'local:chat' ? interact : undefined
+  if (interact && !talk) return interact
   const illusion=phantomAction(w,i)
   if(illusion) return illusion
   const list: Action[] = []
@@ -306,7 +308,7 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
   } else if (nearVenue(w, p)) return direct('enterVenue', 'Enter ' + w.sign)
   if (emptyWheel(w, p.seat) >= 0) return direct('takeover', 'Take the wheel')
   if (w.step === 'hunt' && w.hunt) {
-    if (p.seat < 0) return
+    if (p.seat < 0) return talk
     const k = vehicleIndex(w, p.seat)
     if (w.hunt.parked[k]) return direct('dismount', 'Get out')
     if (w.hunt.pulling[k]) return
@@ -437,7 +439,9 @@ export function action(w: World, i: number, s: RoomState): Action | undefined {
         if (!w.people.some((x) => x.kart === j)) add('kart' + j, 'Sit in kart ' + (j + 1), grid(j), 0.7, 3.1)
     }
   }
-  return aimAt(p, i, list)
+  const aimed = aimAt(p, i, list)
+  if (aimed && /^(grab|help|phone)/.test(aimed.id)) return aimed
+  return talk ?? aimed
 }
 export function aimAt(p: Driver, i: number, list: Action[]) {
   let best: Action | undefined,
