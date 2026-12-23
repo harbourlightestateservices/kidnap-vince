@@ -55,6 +55,14 @@ export interface Tabletop {
 }
 
 export const toMove = (d: Tabletop, k: number) => d.serial + ':' + k
+export function boardRating(d: Tabletop, i: number) {
+  const n = d.points[i]
+  if (!n) return 0
+  return Math.min(
+    100,
+    Math.round(n <= d.clear ? (60 * n) / d.clear : 60 + (30 * (n - d.clear)) / (d.gold - d.clear)),
+  )
+}
 export const unit = (kind: BoardName) =>
   ({ 'Pearl Cove': 'pearls', 'Star Stack': 'points', 'Lantern Lane': 'blocks', 'Match Catch': 'pairs' })[kind]
 export const distance = (n: number, a: number, b: number) =>
@@ -89,9 +97,10 @@ export function drop(b: Stack, col: number) {
 // windows containing the new disc, including overlaps and diagonals.
 export function gain(b: Stack, col: number, i: number) {
   const k = drop(b, col)
-  let points = 0
+  let neighbours = 0,
+    lines = 0
   const cells = new Set<number>()
-  if (k < 0) return { points, cells: [] }
+  if (k < 0) return { points: 0, neighbours, lines, cells: [] }
   cells.add(k)
   for (const [x, y] of [
     [1, 0],
@@ -106,16 +115,27 @@ export function gain(b: Stack, col: number, i: number) {
     }
     for (const side of [-1, 1]) {
       if (!same(side)) continue
-      points++
+      neighbours++
       cells.add(k + side * step)
       if (same(2 * side)) {
-        points += 3
+        lines++
         cells.add(k + side * 2 * step)
       }
     }
-    if (same(-1) && same(1)) points += 3
+    if (same(-1) && same(1)) lines++
   }
-  return { points, cells: [...cells] }
+  return { points: neighbours + 3 * lines, neighbours, lines, cells: [...cells] }
+}
+
+// Preview exactly the public move a player can make. The extra board
+// lives only for this calculation and never changes the shared stack.
+export function stackPlan(b: Stack, col: number, i: number, rival: number) {
+  const own = gain(b, col, i)
+  const after = { ...b, slots: b.slots.slice() }
+  if (own.cells.length) after.slots[own.cells[0]] = i
+  const block = gain(b, col, rival).points
+  const feed = gain(after, col, rival).points
+  return { ...own, after, block, feed }
 }
 
 // Row-major horizontal roads followed by row-major vertical roads.

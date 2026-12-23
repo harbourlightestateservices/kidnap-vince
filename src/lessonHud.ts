@@ -35,8 +35,8 @@ const cards = [
   ],
   [
     'Shop with cash',
-    'Tap Shop and buy water. Win events, search or do side jobs for cash.',
-    'Press E and buy water with 1. Earn cash from events, searches or jobs.',
+    'Enter the pharmacy, tap Shop at the counter and buy Cold water.',
+    'Press E to enter the pharmacy, E to shop, then 1 to buy Cold water.',
     '#use',
   ],
   [

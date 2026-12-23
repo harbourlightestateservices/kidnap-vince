@@ -7,38 +7,12 @@ import { homeAddress } from '../shared/bedrooms'
 import * as T from 'three'
 import { stopX, type World, type Driver } from '../shared/sim'
 
-// The streamed district blocks share one material. Only the designated
-// bulbs and warm windows emit light, without introducing extra draws.
-const evening = { value: 0 }
+import { streetFinish, surfaceLight } from './ambience-surfaces'
+import { turnFan } from './venue-furnishings'
+
 export function districtLights(paint: T.MeshStandardMaterial) {
   paint.onBeforeRender = (_, scene, _camera, _geometry, mesh) => styleBlock(scene, mesh)
-  paint.onBeforeCompile = (shader) => {
-    shader.uniforms.evening = evening
-    shader.vertexShader =
-      'varying vec2 litWindows;\n' +
-      shader.vertexShader.replace(
-        '#include <color_vertex>',
-        `#include <color_vertex>
-       litWindows = vec2(0.);
-       #ifdef USE_INSTANCING_COLOR
-         litWindows.x = 1. - step(.0001, distance(instanceColor, vec3(${new T.Color(0xfff2c9)
-           .toArray()
-           .map((n) => n.toFixed(6))
-           .join(',')})));
-         litWindows.y = 1. - step(.0001, distance(instanceColor, vec3(${new T.Color(0xe2af71)
-           .toArray()
-           .map((n) => n.toFixed(6))
-           .join(',')})));
-       #endif`,
-      )
-    shader.fragmentShader =
-      'uniform float evening; varying vec2 litWindows;\n' +
-      shader.fragmentShader.replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-       totalEmissiveRadiance += evening * (litWindows.x * vec3(1.,.73,.38) + litWindows.y * vec3(.61,.283,.097));`,
-      )
-  }
+  streetFinish(paint, true)
 }
 
 // Reuse one pair of practical lights for the active block. Adjacent blocks keep
@@ -66,9 +40,19 @@ function lightingRig(scene: T.Scene, low: boolean) {
     lastStop: -1,
     blanket: undefined as T.Object3D | undefined,
     steam: undefined as T.Object3D | undefined,
+    fan: undefined as T.Object3D | undefined,
   }
 }
 const rigs = new WeakMap<T.Scene, ReturnType<typeof lightingRig>>()
+export function prepareLighting(scene: T.Scene, low: boolean) {
+  let rig = rigs.get(scene)
+  if (!rig) {
+    rig = lightingRig(scene, low)
+    rigs.set(scene, rig)
+  }
+  rig.bounce.visible = !low
+  return rig
+}
 export function updateLighting(
   scene: T.Scene,
   w: World,
@@ -78,11 +62,7 @@ export function updateLighting(
   camera: T.Camera,
   season: number,
 ) {
-  let rig = rigs.get(scene)
-  if (!rig) {
-    rig = lightingRig(scene, low)
-    rigs.set(scene, rig)
-  }
+  const rig = prepareLighting(scene, low)
   const { sun, sky, key, bounce, color, light, direction } = rig
   const k = w.stop,
     origin = stopX(w.trip),
@@ -102,7 +82,7 @@ export function updateLighting(
   const outdoors = !!w.city && interior < 0.12 && !w.jail && !p.inside && w.raid?.pursuit?.kind !== 'sea'
   rig.ocean(camera, season, time, interior < 0.99, outdoors, low)
   rig.weather(season, time, low, outdoors && !w.raid?.hiding?.[w.people.indexOf(p)]?.inside)
-  evening.value = light.lamps
+  surfaceLight(light, time)
   if (scene.background instanceof T.Color) scene.background.copy(light.horizon)
   if (scene.fog) scene.fog.color.copy(light.haze)
   direction.copy(light.sun).lerp(light.moon, light.night)
@@ -122,7 +102,6 @@ export function updateLighting(
   sky.groundColor
     .copy(light.ground)
     .lerp(color.setHex(home ? 0xddaea1 : club ? 0xac9cca : 0xc9bdba), interior)
-  bounce.visible = !low
   key.intensity = bounce.intensity = 0
   rig.lights.update(w, p, camera, light, time, low, 1 - interior, key, bounce, season)
   if (interior > 0) {
@@ -161,7 +140,11 @@ export function updateLighting(
   }
   if (k !== rig.lastStop) {
     rig.lastStop = k
-    rig.blanket = rig.steam = undefined
+    rig.blanket = rig.steam = rig.fan = undefined
+  }
+  if (interior > 0 && !address && !home && !club && !kart && k !== 6) {
+    rig.fan ??= scene.getObjectByName('ceiling-fan-' + k)
+    turnFan(rig.fan, time)
   }
   if (home) {
     rig.blanket ??= scene.getObjectByName('nursery-quilt')

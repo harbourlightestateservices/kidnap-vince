@@ -1,7 +1,6 @@
 import { intox } from '../shared/buzz.ts'
 import { answers, type Question, type Line } from '../shared/dialogue.ts'
-import { clamp } from '../shared/sim.ts'
-import { inArc, ringInput } from '../shared/struggle.ts'
+import { ringInput } from '../shared/struggle.ts'
 import { type Phone, wifeOf } from '../shared/phone.ts'
 import { canShop, searchMs, visitMs, approachMs } from '../shared/gifts.ts'
 import { active, names } from '../shared/data.ts'
@@ -36,7 +35,7 @@ export function connect(t: Street, i: number, c: Phone) {
   ask(t, i, c)
 }
 function ask(t: Street, i: number, c: Phone) {
-  const { now } = t,
+  const now = t.rings.visibleAt,
     call = c.talk!,
     turn = call.hits + call.misses
   const { level, whisper, need } = difficulty(t, i)
@@ -98,11 +97,10 @@ export function speak(t: Street, i: number, c: Phone, use: string, at?: number) 
     c.talk?.paused ||
     use !== ringInput(r) ||
     t.now < r.start + 80 ||
-    t.now >= c.due
+    (t.now >= c.due && !t.rings.pending(r))
   )
     return
-  const pressed = Number.isFinite(at) ? clamp(at!, t.now - 185, t.now + 25) : t.now
-  respond(t, i, c, inArc(r, pressed))
+  respond(t, i, c, t.rings.hit(r, at))
 }
 export function delay(c: Phone, delta: number) {
   c.due += delta
@@ -157,7 +155,7 @@ export function tickConversation(t: Street, i: number, c: Phone, dt: number, fin
       ask(t, i, c)
       return
     }
-    if (now < c.due) return
+    if (now < c.due || (call.ring && t.rings.pending(call.ring))) return
     if (call.ring) respond(t, i, c, false)
     else if (call.misses >= 2) visit(t, i, c)
     else if (call.line === 'relieved') finish()

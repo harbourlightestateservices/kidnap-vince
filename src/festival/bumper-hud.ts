@@ -1,6 +1,9 @@
 import { active, colors, names } from '../../shared/data'
 import {
   boosting,
+  bracing,
+  braceWindow,
+  incoming,
   pad,
   post,
   radius,
@@ -299,8 +302,9 @@ function drivers(f: BasinFrame, l: Layout, v: BumperScene, i: number, alive: num
     if ((y < (l.small ? 110 : 145) && x > f.w - (l.small ? 126 : 172)) || (y < 90 && x < 190)) continue
     spots.push({ x, y })
     const car = d.cars[j]
-    slab(q, x - r, y - 29, r * 2, 29, ink + 'de', 7, protectedAt(car, t) ? sky : undefined)
-    label(q, names[j], x, y - 19, l.small ? 12 : 13, r * 2 - 6, light)
+    const guard = bracing(car, t)
+    slab(q, x - r, y - 29, r * 2, 29, ink + 'de', 7, guard ? gold : protectedAt(car, t) ? sky : undefined)
+    label(q, guard ? 'BRACED' : names[j], x, y - 19, l.small ? 12 : 13, r * 2 - 6, guard ? gold : light)
     lamps(q, x - r + 5, y - 6, r * 2 - 10, 4, car.hp)
     poly(
       q,
@@ -316,8 +320,10 @@ function drivers(f: BasinFrame, l: Layout, v: BumperScene, i: number, alive: num
 
 function call(e: BumpEvent, i: number) {
   switch (e.kind) {
+    case 'block':
+      return e.from !== i ? 'DEFLECTED' : e.perfect ? 'PERFECT  ·  BOOST READY' : 'BLOCKED'
     case 'charge':
-      return 'BOOST CHARGED'
+      return 'RECHARGED'
     case 'clash':
       return 'HEAD ON'
     case 'tide':
@@ -341,6 +347,7 @@ function steering(
   pushed: number,
   pedal: number,
   watching: boolean,
+  warn: boolean,
 ) {
   const { ctx: q, time: t } = f,
     { trigger: b, pedal: p, stick: o } = l
@@ -348,6 +355,11 @@ function steering(
   const active = boosting(car, t) || t - pushed < 140
   const cool = Math.max(0, car.ready - t)
   const color = watching ? sky : cool ? light : gold
+  const guard = bracing(car, t)
+  const ready = !cool && !protectedAt(car, t)
+  const guardTone = guard || warn ? ink : ready ? mint : '#9caec4'
+  const guardFill = guard ? mint : warn ? gold : ink + 'e8'
+  const guardLine = guard ? light : warn ? gold : ready ? mint : '#627894'
   if (!watching && f.touch) {
     const { r } = o,
       x = s?.x ?? o.x,
@@ -392,6 +404,30 @@ function steering(
     }
   }
   if (f.touch) {
+    if (!watching) {
+      const { x, y, r } = l.brace
+      dot(q, x, y, r, guardFill, guardLine, 2.5)
+      if (guard) {
+        q.strokeStyle = ink
+        q.lineWidth = 3
+        q.beginPath()
+        q.arc(x, y, r - 3, -tau / 4, tau * (clamp((car.brace! - t) / braceWindow) - 0.25))
+        q.stroke()
+      }
+      poly(
+        q,
+        [
+          [x - 8, y - 13],
+          [x, y - 16],
+          [x + 8, y - 13],
+          [x + 7, y - 6],
+          [x, y - 1],
+          [x - 7, y - 6],
+        ],
+        guardTone,
+      )
+      label(q, guard ? 'SET' : 'BRACE', x, y + 10, l.flat ? 12 : 14, r * 1.68, guardTone, 'center', true)
+    }
     dot(q, b.x, b.y, b.r, active ? gold : ink + 'e0', cool ? '#627894' : color, 2.5)
     if (cool && !watching) {
       q.strokeStyle = gold
@@ -431,6 +467,22 @@ function steering(
       true,
     )
     if (!watching) {
+      const guardX = f.w - l.gap - 144,
+        guardY = y - 44
+      slab(q, guardX, guardY, 144, 38, guardFill, 10, guardLine)
+      label(
+        q,
+        guard ? 'BRACED' : warn ? 'F   BRACE NOW' : 'F   BRACE',
+        guardX + 72,
+        guardY + 19,
+        17,
+        130,
+        guardTone,
+        'center',
+        true,
+      )
+      if (guard)
+        slab(q, guardX + 8, guardY + 31, Math.max(3, 128 * clamp((car.brace! - t) / braceWindow)), 3, ink, 1)
       slab(q, l.gap, y, 141, 38, ink + 'e8', 10)
       label(q, 'W A S D    DRIVE', l.gap + 70, y + 19, 16, 126, light, 'center', true)
     }
@@ -505,17 +557,35 @@ export function drawHud(
     .at(-1)
   const tide = t >= tideStarts,
     bad = tide && refuge(d, alive).danger.includes(i)
+  const danger = !watch && !f.interrupted && car.ready <= t ? incoming(d, i, t) : undefined
+  const warn = !!danger && danger.ms <= braceWindow
   const prompt = tide
     ? (bad ? 'GET TO GREEN' : 'SAFE') + '   ' + Math.max(0, (waveAt(d.wave) - t) / 1000).toFixed(1) + 's'
-    : recent
-      ? call(recent, i)
-      : ''
+    : danger
+      ? warn
+        ? f.touch
+          ? 'TAP BRACE'
+          : 'F   BRACE NOW'
+        : names[danger.seat].toUpperCase() + '  CLOSING'
+      : recent
+        ? call(recent, i)
+        : ''
   if (prompt) {
     const pw = Math.min(204, l.phone ? w - 2 * a - 10 : w * 0.4),
       y = l.phone ? a + h + 59 : a + 7
-    const tint = bad ? hot : tide ? mint : recent?.to === i && recent?.kind === 'ram' ? hot : gold
+    const tint = bad
+      ? hot
+      : tide
+        ? mint
+        : danger
+          ? gold
+          : recent?.kind === 'block' && recent.from === i
+            ? mint
+            : recent?.to === i && recent?.kind === 'ram'
+              ? hot
+              : gold
     slab(q, (w - pw) * 0.5, y, pw, 32, ink + 'ec', 10, tint)
     label(q, prompt, w / 2, y + 16, 18, pw - 14, tint, 'center', true)
   }
-  steering(f, l, i, s, pushed, pedal, watch)
+  steering(f, l, i, s, pushed, pedal, watch, warn)
 }

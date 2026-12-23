@@ -17,19 +17,13 @@ export function dress(
     if (!(o instanceof T.SkinnedMesh)) return
     applyColors(o, name, personal, style, palette[style])
   })
+  return palette[style]
 }
 export function costume(a: T.Object3D, head: T.Object3D, i: number) {
   switch (i) {
     case 1:
       for (let d of sides) ball(a, ink, 0.045 * d, 0.13, 0.166, 0.054, 0.038, 0.024)
       ball(a, rust, 0, 0.13, 0.178, 0.023)
-      break
-    case 2:
-      ring(a, 0xa56f61, 0, -0.29, 0, 0.215, 0.021).rotation.x = 1.57
-      break
-    case 4:
-      ball(a, ink, 0, -0.03, 0.175, 0.083, 0.09, 0.018)
-      box(a, snow, 0, -0.03, 0.197, 0.027, 0.096, 0.013)
       break
     case 5:
       line(a, ink, [-0.09, 0.17, 0.117], [0, -0.1, 0.188], 0.008)

@@ -1,6 +1,6 @@
 import {artist,answer,sample} from '../shared/streetActs'
 import {dressArtist} from './streetBuskers'
-import {pluck} from './audio'
+import {pluck,streetSpeech} from './audio'
 import {profession,walkPaces} from '../shared/locals'
 import * as T from 'three'
 import { names } from '../shared/data'
@@ -160,10 +160,18 @@ export class IncidentView {
       const hold=(a.pause??0)>now
       const phase=role?t*.57+role:t*(w.city?walkPaces[profession(w,a.id)]*.845:1)+a.id
       const cheer=hold&&w.people.some(p=>(p.dance??0)>now&&dist(p,a)<4)
-      const wave=!reduced&&hold&&!q&&!w.raid?(cheer?1:.62+.28*Math.sin(phase*.623)):0
+      const closeUp=!reduced&&!q&&!w.raid&&dist(a,cam.position)<7
+      const age=hold?26000-((a.pause??0)-now):0
+      const wave=closeUp&&hold?(cheer?1:Math.max(0,Math.sin(pi*Math.max(0,Math.min(1,age/1020))))*.73):0
+      const talk=closeUp&&hold&&!cheer?Math.max(0,Math.min(1,(age-540)/530,((a.pause??0)-now)/600)):0
       const game=role?w.city?.acts?.[subject]:undefined
       const cue=game?.id===a.id?(role===11?answer(game):game.pattern[sample(game,now)]??-1):-1
-      m.pose(phase,role||hold||q&&a.id>=0||reduced?0:.86,0,0,0,0,wave,cheer,role,cue)
+      const habit=role||hold||q||w.raid?undefined:a.routine
+      const greeting=habit==='cheer'||habit==='wave'? .79 :wave
+      const brisk=habit&&habit!=='walk' ? 0 : .86
+      m.pose(phase,role||hold||q&&a.id>=0||reduced?0:brisk,habit==='phone'?1:0,
+        habit==='phone'?.34:0,0,0,greeting,cheer||habit==='cheer',role,cue,habit,talk)
+      if(closeUp)m.express(a.id,now,hold ? streetSpeech(a.id) : 0)
       if(role===11)this.canine?.(phase,cue)
       if(role===9&&!game&&!q&&!w.raid&&dist(a,cam.position)<15){
         const beat=Math.floor(now/439)

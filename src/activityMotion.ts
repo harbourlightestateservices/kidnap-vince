@@ -1,4 +1,5 @@
-import { reelLength, remountMs } from '../shared/activities'
+import { bullShift, reelLength, remountMs } from '../shared/activities'
+import { fishRun } from '../shared/charter'
 import { clamp, type Driver, type World } from '../shared/sim'
 
 function ease(u: number) {
@@ -14,9 +15,11 @@ export function castFrame(p: Driver, now: number) {
   const ms = p.work && p.firedAt !== undefined ? Math.max(0, now - p.firedAt) : Infinity
   const flight = clamp((ms - castLaunchMs) / 780, 0, 1)
   const splash = clamp((ms - splashMs) / 460, 0, 1)
-  const tug = p.work && now > p.until ? Math.sin((now - p.until) * 0.013) : 0
+  const fighting = !!p.work && now > p.until
+  const run = fighting ? fishRun(p, now) : undefined
+  const tug = run ? Math.sin((now - p.until) * 0.013) * (0.55 + 0.55 * run.surge) : 0
   const reeled = clamp((p.work - 1) / reelLength(p.extra), 0, 1)
-  const pull = p.work && now > p.until ? p.energy * 0.17 + tug * 0.035 : 0
+  const pull = run ? p.energy * 0.17 + tug * 0.035 + run.surge * 0.034 : 0
   return {
     swing:
       0.61 * (ease(ms / 235) - ease((ms - 235) / 155)) -
@@ -24,6 +27,7 @@ export function castFrame(p: Driver, now: number) {
       pull,
     released: ms >= castLaunchMs,
     reeled,
+    yaw: run?.yaw ?? p.angle,
     bend: pull + 0.043 * reeled,
     flight,
     splash,
@@ -41,8 +45,8 @@ export function castPoint(
   cast: ReturnType<typeof castFrame>,
 ) {
   const free = ease(cast.flight / 0.31)
-  const x = p.x + Math.sin(p.angle) * cast.distance,
-    z = p.z - Math.cos(p.angle) * cast.distance
+  const x = p.x + Math.sin(cast.yaw) * cast.distance,
+    z = p.z - Math.cos(cast.yaw) * cast.distance
   return {
     x: tip.x + (x - tip.x) * free,
     y: cast.height + (tip.y - 0.54 - 1.47) * (1 - free),
@@ -67,7 +71,10 @@ export function bullFrame(w: World, p: Driver, now: number) {
     return { pitch: 0, roll: 0 }
   const t = Math.max(0, now - w.goal) / 1000
   const level = Math.min(2, Math.floor(t / 20))
-  const pitch = 0.104 * Math.sin(t * 5) + (0.032 + level * 0.021) * Math.sin(t * 7.4 + 0.73)
+  const pitch =
+    0.104 * Math.sin(t * 5) +
+    (0.032 + level * 0.021) * Math.sin(t * 7.4 + 0.73) -
+    0.123 * bullShift(t, p.saddle?.since)
   return { pitch, roll: clamp(p.angle * 0.29, -0.62, 0.62) }
 }
 

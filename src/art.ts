@@ -100,6 +100,10 @@ export function softMask() {
   return falloff
 }
 const patches = new Map<string, T.MeshBasicMaterial>()
+// These resources are reused by the actors, venues, cars and streets.
+export function sharedArt() {
+  return new Set<unknown>([stamp,falloff,...geo.values(),...mats.values(),...patches.values()])
+}
 function tint(c: number, opacity: number) {
   const key = c + '/' + opacity
   if (!patches.has(key))

@@ -5,6 +5,8 @@ import type { Competition, Match } from './index.ts'
 export const buoy = 6
 const duration = 67500
 export const springRest = 4150
+export const counterWindow = 930
+export const linkWindow = 1030
 const finale = 2100
 const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x))
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
@@ -38,6 +40,12 @@ export interface Fighter {
   landAt: number
   hitAt: number
   healAt: number
+  /** Positive windows are in match time. No wall clock elapses during a raid. */
+  counterUntil?: number
+  counterAt?: number
+  comboAt?: number
+  openUntil?: number
+  vaultAt?: number
   damage: number
   dealt: number
   last: number
@@ -52,6 +60,7 @@ interface Driver {
   grace: number
   ignore: number
   hitMask: number
+  counter?: boolean
   buffered?: Command
   expires: number
 }
@@ -110,6 +119,29 @@ export function arena(t: number) {
   }
 }
 export type Arena = ReturnType<typeof arena>
+
+// A spent jumper must be close enough to grab the edge and be falling.
+// Keep the trigger identical for the button, keyboard, AI and simulation.
+export function canVault(p: Fighter, t: number, half = arena(t).decks[0].half) {
+  const gap = Math.abs(p.x) - half
+  return (
+    p.deck < 0 &&
+    !p.air &&
+    !p.out &&
+    (p.vaultAt ?? -Infinity) <= p.landAt &&
+    p.move === 'idle' &&
+    t >= p.stun &&
+    p.vy < 0 &&
+    gap > -7 &&
+    gap < 44 &&
+    p.y >= -49 &&
+    p.y <= 20
+  )
+}
+
+export function canFinish(p: Fighter, attacker: number, t: number) {
+  return !p.out && p.last === attacker && t < (p.openUntil ?? -Infinity)
+}
 
 export function pickup(d: BrawlState, t: number) {
   if (t < d.ringAt || t > d.ringAt + 9000) return
@@ -209,7 +241,14 @@ function execute(d: BrawlState, i: number, command: Command, t: number) {
   const steer = driver.steer
   if (command === 'jump') {
     const second = p.deck < 0 && t > driver.grace
-    if (second && !p.air) return false
+    if (second && !p.air) {
+      if (!canVault(p, t) || steer * Math.sign(p.x) > -0.27) return false
+      p.vaultAt = p.jumpAt = Math.round(t)
+      p.face = dir(-p.x)
+      p.vx = p.face * 250
+      p.vy = 434
+      return true
+    }
     if (second) p.air = false
     p.deck = -1
     p.vy = second ? 563 : 628
@@ -244,6 +283,8 @@ function execute(d: BrawlState, i: number, command: Command, t: number) {
     p.move = command
     if (command === 'smash' && p.deck >= 0) p.vx *= 0.21
   }
+  driver.counter = command !== 'dash' && t < (p.counterUntil ?? -Infinity)
+  p.counterUntil = undefined
   p.start = t
   driver.hitMask = 0
   return true
@@ -290,7 +331,8 @@ function think(d: BrawlState, m: Match, i: number, t: number, scene: Arena) {
     cpu.drop = false
     cpu.steer = inside
     cpu.next = t + 80
-    if (p.y < 33 && p.vy < 0 && p.air) execute(d, i, 'jump', t)
+    if (skill > 0 && canVault(p, t, floor)) execute(d, i, 'jump', t)
+    else if (p.y < 33 && p.vy < 0 && p.air) execute(d, i, 'jump', t)
     else if (p.y < 36 && p.vy < 55 && p.airDash) execute(d, i, 'dash', t)
     return
   }
@@ -318,7 +360,8 @@ function think(d: BrawlState, m: Match, i: number, t: number, scene: Arena) {
   }
   if (adx < 105 && Math.abs(dy) < 62 && m.random() < 0.56 + 0.17 * skill) {
     cpu.steer = dir(dx)
-    const finish = rival.damage > 55 || Math.abs(rival.x) > floor - 100
+    const finish =
+      rival.damage > 55 || Math.abs(rival.x) > floor - 100 || (skill > 0 && canFinish(rival, i, t))
     execute(d, i, m.random() < (finish ? 0.6 : 0.24) + 0.055 * skill || adx > 79 ? 'smash' : 'jab', t)
     cpu.next += 90 * speed
   } else if (dy < -40 && p.deck < 0 && adx < 77 && m.random() < 0.5) {
@@ -360,7 +403,10 @@ function move(p: Fighter, c: Driver, t: number, dt: number, before: Arena, scene
   } else {
     const air = p.deck < 0
     const speed = (air ? 245 : 270) * bonus
-    const acceleration = air ? 915 : 1700
+    // Plant a foot after a close dodge. Actively reversing direction stops
+    // the slide in time for a jab. Holding forward still carries momentum.
+    const pivot = !air && p.move === 'dash' && p.counterUntil && c.steer * p.vx < 0
+    const acceleration = pivot ? 8100 : air ? 915 : 1700
     const mobile = p.move === 'idle' || p.move === 'dash'
     const rushing = p.move === 'smash' && age > 196 && age < 330
     const target = rushing ? p.face * 217 : c.steer * speed * (mobile ? 1 : p.move === 'jab' ? 0.68 : 0.27)
@@ -404,6 +450,8 @@ function separate(a: Fighter, b: Fighter, dt: number) {
 }
 
 interface Blow {
+  counter?: boolean
+  combo?: boolean
   from: number
   damage: number
   side: number
@@ -452,7 +500,7 @@ function contacts(d: BrawlState, m: Match, t: number, scene: Arena) {
     const bonus = 1 + (owner?.edge ?? 0) * 0.042 - (owner?.impairment ?? 0) * 0.06
     for (let j = 0; j < d.fighters.length; j++) {
       const q = d.fighters[j]
-      if (i === j || q.out || t < q.inv || input.hitMask & (1 << j)) continue
+      if (i === j || q.out || input.hitMask & (1 << j)) continue
       const dx = (q.x - p.x) * p.face,
         dy = q.y - p.y
       const connects =
@@ -460,13 +508,27 @@ function contacts(d: BrawlState, m: Match, t: number, scene: Arena) {
           ? Math.abs(dx) < move.reach && dy < 24 && dy > -91
           : dx > -19 && dx < move.reach && Math.abs(dy) < (kind === 'jab' ? 57 : 71)
       if (!connects) continue
+      if (t < q.inv) {
+        // Only a real contact in the opening half of a dodge pays out.
+        // Resolve that swing now so a long dive cannot hit after the dodge.
+        if (q.move === 'dash' && t - q.start <= 96 && !m.people[j]?.locked) {
+          input.hitMask |= 1 << j
+          q.counterUntil ??= Math.round(t + counterWindow)
+        }
+        continue
+      }
       input.hitMask |= 1 << j
+      const combo = kind !== 'jab' && canFinish(q, i, t)
+      const counter = input.counter
+      const boost = combo || counter
       hit(j, {
         from: i,
-        damage: move.damage,
+        counter,
+        combo,
+        damage: move.damage + (boost ? 5 : 0),
         side: kind === 'dive' ? dir(q.x - p.x, p.face) : p.face,
         kind,
-        bonus,
+        bonus: bonus * (boost ? 1.1 : 1),
       })
     }
   }
@@ -512,11 +574,18 @@ function contacts(d: BrawlState, m: Match, t: number, scene: Arena) {
     const attribution = b.from >= 0 ? b.from : t - p.hitAt < 3600 ? p.last : -1
     p.last = attribution
     p.hitAt = t
+    p.openUntil = jab ? Math.round(t + linkWindow) : undefined
+    p.counterUntil = undefined
     p.deck = -1
     const c = sim.drivers[i]
     c.grace = -1
     c.buffered = undefined
-    if (b.from >= 0) d.fighters[b.from].dealt += b.damage
+    if (b.from >= 0) {
+      const source = d.fighters[b.from]
+      source.dealt += b.damage
+      if (b.counter) source.counterAt = Math.round(t)
+      if (b.combo) source.comboAt = Math.round(t)
+    }
   }
   if (t > d.jetAt + 600) {
     sim.jetMask = 0
@@ -586,7 +655,11 @@ function simulate(d: BrawlState, m: Match, t: number, dt: number) {
       a = m.people[i],
       c = drivers[i]
     if (p.out) continue
+    if (t >= (p.openUntil ?? Infinity)) p.openUntil = undefined
+    if (t >= (p.counterUntil ?? Infinity)) p.counterUntil = undefined
     if (a?.locked) {
+      p.counterUntil = undefined
+      c.counter = false
       c.steer = 0
       c.drop = false
       c.buffered = undefined
@@ -643,7 +716,7 @@ const brawl: Competition<BrawlState> = {
     request(d, i, command, m.elapsed)
   },
   tick(d, m, dt) {
-    if (!d.stage || dt <= 0 || m.elapsed < 0) return
+    if (!d.stage || !Number.isFinite(dt) || dt <= 0 || !Number.isFinite(m.elapsed) || m.elapsed < 0) return
     for (let i = 0; i < m.people.length; i++) {
       if (m.people[i].active || d.fighters[i].out < 0) continue
       d.fighters[i].out = -1
@@ -682,6 +755,8 @@ const brawl: Competition<BrawlState> = {
     const round = (x: number) => Math.round(x * 10) / 10
     return {
       ...view,
+      order: [...d.order],
+      springs: [...d.springs],
       jetAt: Math.round(d.jetAt),
       ringAt: Math.round(d.ringAt),
       endAt: Math.round(d.endAt),

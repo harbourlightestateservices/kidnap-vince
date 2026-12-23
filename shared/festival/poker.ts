@@ -166,6 +166,33 @@ export function hand(cards: number[]) {
 }
 
 const live = (q: Seat) => q.dealt && !q.folded
+
+// Count distinct next cards that complete a straight or flush using at
+// least one of the player's cards. These are draws, not guaranteed wins.
+// The helper never receives a deck, a room or another seat.
+export function drawCards(hole: number[], board: number[]) {
+  const draw = { straight: 0, flush: 0, total: 0 }
+  if (hole.length !== 2 || (board.length !== 3 && board.length !== 4)) return draw
+  const cards = [...hole, ...board]
+  const current = hand(cards).category
+  if (current >= 5) return draw
+  const rank = (c: number) => (c % 13) + 2
+  const suit = (c: number) => Math.floor(c / 13)
+  const suited = hole.map(suit).find((s) => cards.filter((c) => suit(c) === s).length === 4)
+  const line = (pool: number[], v: number) =>
+    straight([...new Set([...pool.map(rank), v])].sort((a, b) => b - a))
+  for (let n = 0; n < 13; n++) {
+    const connects = current < 4 && line(cards, n + 2) > line(board, n + 2)
+    if (!connects && suited === undefined) continue
+    for (let s = 0; s < 4; s++) {
+      if (cards.includes(s * 13 + n)) continue
+      if (connects) draw.straight++
+      if (s === suited) draw.flush++
+      if (connects || s === suited) draw.total++
+    }
+  }
+  return draw
+}
 const eligible = (m: Match, i: number) => i === house || m.people[i]?.active
 const canBet = (q: Seat) => live(q) && q.stack > 0
 const clockwise = (d: PokerState, i: number) => (i - d.dealer - 1 + d.seats.length) % d.seats.length
@@ -186,6 +213,21 @@ export function options(d: PokerState, i: number) {
     minTo: Math.min(maxTo, d.top + d.step),
     maxTo,
   }
+}
+
+export function callPrice(d: PokerState, i: number) {
+  const o = options(d, i)
+  if (!o?.call) return
+  // Folded money is still in the pot, but a short stack cannot claim
+  // chips above its own contribution cap.
+  const cap = d.seats[i].total + o.call
+  const after = d.seats.reduce((sum, q) => sum + Math.min(q.total, cap), o.call)
+  return { after, percent: Math.round((100 * o.call) / after) }
+}
+export function sizedRaise(d: PokerState, i: number, fraction: 0.5 | 1) {
+  const o = options(d, i)
+  if (!o?.canRaise) return
+  return Math.min(o.maxTo, Math.max(o.minTo, d.top + Math.round((pot(d) + o.call) * fraction)))
 }
 
 function next(d: PokerState, after: number, include: (q: Seat) => boolean) {
@@ -368,7 +410,9 @@ function play(d: PokerState, m: Match, i: number, command: string, timeout = fal
     d.top = to
   } else return
   if (timeout) q.action = 'Auto ' + q.action.toLowerCase()
-  q.missed = timeout ? q.missed + 1 : 0
+  // A freeze can force a check or fold. Only voluntary idle turns shorten
+  // later decisions, so the player comes back to a full clock.
+  q.missed = timeout && !m.people[i]?.locked ? q.missed + 1 : 0
   q.answered = d.top
   q.actedAt = m.elapsed
   advance(d, m, i)
@@ -384,6 +428,8 @@ function botMove(
   blind: number,
   m: Match,
   i: number,
+  rivals: number,
+  position: boolean,
 ) {
   const [a, b] = hole.map((c) => (c % 13) + 2)
   const suited = Math.floor(hole[0] / 13) === Math.floor(hole[1] / 13)
@@ -391,6 +437,7 @@ function botMove(
     difficulty = m.difficulty
   let strength = (a + b) / 48 + (suited ? 0.06 : 0) + (Math.abs(a - b) <= 2 ? 0.06 : 0)
   if (a === b) strength = 0.52 + a / 40
+  let draw = 0
   if (board.length) {
     const all = hand([...board, ...hole])
     const shared = hand(board)
@@ -399,19 +446,33 @@ function botMove(
       Math.max(a, b) / 70 +
       [0.05, 0.24, 0.43, 0.61, 0.72, 0.78, 0.84, 0.91, 0.98][all.category] +
       (improve ? 0.075 : -0.15)
+    if (all.category === 1 && improve) {
+      const high = Math.max(...board.map((c) => (c % 13) + 2))
+      const pair = a === b || board.some((c) => (c % 13) + 2 === a) ? a : b
+      strength += pair >= high ? 0.083 : -0.059
+    }
+    // Value a draw by the number of *different* unseen cards that would
+    // complete it. A call may only buy the next card, so discount the river.
+    const direct = drawCards(hole, board).total
+    draw = direct / (50 - board.length)
+    strength += draw * (0.54 + 0.194 * difficulty) * (board.length === 3 ? 1.29 : 1)
   }
   const noise = (m.random() - 0.5) * (0.38 - 0.1 * difficulty)
   const edge = (player?.edge ?? 0) * 0.03 - (player?.impairment ?? 0) * 0.08
-  const confidence = strength + noise + edge
+  const crowded = Math.max(0, rivals - 1)
+  const pressure = (position ? 0.039 : 0) - crowded * (board.length ? 0.019 : 0.014)
+  const confidence = strength + noise + edge + pressure * (0.3 + difficulty * 0.35)
   const odds = price.call / Math.max(1, amount + price.call)
   const risk = Math.min(0.32, (price.call / Math.max(1, price.maxTo)) * 0.5)
-  const bluff = m.random() < 0.025 + 0.012 * difficulty
+  const bluff =
+    m.random() < (0.025 + 0.012 * difficulty + (position ? 0.041 : 0) + draw * 0.29) / (1 + crowded * 0.45)
   if (
     price.canRaise &&
     (bluff || confidence > 0.57) &&
     m.random() < (bluff ? 0.67 : 0.22 + 0.09 * difficulty)
   ) {
-    const target = price.minTo + Math.floor((amount * (confidence > 0.8 ? 0.54 : 0.22)) / 10) * 10
+    const fraction = confidence > 0.8 ? 0.67 : bluff || draw ? 0.46 : 0.31
+    const target = price.minTo + Math.floor(((amount + price.call) * fraction) / 10) * 10
     return 'raise:' + Math.min(price.maxTo, target)
   }
   if (!price.call) return 'check'
@@ -482,8 +543,19 @@ const poker: Competition<PokerState> = {
     const o = options(d, i)
     if (!o || (d.seats.filter(canBet).length === 1 && !o.call)) return advance(d, m, i)
     if (t >= d.until || (a?.locked && t - d.since > 1450)) play(d, m, i, o.call ? 'fold' : 'check', true)
-    else if ((i === house || a?.bot) && !a?.locked && t - d.since >= 420 + ((d.serial * 137) % 390))
-      play(d, m, i, botMove(q.hole, d.board, o, pot(d), d.blind, m, i))
+    else if ((i === house || a?.bot) && !a?.locked && t - d.since >= 420 + ((d.serial * 137) % 390)) {
+      const cost = callPrice(d, i)
+      const eligiblePot = cost ? cost.after - o.call : pot(d)
+      const position = d.seats.every(
+        (seat, j) => j === i || !canBet(seat) || (seat.answered >= 0 && seat.bet === d.top),
+      )
+      play(
+        d,
+        m,
+        i,
+        botMove(q.hole, d.board, o, eligiblePot, d.blind, m, i, d.seats.filter(live).length - 1, position),
+      )
+    }
   },
   rank(d, m) {
     return m.people

@@ -1,3 +1,4 @@
+import { preference, remember } from './preferences'
 import {practiceList,practiceReport} from './quick-activity'
 import './practice-picker.css'
 import {lessonOverlay} from './lessonHud'
@@ -5,6 +6,7 @@ import {downloadSheet,connectDownload} from './download'
 import {portable} from './assets'
 import {finishRun,latest,resumeButton,storeRun} from './nightSave'
 import type {LocalRoom} from './localRoom'
+import { RoomClock } from './room-clock'
 import {readingGuide} from './festival'
 import { openStylist, restoreStyle } from './stylist'
 import { controlRing } from '../shared/struggle'
@@ -16,6 +18,8 @@ import '@fontsource/barlow-condensed/latin-900-italic.css'
 import '@fontsource/nunito-sans/latin-700.css'
 import '@fontsource/nunito-sans/latin-900.css'
 import './style.css'
+import { resetFilm } from './field-camera'
+import { nightSheet, saveCard, showReport } from './recap'
 import { ballot, decisionClock, draft, quickRide, tickDecision } from './ballot'
 import { preparePrizes } from './prizeArt'
 import { Client, type Room } from '@colyseus/sdk'
@@ -48,7 +52,7 @@ import {
   type RoomState,
 } from '../shared/data'
 import { Stage, photos, portraits, missing } from './stage'
-import { audio, prefs, sound } from './audio'
+import { audio, prefs, sound, listen, refreshVolume } from './audio'
 const $ = (id: string) => document.getElementById(id)!,
   ui = $('ui'),
   overlay = $('overlay')
@@ -66,12 +70,9 @@ let room: Room | LocalRoom | undefined,
   token = '',
   lan = '',
   publicUrl = '',
-  time0 = 0,
-  stamp = 0,
-  speed = 1,
-  rtt = 0,
+  roomClock = new RoomClock(true),
   view = 'menu',
-  nick = localStorage.getItem('kvs.nick') || '',
+  nick = preference('kvs.nick') || '',
   pick: number | undefined,
   errTimer: number,
   trying = false,
@@ -81,7 +82,7 @@ let room: Room | LocalRoom | undefined,
   hit = 0,
   skipAuto = false,
   version = 0
-const clock = () => time0 + (performance.now() - stamp) * speed
+const clock = () => roomClock.read(performance.now())
 const countdown = () => (s ? Math.max(0, Math.ceil((s.end - clock()) / 1000)) : 0)
 let linkCode =
   new URLSearchParams(location.search)
@@ -188,7 +189,7 @@ async function browse() {
       games
         .map(
           (g) =>
-            `<button class="roomRow" data-room="${esc(g.code)}"><span><b>${esc(g.host)}</b><small>${g.online}/6 · ${g.playing ? 'In game' : g.open ? g.open + (g.open === 1 ? ' seat open' : ' seats open') : 'Full'}</small></span><strong>${g.open ? 'Join' : 'Watch'} ${icon('next')}</strong></button>`,
+            `<button class="roomRow" data-room="${esc(g.code)}"><span><b>${esc(g.host)}</b><small>${g.online}/6 · ${g.playing ? g.open ? 'Playing · ' + g.open + ' free' : 'In game' : g.open ? g.open + (g.open === 1 ? ' seat open' : ' seats open') : 'Full'}</small></span><strong>${g.open ? 'Join' : 'Watch'} ${icon('next')}</strong></button>`,
         )
         .join('') || '<p>No public games yet. Host one to get started.</p>'
   } catch {
@@ -215,12 +216,13 @@ function entry() {
  ${host ? modes : ''}
  ${join ? `<label>Room code<input id="joincode" minlength="6" maxlength="6" required autocomplete="off" placeholder="ABC123" value="${esc(linkCode)}"></label>` : ''}
  ${btn('enter', trying ? 'Connecting…' : (join ? 'Join with code ' : saved?'New night ':'Meet the crew ') + icon('next'), 'yellow wide', trying)}</form>
- ${join ? rooms : '<p>' + (host ? 'No account needed. Empty seats go to NPCs.' : 'Play on this device. Return here to continue from the last safe street.') + '</p>'}</section>`
+ ${join ? rooms : '<p>' + (host ? 'Friends can join later and take over a free NPC on the street.' : 'Play on this device. Return here to continue from the last safe street.') + '</p>'}</section>`
 }
 let practiceStart = 0
 function settings() {
   return `<div class="dimmer"><section class="sheet modal settings">${banner('Make it yours', 'Settings')}<div class="preferences">
-${(['music', 'effects', 'voices'] as const).map((k) => `<label class="row">${k}<input type="range" data-setting="${k}" value="${prefs[k]}" min="0" max="100"></label>`).join('')}
+<label class="row">Mute all audio<input type="checkbox" data-setting="muted" ${prefs.muted ? 'checked' : ''}></label>
+${(['music', 'ambience', 'effects', 'voices'] as const).map((k) => `<label class="row">${k}<input type="range" data-setting="${k}" value="${prefs[k]}" min="0" max="100"></label>`).join('')}
 ${(['low', 'motion'] as const).map((k) => `<label class="row">${k === 'low' ? 'Reduced graphics' : 'Reduced motion'}<input type="checkbox" data-setting="${k}" ${prefs[k] ? 'checked' : ''}></label>`).join('')}
 <label class="row">Look sensitivity<input id="sensitivity" type="range" min="0.35" max="2.2" step=".05" value="${controls.sensitivity}"></label>
 ${
@@ -306,21 +308,26 @@ function body(a: RoomState) {
   let middle = '',
     bottom = '',
     caption = ''
-  if (ph === 'RECAP')
-    return `<section class="sheet recap">${banner('Stag day • final results', a.group ? 'Party passed!' : 'The morning report')}
- <div class="photos"><div><small>Before</small>${photos.before ? '<button class="photoButton" data-act="photo" aria-label="Enlarge crew photo"><img class="snapshot" alt="The crew at the harbour" src="' + photos.before + '"></button>' : names.map(profile).join('')}</div><div><small>${a.group ? 'Wedding photo' : 'Made it'}</small>${
-   a.group && photos.after
-     ? '<button class="photoButton" data-act="photo" aria-label="Enlarge wedding photo"><img class="snapshot" alt="Wedding group" src="' +
-       photos.after +
-       '"></button>'
-     : a.players
-         .filter((p) => p.passed)
-         .map((p) => profile(p.id))
-         .join('') || '—'
- }</div></div>
- ${a.players.map((p) => `<div class="score"><b>${tag(p.id)}</b><span>${p.passed ? '✓ Mission passed' : p.sentHome ? p.caught : 'Caught • ' + p.caught}</span><strong>${p.total}</strong></div>`).join('')}
- ${a.awards.map((v) => `<p>★ ${v}</p>`).join('')}
- <div class="row">${btn('leave', 'Main menu')}${room&&'training' in room&&room.training!==undefined?btn('moreActivities','Try another activity','yellow'):a.host === me ? btn('rematch', 'Rematch', 'yellow') : '<small>Waiting for host</small>'}</div></section>`
+  if (ph==='MORNING' || ph==='WEDDING') {
+    const married=ph==='WEDDING'
+    const passed=a.players.filter(person=>person.passed).length
+    const city=a.world?.city
+    const events=city?city.done.length+'/'+city.target+' events':a.full?'Full night':'Short run'
+    const line=married?'Party passed!':p?.passed?'Made it home':'Morning after'
+    const text=married?'Vince got married. The dress code barely survived.':'7:00 AM. Somehow still dressed.'
+    const skip=!p?.caught ? btn('skip',a.skip.includes(me)?'Vote sent':'Skip ›','',a.skip.includes(me)):''
+    return `<section class="finaleTitle">
+      <div><small>${events} · ${passed}/6 home</small><b>${line}</b></div>
+      ${skip}${btn('settings',icon('settings')+'<span class="sr">Settings</span>','square')}
+    </section><div class="bottom"><div class="caption" role="status">${text}</div></div>`+
+      (!married&&elapsed<.85&&!prefs.motion?'<div class="fade"></div>':'')
+  }
+  if (ph === 'RECAP') {
+    const next = room && 'training' in room && room.training !== undefined
+      ? btn('moreActivities', 'Try another activity', 'yellow')
+      : a.host===me ? btn('rematch','Rematch','yellow') : '<small>Waiting for host</small>'
+    return nightSheet(a, me, portraits, photos, btn('leave', 'Main menu')+next, prefs.motion)
+  }
   if (ph === 'DRAFT') {
     if (stage) preparePrizes(stage.gl, [...a.hand, ...Object.values(a.draftPicks || {})])
     return draft(
@@ -344,12 +351,6 @@ function body(a: RoomState) {
   } else if (ph === 'CAUGHT') {
     middle = `<div class="stamp">CAUGHT <small>${a.gag.join(' + ')}</small><div class="booth">${a.gag.map(profile).join('')}</div></div>`
     caption = 'In custody • watching the rest of the crew.'
-  } else if (ph === 'MORNING') {
-    middle = '<div class="stamp pass">' + (p?.passed ? 'MISSION PASSED' : 'Morning after') + '</div>'
-    caption = '⏰ 7:00 AM. Somehow still dressed.'
-  } else if (ph === 'WEDDING') {
-    middle = '<div class="stamp pass">PARTY PASSED</div>'
-    caption = 'Vince got married. The dress code barely survived.'
   } else if (ph === 'INTRO') {
     caption = rules[eventName(a)]
   } else if (ph === 'REVEAL' && !c) {
@@ -402,8 +403,7 @@ function body(a: RoomState) {
   if (ph === 'BEDROOM' && playing)
     middle += `<div class="noise ${p.noise ? 'stir' : ''}">${p.noise ? '⚠ Baby stirring!' : p.stirred ? '☾ Settled • no more noise!' : '☾ Quiet'} <meter value="${p.noise}" max="2"></meter></div>`
   if (ph === 'ENCOUNTER' && !c && !p?.last) middle += '<div class="stamp">SWAT INCOMING</div>'
-  if (ph === 'MORNING' && elapsed < 0.85) middle += '<div class="fade"></div>'
-  if (['INTRO', 'REVEAL', 'WEDDING', 'MORNING'].includes(ph) && !c && !p?.caught)
+  if (['INTRO', 'REVEAL'].includes(ph) && !c && !p?.caught)
     middle += btn('skip', a.skip.includes(me) ? 'Skip requested' : 'Skip ›', 'skip', a.skip.includes(me))
   if (c && match && a.event === 1 && own && own !== p?.id)
     middle += '<div class="pip">' + profile(own) + '<small>' + esc(own) + '</small></div>'
@@ -470,12 +470,36 @@ class SessionError extends Error {}
 class RoomClosed extends SessionError {}
 let roomEnd = 0
 let roomWarning = 0
+let renewAfter = 0
+let roomPass = ''
+let renewal = ''
+async function refreshRoomTime() {
+  if (!room || !roomEnd || renewal==='final' || !s || !code || !roomPass ||
+      s.solo || !me || document.hidden || ['LOBBY','RECAP'].includes(s.phase)) return
+  const remaining = roomEnd - Date.now()
+  // The host goes first. Someone else can keep the game going even if
+  // the host's browser has been suspended or the connection has dropped.
+  if (remaining > (s.host===me ? 11 : 9)*60_000 || Date.now() < renewAfter) return
+  const request=version
+  renewAfter=Date.now()+85000
+  try {
+    const service=await roomServer(code,roomPass)
+    if (version!==request || !service.remainingMs) return
+    roomEnd=Date.now()+service.remainingMs
+    renewal=service.renewal || ''
+    if (service.remainingMs > 12*60_000) roomWarning=0
+  } catch {
+    if(version===request)renewAfter=Date.now()+62000
+  }
+}
 function roomTime() {
   const mins = Math.ceil((roomEnd - Date.now()) / 60000)
-  return mins <= 0 ? 'Closing' : mins + ' min left'
+  if (mins <= 0) return 'Closing'
+  return renewal==='auto' && mins>5 ? 'Extends during play · ' + mins + ' min' : mins + ' min left'
 }
 function updateRoomTime() {
   if (!s || !roomEnd) return
+  void refreshRoomTime()
   for (const label of document.querySelectorAll('[data-room-time]')) label.textContent = roomTime()
   const remaining = roomEnd - Date.now()
   const minutes = remaining <= 60000 ? 1 : remaining <= 300000 ? 5 : 0
@@ -484,20 +508,21 @@ function updateRoomTime() {
     notify((minutes === 1 ? 'Under a minute left. ' : 'Room closes in 5 min. ')+(s.host===me?'Continue from Host game after it closes.':'Rejoin with the host’s new code.'))
   }
 }
-async function roomServer(roomCode: string) {
-  if (import.meta.env.VITE_ROOM_SERVICE !== 'vercel') return { origin: location.origin, remainingMs: 0 }
+async function roomServer(roomCode: string, pass?:string) {
+  if (import.meta.env.VITE_ROOM_SERVICE !== 'vercel') return { origin: location.origin, remainingMs: 0, renewal:'' }
   const response = await fetch('/api/session' + (roomCode ? '?code=' + encodeURIComponent(roomCode) : ''), {
     method: 'POST',
     cache: 'no-store',
-    signal: AbortSignal.timeout(48000),
+    headers: pass ? { 'x-crew-lease': pass } : undefined,
+    signal: AbortSignal.timeout(pass ? 19000 : 48000),
   })
   if (response.status === 404)
     throw new RoomClosed('That room has closed. Start a new game or check the code.')
   if (!response.ok) throw new SessionError('The room server is unavailable. Please try again shortly.')
-  const { endpoint, remainingMs } = await response.json()
+  const { endpoint, remainingMs, renewal } = await response.json()
   const target = new URL(endpoint)
   if (target.protocol !== 'https:') throw new SessionError('Could not connect to the room server.')
-  return { origin: target.origin, remainingMs }
+  return { origin: target.origin, remainingMs, renewal }
 }
 async function connect(retry = false,resume=false) {
   if (trying || (closed && retry)) return
@@ -517,24 +542,25 @@ async function connect(retry = false,resume=false) {
     const save=resume?latest(local):undefined
     if(resume&&!save)throw new SessionError('Could not read the saved night.')
     const opt = {
+      receipts: 1,
       nick,
       token,
       seed,
       scenario,
       solo: view === 'solo',
       ...(save&&typeof save.data==='string'?{resume:save.data}:{}),
-      listed: view === 'host' && ($('listed') as HTMLInputElement | null)?.checked === true,
+      listed: !resume && view === 'host' && ($('listed') as HTMLInputElement | null)?.checked === true,
     }
-    let r:Room|LocalRoom,remainingMs=0
+    let r:Room|LocalRoom,remainingMs=0,policy=''
     if(local){
       const {LocalRoom}=await import('./localRoom')
       if(mine!==version)return
       r=new LocalRoom({nick,seed,readingGuide,lesson:view==='learn',restore:save&&typeof save.data!=='string'?structuredClone(save.data):undefined})
-      rtt=0
     }else{
       const service=await roomServer(code)
       if(mine!==version)return
       remainingMs=service.remainingMs
+      policy=service.renewal || ''
       const api=new Client(service.origin)
       r=code ? await api.joinById(code, opt) : await api.create('crew', opt)
     }
@@ -543,8 +569,13 @@ async function connect(retry = false,resume=false) {
       return
     }
     room = r
+    roomClock = new RoomClock(local)
     roomEnd = remainingMs ? Date.now() + remainingMs : 0
+    renewal=policy
+    roomPass=''
+    renewAfter=roomWarning=0
     r.reconnection.enabled = false
+    r.onMessage('roomPass',(m:string)=>{if(mine===version)roomPass=m})
     code = r.roomId
     let failedSave=false
     r.onMessage('checkpoint',(m:any)=>{
@@ -555,29 +586,33 @@ async function connect(retry = false,resume=false) {
       }
     })
     r.onMessage('welcome', (m: any) => {
+      if (mine!==version)return
       token = m.token
+      roomPass=m.lease || ''
       lan = m.lan
       publicUrl = m.publicUrl || ''
-      sessionStorage.setItem('kvs.join', JSON.stringify({ code, token, nick }))
+      try { sessionStorage.setItem('kvs.join', JSON.stringify({ code, token, nick })) } catch {}
     })
     r.onMessage('pong', (m: any) => {
-      rtt = Math.min(350, performance.now() - m.echo)
+      if(mine!==version)return
+      roomClock.ping(performance.now() - m.echo)
     })
-    r.onMessage('state', (m: { me: string; now: number; s: RoomState; speed: number }) => {
+    r.onMessage('state', (m: { frame?:number; me: string; now: number; s: RoomState; speed: number }) => {
       if (mine !== version) return
+      // Release a slot only once this browser is actually consuming a scene.
+      if (!local && m.frame) r.send('seen',m.frame)
       if(m.s.phase==='RECAP'&&s?.phase!=='RECAP')finishRun(local,code)
       s = m.s
       me = m.me
       restoreStyle(s, me, code, send)
-      time0 = m.now + rtt * 0.5 * m.speed
-      stamp = performance.now()
-      speed = m.speed
+      roomClock.sync(m.now, m.speed, performance.now())
       attempt = 0
       $('reconnect').textContent = ''
       if (s.epoch !== lastEpoch) {
         if (overlay.querySelector('[data-call]')) overlay.innerHTML = ''
         if (s.phase === 'LOBBY') {
           groomState = undefined
+          resetFilm()
           delete photos.after
         }
         pick = undefined
@@ -627,12 +662,14 @@ async function connect(retry = false,resume=false) {
       }
     })
     clearInterval(interval)
+    r.send('ping',performance.now())
     interval = window.setInterval(() => {
       r.send('ping', performance.now())
       updateRoomTime()
     }, 2600)
     r.onLeave((status: number) => {
       if (mine !== version || closed) return
+      controls.disconnected()
       clearInterval(interval)
       if (status === 4001) {
         leave(false)
@@ -650,7 +687,7 @@ async function connect(retry = false,resume=false) {
     } else if (retry) reconnect()
     else {
       notify(
-        e instanceof SessionError ? e.message : resume?'Could not reopen this save. Online saves require the same game release.':'Could not enter the room. Check the code and connection.',
+        e instanceof SessionError ? e.message : resume?'Could not load this checkpoint. It may belong to an older game release.':'Could not enter the room. Check the code and connection.',
       )
       code = ''
       room = undefined
@@ -681,10 +718,12 @@ window.addEventListener('online', () => {
   if (attempt && !closed && !trying) connect(true)
 })
 function leave(exit = true) {
+  // Finish the final street save while its own listener is still current.
+  if (exit && room && 'local' in room) room.leave()
   version++
   closed = true
   clearInterval(interval)
-  if (exit && room) {
+  if (exit && room && !('local' in room)) {
     send('exit')
     room.leave()
   }
@@ -701,7 +740,7 @@ function leave(exit = true) {
   overlay.innerHTML = ''
   $('reconnect').textContent = ''
   linkCode = ''
-  sessionStorage.removeItem('kvs.join')
+  try {sessionStorage.removeItem('kvs.join')} catch {}
   if(location.protocol!=='file:')history.replaceState({}, '', '/')
   render()
 }
@@ -711,7 +750,7 @@ function enter(resume=false) {
   if (!nick) return notify('Choose a nickname.')
   code = view === 'join' ? get('joincode').trim().toUpperCase() : ''
   if (view === 'join' && !/^[A-Z0-9]{6}$/.test(code)) return notify('Enter your six-character room code.')
-  localStorage.setItem('kvs.nick', nick)
+  remember('kvs.nick', nick)
   closed = false
   connect(false,resume)
 }
@@ -849,9 +888,28 @@ document.addEventListener('click', async (e) => {
     overlay.innerHTML = settings()
     return
   }
+  if (d.report && s?.phase === 'RECAP') {
+    showReport(d.report)
+    return
+  }
+  if (a==='souvenir' && s?.phase==='RECAP') {
+    try {saveCard(s, me)}
+    catch {notify('Could not save the postcard. Open the crew photo to keep it.')}
+    return
+  }
   if (a === 'photo') {
     const src = b.querySelector('img')!
-    overlay.innerHTML = `<div class="dimmer photoView" role="dialog" aria-modal="true" aria-label="${src.alt}"><img alt="${src.alt}" src="${src.src}">${btn('close', icon('exit') + ' Close', 'yellow')}</div>`
+    overlay.innerHTML = `<div class="dimmer photoView" role="dialog" aria-modal="true"><div class="photoControls">${btn('close', icon('exit') + ' Close', 'yellow')}</div></div>`
+    const view=overlay.firstElementChild!
+    view.setAttribute('aria-label',src.alt)
+    view.prepend(src.cloneNode(false))
+    if(/^data:image\/(jpeg|png|webp);/.test(src.src)){
+      const link=document.createElement('a')
+      link.href=src.src
+      link.download='Bachelor-Party-'+src.alt.replace(/[^a-z0-9]+/gi,'-')+'.'+src.src.split(';')[0].slice(11)
+      link.textContent='Save photo'
+      view.querySelector('.photoControls')!.prepend(link)
+    }
     overlay.querySelector('button')?.focus()
     return
   }
@@ -915,6 +973,13 @@ document.addEventListener('click', async (e) => {
     overlay.innerHTML = ''
   }
 })
+document.addEventListener('input', e=>{
+  const el=e.target as HTMLInputElement, k=el.dataset.setting
+  if(k==='music'||k==='ambience'||k==='effects'||k==='voices'){
+    prefs[k]=Number(el.value)
+    refreshVolume()
+  }
+})
 document.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement
   if (el.id === 'skill') send('option', +el.value)
@@ -923,7 +988,8 @@ document.addEventListener('change', (e) => {
   Object.assign(prefs, {
     [k]: el.type === 'checkbox' ? el.checked : +el.value,
   })
-  localStorage.setItem('kvs.settings', JSON.stringify(prefs))
+  refreshVolume()
+  remember('kvs.settings', JSON.stringify(prefs))
   if (stage) {
     stage.low = prefs.low
     stage.reduced = prefs.motion
@@ -960,6 +1026,7 @@ window.addEventListener('keydown', (e) => {
 let pinged = 0
 function timing() {
   requestAnimationFrame(timing)
+  listen(s,controls.me)
   if ($('train')) $('train').style.left = ((performance.now() - practiceStart) % 4000) / 40 + '%'
   if (!s) return
   const check=s.phase==='WORLD' && controlRing(s.world,controls.me)
@@ -992,7 +1059,14 @@ function timing() {
   }
 }
 requestAnimationFrame(timing)
-const again = JSON.parse(sessionStorage.getItem('kvs.join') || 'null')
+function lastSeat(){
+  try {
+    const seat=JSON.parse(sessionStorage.getItem('kvs.join') || 'null')
+    if (seat && /^[A-Z0-9]{6}$/.test(seat.code) && /^[a-f0-9]{48}$/.test(seat.token) &&
+        typeof seat.nick==='string') return seat
+  } catch {}
+}
+const again = lastSeat()
 if (!portable && again && (!linkCode || again.code === linkCode)) {
   code = again.code
   token = again.token

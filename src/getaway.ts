@@ -9,6 +9,8 @@ const dark = 0x162433,
   rubber = 0x17202a,
   cream = 0xfff1cc,
   teal = 0x48f5ce
+const brakeGlow = new T.MeshBasicMaterial({ color: 0xff3027, toneMapped: false })
+const amberGlow = new T.MeshBasicMaterial({ color: 0xffbe37, toneMapped: false })
 function civilian(i: number) {
   const root = new T.Group(),
     shell = group(root)
@@ -45,11 +47,18 @@ function civilian(i: number) {
   box(shell, 0x637786, 0, 1.38, -0.916, 1.51, 0.62, 0.03).rotation.x = 0.55
   batch(shell)
   shade(root, 0, 0, 1.55, 2.71)
-  return root
+  // The lights ride on the same pooled model as the body, including
+  // on slopes. Only the active signals require additional draw calls.
+  const brake = box(root, dark, 0, 0.94, 2.13, 0.72, 0.088, 0.028)
+  brake.material = brakeGlow
+  const signal = group(root)
+  for (const end of [-1, 1])
+    box(signal, dark, 0, 0.88, end * 2.148, 0.146, 0.18, 0.026).material = amberGlow
+  return Object.assign(root, { brake, signal })
 }
 
 export class TrafficView {
-  private pool: T.Group[] = []
+  private pool: ReturnType<typeof civilian>[] = []
   constructor(private scene: T.Scene) {}
   update(w: World, camera: T.Camera, f: number) {
     for (const obj of this.pool) obj.visible = false
@@ -69,6 +78,9 @@ export class TrafficView {
         obj.rotation.y = -a.yaw
       }
       obj.visible = true
+      obj.brake.visible = !!a.braking
+      obj.signal.visible = !!a.steering
+      obj.signal.position.x = Math.sign(a.steering || 0) * 0.82
       const k = Math.hypot(obj.position.x - a.x,obj.position.z-a.z) > 3 ? 1 : f
       obj.position.x += (a.x - obj.position.x) * k
       obj.position.z += (a.z - obj.position.z) * k
@@ -172,8 +184,15 @@ export function pursuitCamera(
     // Track the actual patrol van as it comes out of the service lane.
     const t = ease((age - 1200) / 3350),
       dir = a.dir
-    const d = portrait ? 11 : 8.3
-    cam.position.set(cop.x + dir * d * (0.32 + t * 0.44), 3.08 + (1 - t) * 1.8, cop.z + d * (1 - 0.45 * t))
+    // Follow the van at windscreen height under the alley sign. Lift
+    // into the turn only once the van has passed through the gate.
+    const clear = ease((cop.z - a.launch.z + 0.7) / 3.3)
+    const d = portrait ? 10.5 : 8.1
+    cam.position.set(
+      cop.x + dir * d * (0.28 + t * 0.48),
+      1.48 + 0.48 * t + 1.18 * clear,
+      cop.z + d * (0.92 - 0.43 * t),
+    )
     cam.lookAt(cop.x, 1.32, cop.z)
   } else if (a.hide) {
     cam.position.set(v.x, portrait ? 24 : 18.9, a.hide.door.z-23.5)

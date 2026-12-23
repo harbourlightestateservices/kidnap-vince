@@ -2,6 +2,7 @@ import { moveName, moves, type Stroke } from './flick.ts'
 import {
   across,
   cap,
+  curve,
   direction,
   entries,
   forward,
@@ -26,6 +27,26 @@ export const trickLength = (p: Rider) => moves[p.move].ms
 export const spinError = (p: Rider) => p.spin - round(p.spin / PI) * PI
 export const closestSpin = (p: Rider) => round(abs(p.spin) / PI) * 180
 export const cleanAngle = 0.78
+export const pushMs = 595
+export const pushPhase = (p: Rider, t: number) => cap((t - p.pushAt) / pushMs)
+export const truckPitch = (p: Rider, t: number) => {
+  const tip =
+    p.style === 'Nosegrind' || p.style === 'Nose manual'
+      ? -0.28
+      : p.style === '5-0 grind' || p.style === 'Manual'
+        ? 0.28
+        : 0
+  return tip * curve((t - p.railAt) / 126)
+}
+// Pump on the way through the bottom of a transition. Holding forward
+// still rolls a full pipe, but a fresh extension adds energy to the climb.
+export function pumpWindow(q: ParkSurface, d: number, yaw: number) {
+  const heading = cos(yaw - direction(q))
+  if (q.kind === 'quarter') return heading > 0.55 && d > -3.98 && d < -2.28
+  if (q.kind !== 'pipe' || abs(heading) < 0.55) return false
+  const bottom = (d / q.size + 5) * sign(heading)
+  return bottom > -2.23 && bottom < 1.44
+}
 export const gridScore = (p: Rider, goal: number) => min(100, Math.floor((p.points * 60) / goal))
 export function startRider(n = 0) {
   const f = entries[n]
@@ -38,6 +59,12 @@ export function startRider(n = 0) {
     vy: 0,
     lean: 0,
     pitch: 0,
+    pushAt: -1000,
+    pumpAt: -1000,
+    driving: false,
+    skid: 0,
+    exit: 0,
+    impact: 0,
     air: false,
     takeoff: -1,
     land: -1000,
@@ -49,10 +76,14 @@ export function startRider(n = 0) {
     stance: 1,
     move: 'pop' as Stroke,
     load: 0,
+    power: 0,
+    doubleAt: 0,
+    buffer: undefined as { key: Stroke; nose: boolean; load: number; at: number } | undefined,
     began: -1,
     nose: false,
     grab: '',
     held: 0,
+    released: 0,
     tail: false,
     manual: false,
     catchAt: 0,
@@ -85,6 +116,15 @@ export function startRider(n = 0) {
   }
 }
 export type Rider = ReturnType<typeof startRider>
+export function copyRider(p: Rider): Rider {
+  return {
+    ...p,
+    visits: [...p.visits],
+    past: [...p.past],
+    combo: [...p.combo],
+    buffer: p.buffer && { ...p.buffer },
+  }
+}
 
 export function placeBoard(p: Rider, n: number, now: number, offset = 0) {
   const q = startRider(n)
@@ -145,6 +185,7 @@ function straighten(p: Rider) {
   p.nose = false
   p.grab = ''
   p.held = 0
+  p.released = 0
   p.catchAt = 0
 }
 function releaseRail(p: Rider) {
@@ -164,21 +205,31 @@ function bail(p: Rider, now: number, why: string) {
   p.bails++
   p.stun = now + 950
   p.load = 0
+  p.buffer = undefined
   p.air = false
   p.vy = 0
   p.speed = 0
   p.lean = 0
   p.pitch = 0
+  p.skid = p.exit = p.impact = 0
   p.tail = false
   p.y = groundAt(p.x, p.z).h
   notify(p, now, why)
 }
 function settleSlide(p: Rider, now: number) {
-  if (p.dist > 0.53)
-    reward(p, now, p.style, round((p.manual ? 17 : 36) * min(p.dist, 13)) + (p.slide ? 65 : 35), p.grind)
+  if (p.dist > 0.53) {
+    const precision = 1.12 - abs(p.balance) * 0.44
+    const base = (p.manual ? 17 : 36) * min(p.dist, 13) + (p.slide ? 65 : 35)
+    reward(p, now, p.style, round(base * precision), p.grind)
+  }
+  // Keep the angle at release. The rider levels the board on the way up.
+  p.pitch += truckPitch(p, now)
+  p.exit = p.slide * curve((now - p.railAt) / 115)
   releaseRail(p)
 }
 function beginAir(p: Rider, now: number, vy: number, feature = '') {
+  p.exit += p.skid
+  p.skid = 0
   p.air = true
   p.takeoff = now
   p.vy = vy
@@ -191,10 +242,10 @@ function vertLaunch(p: Rider, q: ParkSurface, d: number, now: number, power: num
   // Up the wall, turn over the lip, then back into the transition.
   const heading = direction(q) + (d < -5 * q.size ? PI : 0)
   p.y = max(p.y, q.h(d))
-  beginAir(p, now, 5.85 + cap(p.speed / 12) * 1.1 + power * 1.65, q.name)
+  beginAir(p, now, 4.8 + cap(p.speed / 14) * 3.1 + power * 1.65, q.name)
   p.wall = wrap(heading)
   p.vert = sign(wrap(p.yaw - p.wall)) || 1
-  p.turn = cap(p.speed, 5, 9)
+  p.turn = cap(p.speed, 5, 10.6)
   p.speed = 0.88
   p.yaw = p.wall
 }
@@ -205,24 +256,33 @@ function innerWall(q: ParkSurface, d: number, yaw: number) {
 }
 function flip(p: Rider, key: Stroke, nose: boolean, now: number) {
   p.began = now
+  p.doubleAt = 0
   p.move = key
   p.nose = nose
   p.grab = ''
   p.held = 0
+  p.released = 0
   p.catchAt = 0
 }
 export function pop(p: Rider, key: Stroke, nose: boolean, now: number) {
   const power = holdPower(p, now)
+  const load = p.load
   p.load = 0
   if (p.air) {
     if (p.began < 0 && (p.vy > -0.55 || now - p.takeoff < 218)) {
       flip(p, key, nose, now)
       return
     }
-    if (p.began >= 0 && now - p.began < 260 && p.move === key && (key === 'kick' || key === 'heel'))
+    if (p.began >= 0 && now - p.began < 260 && p.move === key && (key === 'kick' || key === 'heel')) {
+      p.doubleAt = now
       p.move = key === 'kick' ? 'double' : 'doubleHeel'
+    } else if (p.vy < -1 && p.y - groundAt(p.x, p.z).h < -p.vy * 0.132) {
+      p.buffer ??= { key, nose, load, at: now }
+    }
     return
   }
+  p.buffer = undefined
+  p.power = power
   const floor = groundAt(p.x, p.z)
   const q = floor.part
   const style = p.style
@@ -242,6 +302,10 @@ export function onGround(p: Rider, now: number) {
   if (p.began >= 0 && now - p.began < trickLength(p) - 62 && !p.catchAt)
     return bail(p, now, 'Under-rotated · hold for more pop')
   const held = p.held
+  const release = p.released ? now - p.released : 0
+  const caught = held > 110 && release >= 92 && release < 362 && abs(a) < 0.23
+  const late = held > 110 && release < 57
+  p.impact = cap((abs(p.vy) + abs(a) * 3 + (late ? 2 : 0)) / 10)
   if (p.began >= 0 || count || held > 110 || p.vert) {
     const move = p.began >= 0 ? moveName(p.move, p.nose) : p.vert ? 'Air' : ''
     const travel = Math.hypot(p.x - p.startX, p.z - p.startZ)
@@ -253,15 +317,16 @@ export function onGround(p: Rider, now: number) {
       (move ? moves[p.began >= 0 ? p.move : 'pop'].points : 0) +
       count * 0.49 +
       (p.nose ? 50 : 0) +
-      (held > 110 ? 55 + min(140, held * 0.19) : 0)
+      (held > 110 ? 55 + min(140, held * 0.19) + (caught ? 82 : 0) : 0)
     const label = [count ? (p.spin < 0 ? 'BS ' : 'FS ') + count : '', move, held > 110 ? p.grab : '']
       .filter(Boolean)
       .join(' ')
     reward(p, now, label, pts + bonus)
+    if (caught) p.reason = 'Clean catch · ' + p.reason
   }
   p.stance *= count % 360 ? -1 : 1
   if (!p.vert) p.yaw = wrap(p.yaw + a * 0.27)
-  p.speed *= 1 - abs(a) * 0.14
+  p.speed *= (1 - abs(a) * 0.14) * (late ? 0.93 : 1)
   p.land = now
   p.air = false
   p.vy = 0
@@ -280,7 +345,7 @@ function tryRail(p: Rider, a: Entrant, now: number, next: Ground) {
     const dir = direction(part)
     if (abs(cos(dir - p.yaw)) < (a.pad.hold ? 0.54 : 0.77)) continue
     if (p.began >= 0 && now - p.began < trickLength(p) - 91) continue
-    const slide = a.pad.steer,
+    const slide = axis(a.pad.steer),
       turned = abs(spinError(p)) > 0.81
     const style =
       turned || abs(slide) > 0.49
@@ -292,6 +357,7 @@ function tryRail(p: Rider, a: Entrant, now: number, next: Ground) {
           : a.pad.go < -0.32
             ? 'Crooked grind'
             : '50-50'
+    const side = sign(spinError(p)) || sign(slide) || 1
     if (turned) p.spin = round(p.spin / PI) * PI
     p.y = h
     p.catchAt = now
@@ -303,7 +369,8 @@ function tryRail(p: Rider, a: Entrant, now: number, next: Ground) {
     p.balance = 0
     p.drift = 0
     p.dist = 0
-    p.slide = style === 'Boardslide' ? (sign(slide) || 1) * PI * 0.5 : style === 'Crooked grind' ? -0.41 : 0
+    p.slide = style === 'Boardslide' ? -side * PI * 0.5 : style === 'Crooked grind' ? -0.41 : 0
+    p.exit = turned ? p.slide : 0
     p.side = cap(r, -part.wide, part.wide)
     p.yaw = wrap(dir + (cos(dir - p.yaw) < 0 ? PI : 0))
     return true
@@ -326,13 +393,13 @@ function balance(p: Rider, now: number, dt: number, steer: number, impair: numbe
   return true
 }
 
-function grind(p: Rider, a: Entrant, now: number, dt: number) {
+function grind(p: Rider, a: Entrant, now: number, dt: number, steer: number) {
   const q = surfaces[p.grind],
     s = cos(direction(q) - p.yaw) < 0 ? -1 : 1
   const d = forward(q, p.x, p.z) + s * p.speed * dt
   p.pitch = Math.atan(grade(q, cap(d, q.start, q.end)) * s)
   p.speed = cap(p.speed - dt * (sin(p.pitch) * 8.9 + 0.74), 2, 16)
-  if (!balance(p, now, dt, a.pad.steer, a.impairment)) return
+  if (!balance(p, now, dt, steer, a.impairment)) return
   if (d < q.start || d > q.end) {
     const style = p.style
     settleSlide(p, now)
@@ -359,15 +426,20 @@ function float(p: Rider, a: Entrant, now: number, dt: number, steer: number) {
     p.yaw = wrap(p.wall + p.vert * PI * (0.5 - 0.5 * cos(PI * u)))
     p.speed = 1.45 + cap(u * 5 - 3) * max(2, p.turn * 0.69)
   } else {
-    p.turn += (steer * 7.65 - p.turn) * (1 - Math.exp(-12 * dt))
+    const spin = abs(steer) > 0.14 ? steer * 7.65 : 0
+    p.turn += (spin - p.turn) * (1 - Math.exp(-(spin ? 12 : 17) * dt))
     p.yaw = wrap(p.yaw + steer * dt * 0.24)
   }
-  if (abs(steer) > 0.14) p.spin += (p.vert ? steer * 6.2 : p.turn) * dt
-  else {
+  // Releasing the shoulders bleeds angular momentum before the rider
+  // squares up. The tiny correction only helps near a rideable angle.
+  if (!p.vert) p.spin += p.turn * dt
+  else if (abs(steer) > 0.14) p.spin += steer * 6.2 * dt
+  if (abs(steer) <= 0.14) {
     const e = spinError(p)
     if (abs(e) < 0.57) p.spin -= e * (1 - Math.exp(-12 * dt))
   }
-  if (held && (!p.grab || p.held)) {
+  if (!held && p.grab && !p.released) p.released = round(now)
+  if (held && !p.released) {
     if (p.began < 0 || now - p.began >= trickLength(p) - 63) {
       p.grab ||= a.pad.go < -0.16 ? 'Tailgrab' : a.pad.go > 0.37 ? 'Nosegrab' : steer < 0 ? 'Melon' : 'Indy'
       p.held += dt * 1000
@@ -417,14 +489,52 @@ function ride(p: Rider, a: Entrant, now: number, dt: number, steer: number, go: 
   // into a power slide. A stationary board can pivot in its own footprint.
   const brake = max(0, -go),
     throttle = max(0, go)
+  const transition = q?.kind === 'pipe' || q?.kind === 'quarter'
+  if (
+    q &&
+    throttle > 0.45 &&
+    !p.driving &&
+    now - p.pumpAt > 850 &&
+    !p.manual &&
+    !load &&
+    p.speed > 2.3 &&
+    pumpWindow(q, surface.d, p.yaw)
+  ) {
+    p.pumpAt = round(now)
+    notify(p, now, 'Pump · speed carried up the wall')
+  }
+  if (throttle > 0.45) p.driving = true
+  else if (throttle < 0.19) p.driving = false
+  const slide = brake * steer * cap((p.speed - 1.8) / 4.8) * (p.manual ? 0 : 1)
+  p.skid += (-slide * 0.86 - p.skid) * (1 - Math.exp(-10 * dt))
+  if (abs(p.skid) < 0.0001) p.skid = 0
   const rate = (2.63 - min(p.speed, 13) * 0.105 + brake * 1.06) * (1 - 0.32 * load) * (p.manual ? 0.29 : 1)
   p.yaw = wrap(p.yaw + steer * rate * dt)
   const incline = q ? grade(q, surface.d) * cos(direction(q) - p.yaw) : 0
   const gradeAngle = Math.atan(incline)
   p.pitch += (gradeAngle - p.pitch) * (1 - Math.exp(-16 * dt))
-  const push = throttle * max(0, 1 - p.speed / 13) * (p.manual ? 3 : 7.42 + 3.65 * cap(1 - p.speed / 3.1))
+  // A cycle consists of wind-up, a planted kick, and recovery. The scene
+  // uses the same phase, including online riders between room snapshots.
+  const canKick = !transition || (surface.d < -10 * q.size && p.speed < 5)
+  if (
+    canKick &&
+    throttle > 0.08 &&
+    !p.manual &&
+    load < 0.19 &&
+    p.speed < 11.9 &&
+    now - p.pushAt >= pushMs &&
+    now - p.land > 98
+  )
+    p.pushAt = round(now)
+  const stroke = pushPhase(p, now)
+  const plant = cap((stroke - 0.18) / 0.32)
+  const impulse = sin(PI * plant) ** 2 * 6.25
+  const leg =
+    canKick && !p.manual ? impulse * (7.5 + 3.65 * cap(1 - p.speed / 3.1)) : transition && !p.manual ? 5.9 : 0
+  const push = throttle * max(0, 1 - p.speed / 13) * leg
+  const pump = sin(PI * cap((now - p.pumpAt) / 260)) ** 2 * 15.8
   const drag = 0.39 + p.speed * 0.043 + abs(steer) * p.speed * 0.055
-  p.speed = cap(p.speed + dt * (push - 11 * brake - drag - sin(gradeAngle) * 9.74), 0, 16)
+  p.speed = cap(p.speed + dt * (push + pump - 11 * brake - drag - sin(gradeAngle) * 9.74), 0, 16)
   if (q && innerWall(q, surface.d, p.yaw)) {
     const d = surface.d / q.size,
       edge = d < -5 ? 10 + d : -d
@@ -474,6 +584,7 @@ function ride(p: Rider, a: Entrant, now: number, dt: number, steer: number, go: 
     if (q?.kind === 'stairs' && surface.d > 0) p.speed *= Math.exp(-1.23 * dt)
   }
 }
+const axis = (n: number) => (Number.isFinite(n) ? cap(n, -1, 1) : 0)
 export function progress(p: Rider, a: Entrant, now: number, dt: number) {
   if (p.stun > now) return
   if (p.stun > 0) {
@@ -484,10 +595,17 @@ export function progress(p: Rider, a: Entrant, now: number, dt: number) {
   if (now > p.until && p.streak && !p.air && !p.manual && p.grind < 0) endCombo(p)
   if (a.locked || (p.load && now - p.load > 6500)) p.load = 0
   if (a.locked) p.tail = false
-  const steer = a.locked ? 0 : cap(a.pad.steer + sin(now * 0.0032) * a.impairment * 0.19, -1, 1),
-    go = a.locked ? 0 : a.pad.go
+  if (p.buffer && (a.locked || now - p.buffer.at > 244)) p.buffer = undefined
+  if (p.buffer && !p.air && now - p.land >= 72) {
+    const { key, nose, load } = p.buffer
+    p.load = load
+    pop(p, key, nose, now)
+  }
+  const steer = a.locked ? 0 : cap(axis(a.pad.steer) + sin(now * 0.0032) * a.impairment * 0.19, -1, 1),
+    go = a.locked ? 0 : axis(a.pad.go)
   p.lean += (steer - p.lean) * (1 - Math.exp(-10 * dt))
-  if (p.grind >= 0) grind(p, a, now, dt)
+  if (p.exit && p.grind < 0) p.exit = abs(p.exit) < 0.0001 ? 0 : p.exit * Math.exp(-18 * dt)
+  if (p.grind >= 0) grind(p, a, now, dt, steer)
   else if (p.air) float(p, a, now, dt, steer)
   else ride(p, a, now, dt, steer, go)
 }
@@ -497,7 +615,7 @@ export function progress(p: Rider, a: Entrant, now: number, dt: number) {
 // leaves a player free to change the prediction with a turn or late flick.
 export function landingGuide(source: Rider, t: number) {
   if (!source.load || source.air || source.stun > t) return
-  const copy = { ...source, visits: [...source.visits], past: [...source.past], combo: [...source.combo] }
+  const copy = copyRider(source)
   const neutral: Entrant = {
     i: 0,
     bot: false,

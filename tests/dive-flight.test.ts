@@ -37,6 +37,55 @@ function flight() {
 }
 
 describe('Cloud Nine first-person tracking', () => {
+  it('eases the last metres under canopy and keeps touchdown stable when the winner flares', () => {
+    const fold = (age: number, at?: number) => flightPose(20000 + age, 0, 20000, false, 1.4, at)
+    expect(fold(3430, 3260).flare).toBeGreaterThan(fold(3430).flare)
+    expect(fold(3700, 3260).landY).toBeGreaterThan(fold(3700).landY)
+    for (const at of [2260, 3260, 3720]) {
+      expect(fold(4410, at).landY).toBeCloseTo(1.61)
+      expect(fold(4410, at).altitude).toBeCloseTo(0)
+      expect(fold(4410, at).landZ).toBeCloseTo(fold(4410).landZ)
+    }
+  })
+
+  it('releases touch and keyboard brakes across interruption without firing a roll', async () => {
+    const { default: create } = await import('../src/festival/dive')
+    const { brakeAt } = await import('../src/festival/dive-ui')
+    const game = create()
+    const { f, d } = flight()
+    const commands: string[] = []
+    let held = false
+    Object.assign(f, {
+      w: 390,
+      h: 796,
+      touch: true,
+      time: 6000,
+      send: (s: string) => commands.push(s),
+      axis: (_x: number, _z: number, hold?: boolean) => (held = !!hold),
+    })
+    f.event.edges = []
+    d.crew[f.me].jump = 30
+    const brake = brakeAt(frameSize(f.w, f.h))
+    game.pointer!(f, { type: 'down', id: 5, x: brake.x, y: brake.y })
+    expect(held).toBe(true)
+    f.interrupted = true
+    game.cancelInputs?.(f)
+    expect(held).toBe(false)
+    game.key!(f, 'Space', true)
+    expect(commands).toEqual([])
+    f.interrupted = false
+    game.key!(f, 'KeyE', true)
+    expect(held).toBe(true)
+    game.key!(f, 'KeyE', false)
+    expect(held).toBe(false)
+    d.winner = f.me
+    d.won = f.time
+    f.time += 3260
+    game.key!(f, 'Space', true)
+    expect(commands).toEqual(['flare'])
+    game.dispose?.()
+  })
+
   it('swaps propellers for rushing air, a canopy snap, then silence on touchdown', () => {
     const mix = (t: number, won = -1, roll = -10000) => flightMix(t, flightPose(t, 0, won, false, 1.4), roll)
     const cabin = mix(-315),

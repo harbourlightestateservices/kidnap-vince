@@ -1,7 +1,8 @@
 import { clerkAt } from './job-kiosks'
 import { artist, demoLength, metLocal, sample, question } from '../shared/streetActs'
-import { pluck } from './audio'
-import { conversation, localOffer } from '../shared/locals'
+import { pluck, stopStreetLine, streetLine } from './audio'
+import { chapter,sceneAnswer,sceneFor } from '../shared/stories'
+import { conversation, localOffer, locals, profession, storyFor } from '../shared/locals'
 import { active, names, type RoomState } from '../shared/data'
 import {
   assignments,
@@ -58,25 +59,43 @@ export class ShopView {
   private since = 0
   private tips = ''
   private playing = false
+  private storyOpen=false
+  private said=""
+  private anchor?:HTMLElement
   private riff = ''
   constructor(private controls: Controls) {}
+  private frameArea?: {width:number;height:number;edge:number;bottom:boolean}
+  private framing(){
+    if(!this.frameArea||this.frameArea.width!==innerWidth||this.frameArea.height!==innerHeight){
+      const panel=$('streetDesk')?.firstElementChild?.getBoundingClientRect()
+      const bottom=innerHeight>=innerWidth && innerWidth<=820
+      const edge=panel?(bottom?panel.top/innerHeight:panel.left/innerWidth):.43
+      this.frameArea={width:innerWidth,height:innerHeight,edge,bottom}
+    }
+    return {...this.frameArea,story:this.storyOpen}
+  }
   lookingAt() {
     if (this.current === 'local:job') {
       const w = this.controls.state?.world,
         i = this.controls.me
       const q = w && counter(w, i)
       if (q?.kind === 'job' && w!.people[i].seat < 0)
-        return { person: { id: q.id, ...clerkAt(q) }, started: this.since, aside: true }
+        return { person: { id: q.id, ...clerkAt(q) }, ...this.framing(),clerk:true }
     }
     if (this.current !== 'local:chat') return
     const person = this.controls.state?.world?.crossings?.find((n) => n.id === this.guest)
-    if (person) return { person, started: this.since, aside: !!artist(person.id) }
+    if (person) return { person, ...this.framing(),clerk:false }
   }
   close() {
     if (!shopOpen()) return
     this.playing = false
+    if(this.said)stopStreetLine()
+    this.said=''
     this.riff = ''
     $('streetDesk').remove()
+    if(this.anchor?.isConnected)this.anchor.focus({preventScroll:true})
+    this.anchor=undefined
+    this.storyOpen=false
     this.current = ''
     this.token = ''
     this.controls.release()
@@ -98,6 +117,8 @@ export class ShopView {
     c.release(false)
     c.flush(command)
     if (document.pointerLockElement) document.exitPointerLock()
+    this.anchor=document.activeElement instanceof HTMLElement? document.activeElement : undefined
+    this.storyOpen=false
     this.current = command
     this.since = c.clock()
     this.guest = neighbour(w, w.people[c.me])?.id ?? -1
@@ -106,6 +127,16 @@ export class ShopView {
     root.id = 'streetDesk'
     root.setAttribute('role', 'dialog')
     root.setAttribute('aria-modal', 'true')
+    root.setAttribute('aria-labelledby','deskTitle')
+    root.setAttribute('aria-describedby','deskPitch')
+    root.onkeydown=(e)=>{
+      if(e.key!=='Tab')return
+      const buttons=[...root.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+      if(!buttons.length)return
+      e.preventDefault()
+      const focus=buttons.indexOf(document.activeElement as HTMLButtonElement)
+      buttons[(focus+(e.shiftKey?-1:1)+buttons.length)%buttons.length].focus()
+    }
     root.innerHTML =
       '<section><div class="countertop"><div><small id="deskTag"></small><h2 id="deskTitle"></h2></div><b id="deskWallet"></b><button aria-label="Close" id="deskClose">×</button></div><p id="deskPitch"></p><div id="deskMenu"></div><div role="status" id="deskNote"></div></section>'
     document.body.appendChild(root)
@@ -132,6 +163,14 @@ export class ShopView {
       }
       const key = btn?.dataset.buy
       if (!key) return
+      if(key==='story'||key==='back'){
+        this.storyOpen=key==='story'
+        this.token=''
+        this.update()
+        $('deskMenu').scrollTop=0
+        $('deskMenu').querySelector<HTMLButtonElement>('button:enabled')?.focus({preventScroll:true})
+        return
+      }
       if (key.startsWith('job:finish:') && w.city?.job?.kind === 4) pluck(Number(key.split(':')[2]) - 1)
       c.act(key)
       if (artist(this.guest) && /^social:(help|play|again)/.test(key)) {
@@ -177,13 +216,13 @@ export class ShopView {
               : ''
         const nearby = p && j.target && Math.hypot(p.x - j.target.x, p.z - j.target.z) < 35
         const text =
-          (nearby ? 'Search gold bin' : place(j.from).name + ' → ' + place(j.to).name) +
+          (nearby ? 'Search gold bin' : (j.kind===6?locals[Math.floor(j.code/3)].name:place(j.from).name) + ' → ' + place(j.to).name) +
           ' · ' +
           Math.ceil(j.ms / 1000) +
           's' +
           hint
         if (hud.textContent !== text) hud.textContent = text
-        hud.title = jobs[j.kind].goal + ' at ' + place(j.to).name
+        hud.title = (j.kind===6?sceneFor(j.code).clues[sceneAnswer(j.code)]:jobs[j.kind].goal) + ' · ' + place(j.to).name
       }
     }
     if (!shopOpen()) return
@@ -221,6 +260,8 @@ export class ShopView {
       if (this.riff !== tap && act.id === 7101 && light >= 0) pluck(light)
       this.riff = tap
     }
+    if (this.current==='local:finish' && j)
+      $('deskTag').textContent = place(j.to).name + '   /   ' + Math.ceil(j.ms / 1000) + 's'
     const signature = [
       act?.step,
       act?.misses,
@@ -237,11 +278,17 @@ export class ShopView {
       w.city.met,
       person && localOffer(s, i, person).why,
       j?.progress,
+      j?.source,
+      j?.kind,
+      person && assignments(w.city).find(a=>a.source===person.id)?.owner,
+      this.storyOpen,
+      w.city.contacts?.[i]&&JSON.stringify(w.city.contacts[i]),
       p.flair,
       p.phone?.state,
     ].join('/')
     if (signature === this.token) return
     this.token = signature
+    this.frameArea=undefined
     $('deskWallet').textContent = '$' + (a.cash ?? 0)
     let title = '',
       tag = '',
@@ -278,12 +325,27 @@ export class ShopView {
       const local = citizen(w, person),
         special = artist(person.id),
         visited = metLocal(w.city, i, person.id)
-      $('streetDesk').classList.toggle('localHero', !!special)
+      const request=special ? undefined : storyFor(w,person)
+      const teamJob=assignments(w.city).find(a=>a.source===person.id)
+      const known=!!w.city.contacts?.[i]?.[profession(w,person.id)]
+      const canAsk=!!request && !known && !j && (!visited||!!teamJob)
+      $('streetDesk').classList.add('localHero')
       $('streetDesk').classList.toggle('perform', !!act)
       title = local.name
       tag = local.role
       pitch = '“' + conversation(s, i, person) + '”'
-      if (act && special) {
+      if(request)tag+=' · '+request.story.shift[chapter(w)]
+      if(this.storyOpen&&request&&canAsk){
+        const story=request.story
+        const code=teamJob?.code??request.code
+        title=story.title
+        tag=local.name+' · '+place(teamJob?.to??request.to).name
+        pitch='“'+story.hook+' '+story.ask+' '+story.clues[sceneAnswer(code)]+'”'
+        menu=option(0,'social:story:'+person.id,story.icon,teamJob?'Count me in':'I’ll handle it',
+          (teamJob?'Help '+names[teamJob.owner]+' at ':'Remember the clue for ')+place(teamJob?.to??request.to).name+'.','Go')
+        menu+=option(1,'back','‹','Maybe later','Keep talking.','Back')
+        note='Right order +$18 · Helpers +$7 · Group Sus −6. Wrong order +3 Sus.'
+      } else if (act && special) {
         const { text, choices } = question(act)
         const playing = light >= 0 && show
         tag = special.story
@@ -402,7 +464,7 @@ export class ShopView {
             !!f.why,
           )
         }
-        note = 'One favour, tip or pickpocket per local. Directions are always free.'
+        note = 'Choose one favour, dance or pickpocket. Directions are always free.'
       } else {
         menu = option(
           0,
@@ -414,6 +476,12 @@ export class ShopView {
         )
         note = special ? 'You already met ' + local.name + ' tonight.' : 'Your crew already met this local.'
       }
+      if(request&&canAsk&&!this.storyOpen){
+        const offer=option(0,'story',request.story.icon,teamJob?'Help '+names[teamJob.owner]:request.story.title,
+          teamJob?'Join the errand from this corner.':'Ask what happened. You can decide after.','Story')
+        menu=offer+menu
+        note='Local story · '+request.story.title+' · '+(teamJob?'Join in':'Earn $18')
+      } else if(known)note='You’ve met '+local.name+' before. Ask for directions any time.'
     } else if (this.current === 'local:job' && q) {
       const live = assignments(w.city).find((j) => j.from === q.id)
       const a = w.city.offers?.find((o) => o.from === q.id) ?? live
@@ -458,7 +526,13 @@ export class ShopView {
       title = place(j.from).name
       tag = place(j.to).name + '   /   ' + Math.ceil(j.ms / 1000) + 's'
       pitch = jobs[j.kind].goal
-      if (j.kind === 1 || j.kind === 4) {
+      if(j.kind===6){
+        const scene=sceneFor(j.code)
+        title=scene.title
+        pitch=scene.question
+        note=locals[Math.floor(j.code/3)].name+' · '+scene.hook
+        for(const [k,choice] of scene.choices.entries()) menu+=option(k,'job:finish:'+k,scene.icon,choice,'Tell the clerk','Pick')
+      } else if (j.kind === 1 || j.kind === 4) {
         for (let k = 0; k < 3; k++)
           menu += option(
             k,
@@ -471,10 +545,20 @@ export class ShopView {
       } else menu = option(0, 'job:finish:0', '✓', 'Make delivery', jobs[j.kind].ask, 'Finish')
     }
     if (!title) return this.close()
+    if(this.current==='local:chat'&&person&&!act&&pitch.startsWith('“')&&pitch!==this.said){
+      this.said=pitch
+      void streetLine(pitch.slice(1,-1),citizen(w,person).name,w.voiceSeed,person.id)
+    }
     $('deskTitle').textContent = title
     $('deskTag').textContent = tag
     $('deskPitch').textContent = pitch
+    const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.buy : undefined
     $('deskMenu').innerHTML = menu
+    $('deskMenu').querySelectorAll<HTMLButtonElement>('button[data-buy]').forEach((b, k) => {
+      const digit=b.querySelector('kbd')
+      if (digit) digit.textContent=String(k+1)
+      if (focused && b.dataset.buy===focused && !b.disabled) b.focus({preventScroll:true})
+    })
     if (this.current === 'local:finish' && j?.kind === 1) {
       $('deskMenu')
         .querySelectorAll<HTMLElement>('button i')
@@ -483,6 +567,6 @@ export class ShopView {
           n.style.background = '#10283b'
         })
     }
-    $('deskNote').textContent = !act && p.flair && (p.flairUntil ?? 0) > this.since + 3300 ? p.flair : note
+    $('deskNote').textContent = !act && !this.storyOpen && p.flair && (p.flairUntil ?? 0) > this.since + 3300 ? p.flair : note
   }
 }

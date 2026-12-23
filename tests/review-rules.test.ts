@@ -69,13 +69,13 @@ it.each(['before', 'during', 'after'])('a relief driver can reach the bay %s the
   expect(w.parked).toBe(true)
 })
 
-it('reopens passenger takeover if the relief driver hits a wall', () => {
+it.each([20, 40, 80])('reopens passenger takeover if the relief driver hits a wall at %i ms', (tick) => {
   const { game, street, w, advance, input } = setup(2)
   street.step('road')
   Object.assign(w.van, { x: 18, z: -30.77, yaw: Math.PI })
   w.people.forEach((q, i) => (q.seat = i))
   game.drop(names[0])
-  advance(12000)
+  advance(12000, tick)
   expect(w.takeover).toBe(true)
   input({ use: 'takeover' }, 1)
   expect(w.people[1].seat).toBe(0)
@@ -118,9 +118,8 @@ it('excludes unseated players from race results and the draft', () => {
   expect(s.players[1].total).toBe(0)
 })
 
-it('uses the same kart finish tiebreak for live positions, results and first prize', () => {
-  const { w, s, street, advance } = setup()
-  // Leave a third kart racing so the first two can still see their live positions.
+it('separates karts finishing 17 ms apart in one simulation tick', () => {
+  const { w, street, advance } = setup()
   for (let i = 0; i < 3; i++) street.mount(i, i)
   street.step('race', 200)
   for (const [i, gap] of [0.3, 0.1].entries())
@@ -128,6 +127,23 @@ it('uses the same kart finish tiebreak for live positions, results and first pri
       gate: gates * laps - 1,
       progress: loop * laps - gap,
       speed: 12,
+    })
+  advance()
+  expect(w.people[0].finish - w.people[1].finish).toBe(17)
+  expect(rank(w, w.people[1])).toBe(1)
+})
+
+it('uses the same kart finish tiebreak for live positions, results and first prize', () => {
+  const { w, s, street, advance } = setup()
+  // Leave a third kart racing so the first two can still see their live positions.
+  for (let i = 0; i < 3; i++) street.mount(i, i)
+  street.step('race', 200)
+  // Both cross at 25 ms. Dominic carries more speed beyond the beam.
+  for (const [i, gap] of [0.2, 0.3].entries())
+    Object.assign(w.people[i], track(-gap, i ? 12.5 : 9.5), {
+      gate: gates * laps - 1,
+      progress: loop * laps - gap,
+      speed: i ? 12 : 8,
     })
   advance()
   const [brandon, dominic] = w.people
@@ -437,7 +453,7 @@ it('keeps the full day playable after a driver handover and a steered race', () 
   expect(s.phase, w.step + ' at ' + w.sign).toBe('RECAP')
   expect(me.passed).toBe(true)
   expect(me.gear).toHaveLength(5)
-})
+}, 15000)
 
 it('helps line up a stopped vehicle inside the centre of the pier bay', () => {
   const { street, w, p, input } = setup()

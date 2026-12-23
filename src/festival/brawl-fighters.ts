@@ -1,5 +1,5 @@
 import { colors, names } from '../../shared/data'
-import { buoy } from '../../shared/festival/brawl'
+import { buoy, canFinish, counterWindow, linkWindow } from '../../shared/festival/brawl'
 import {
   box,
   clamp,
@@ -170,6 +170,8 @@ export function fighter(f: Frame, a: Camera, i: number, pos: Position) {
     smash = p.move === 'smash',
     dive = p.move === 'dive'
   const dodge = p.move === 'dash' && t - p.start < 245
+  const vault =
+    !f.reduced && airborne && p.vaultAt === p.jumpAt ? Math.sin(Math.PI * clamp((t - p.jumpAt) / 396)) : 0
   const age = t - p.start
   const speed = clamp(Math.abs(p.vx) / 240)
   const cycle = clock / 60 + (i * tau) / 5
@@ -185,7 +187,7 @@ export function fighter(f: Frame, a: Camera, i: number, pos: Position) {
     ? -13 * clamp((p.vx * p.face) / 240, -1, 1)
     : dodge
       ? 17
-      : (running ? 7 : 0) + punch * 12 - backswing * 13 + (showOar ? swing * 8 : 0)
+      : (running ? 7 : 0) + punch * 12 - backswing * 13 + (showOar ? swing * 8 : 0) + 13 * vault
   const bob = hit
     ? 4
     : dodge
@@ -217,6 +219,21 @@ export function fighter(f: Frame, a: Camera, i: number, pos: Position) {
   if (p.inv > t && !hit) {
     disk(c, 1, -37, 39, '#ffffff24', dodge ? mint : '#fff2a3', 2.6, 49)
   }
+  const counter = (p.counterUntil ?? -Infinity) - t
+  const follow = f.me >= 0 && canFinish(p, f.me, t)
+  if (!winner && (counter > 0 || follow)) {
+    // A mint arc tracks your counter, a gold one marks a rival you just
+    // jabbed. Give each opponent their own clock in a crowd.
+    const left = counter > 0 ? counter / counterWindow : (p.openUntil! - t) / linkWindow
+    c.beginPath()
+    c.arc(0, -37, 46, -tau / 4, -tau / 4 + tau * clamp(left))
+    c.lineWidth = 8
+    c.strokeStyle = ink
+    c.stroke()
+    c.lineWidth = 4.5
+    c.strokeStyle = counter > 0 ? mint : gold
+    c.stroke()
+  }
   if (hero) {
     disk(c, 0, -5, 26, '#fffacd44', cream, 2.6, 6)
   }
@@ -233,7 +250,15 @@ export function fighter(f: Frame, a: Camera, i: number, pos: Position) {
     const back = side < 0
     const step = side * gait
     const legX = airborne ? (back ? -18 : 18) : side * 11 + step * 14
-    const legY = airborne ? (back ? -13 : -1) : dodge ? (back ? -11 : 0) : -Math.max(0, step) * 13
+    const legY = airborne
+      ? back
+        ? -13
+        : -1 - 18 * vault
+      : dodge
+        ? back
+          ? -11
+          : 0
+        : -Math.max(0, step) * 13
     const kneeX = legX * 0.56 + 5 + squat * 5
     const kneeY = (legY - 24 + bob) * 0.56 - (airborne && !back ? 8 : 0)
     const leg = [chestX * 0.42 + side * 4, chestY + 10, kneeX, kneeY, legX, legY - 5]
@@ -324,15 +349,19 @@ export function fighter(f: Frame, a: Camera, i: number, pos: Position) {
   c.restore()
 }
 
+type Callout = Position & { size: number }
+export function markerSpot(a: Camera, pos: Position): Callout {
+  const size = Math.max(11, 11.2 * a.size)
+  return {
+    x: clamp(a.X(pos.x), size * 1.5, a.w - size * 1.5),
+    y: Math.max(a.hud + size * 0.92, a.Y(pos.y) - 89 * a.size - size * 1.18),
+    size,
+  }
+}
 export function marker(f: Frame, a: Camera, pos: Position) {
-  const c = f.ctx,
-    u = a.size,
-    x = a.X(pos.x),
-    y = a.Y(pos.y)
+  const c = f.ctx
   if (f.event.data.winner < 0) {
-    const gap = Math.max(11, 11.2 * u)
-    const markY = Math.max(a.hud + gap * 0.92, y - 89 * u - gap * 1.18)
-    const x1 = clamp(x, gap * 1.5, a.w - gap * 1.5)
+    const { size: gap, y: markY, x: x1 } = markerSpot(a, pos)
     box(c, x1 - gap * 1.49, markY - gap * 0.754, gap * 2.98, gap * 1.48, gap * 0.36, gold, ink, 2)
     path(
       c,
@@ -363,7 +392,26 @@ function burst(c: Brush, x: number, y: number, size: number, sides: number, colo
   path(c, color, points, outline, size * 0.067)
 }
 
-export function effect(f: Frame, a: Camera, e: Effect) {
+// A single smash can connect with five rivals. Keep each number close to
+// its hit, leaving the player marker and earlier impacts readable.
+export function placeCallout(spots: Callout[], w: number, hud: number, aim: Callout) {
+  const { size } = aim
+  for (const column of [0, 1, -1, 2, -2]) {
+    const x = clamp(aim.x + column * size * 3.15, size * 1.5, w - size * 1.5)
+    for (const lane of [0, 1, 2]) {
+      const y = aim.y - size * 1.48 * lane
+      if (y < hud + size * 0.82) break
+      if (
+        spots.every(
+          (p) => Math.abs(p.x - x) >= (size + p.size) * 1.5 || Math.abs(p.y - y) >= (size + p.size) * 0.68,
+        )
+      )
+        return { x, y, size }
+    }
+  }
+}
+
+export function effect(f: Frame, a: Camera, e: Effect, spots: Callout[]) {
   const { ctx: c, time: t } = f
   const age = t - e.at
   if (age < 0) return
@@ -415,11 +463,17 @@ export function effect(f: Frame, a: Camera, e: Effect) {
     const size = Math.max(ko ? 20 : 14, (ko ? 33 : 23) * scale)
     const dy = ko ? -86 : splash ? -67 : -43
     const phrase = ko ? 'KO!' : heal ? '−' + e.amount + '%' : splash ? 'BOING!' : '+' + e.amount + '%'
-    const xx = clamp(x + (impact ? side * 33 * scale : 0), size * 1.3, a.w - size * 1.3)
-    const yy = Math.max(a.hud + size * 0.83, y + scale * (dy - u * 44))
-    c.translate(xx, yy)
-    c.rotate(-0.138)
-    label(c, phrase, 0, 0, size, ko ? cream : color, size * 3.6, ink)
+    const point = placeCallout(spots, a.w, a.hud, {
+      x: x + (impact ? side * 33 * scale : 0),
+      y: Math.max(a.hud + size * 0.83, y + scale * (dy - (f.reduced ? 0 : u * 44))),
+      size,
+    })
+    if (point) {
+      spots.push(point)
+      c.translate(point.x, point.y)
+      c.rotate(-0.138)
+      label(c, phrase, 0, 0, size, ko ? cream : color, size * 3, ink)
+    }
   }
   c.restore()
 }

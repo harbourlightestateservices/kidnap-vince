@@ -162,7 +162,7 @@ export class FlightScene {
     const snap = this.actor !== next || this.then < 0 || t < this.then || t - this.then > 290 || reduced
     this.actor = next
     const p = d.crew[next]
-    const v = (this.view = flightPose(t, p.jump, d.won, reduced, w / h))
+    const v = (this.view = flightPose(t, p.jump, d.won, reduced, w / h, d.flare))
     const lag = max(0, min(0.08, (t - f.event.elapsed) * 0.001))
     const blend = snap ? 1 : 1 - Math.exp(-0.036 * max(0, t - this.then))
     this.then = t

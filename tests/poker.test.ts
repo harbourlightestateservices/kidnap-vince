@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bestFive, chairOrder, TableLens, tableLayout, visibleHand } from '../src/festival/poker-table'
 import { practice } from '../shared/festival'
-import poker, { hand, options } from '../shared/festival/poker'
+import poker, { hand, options, callPrice, drawCards, sizedRaise } from '../shared/festival/poker'
 
 const cards = (symbols: string) =>
   symbols.split(' ').map((s) => '23456789TJQKA'.indexOf(s[0]) + 13 * 'cdhs'.indexOf(s[1]))
@@ -36,6 +36,36 @@ function table(count = 6) {
 }
 
 describe('best five of seven', () => {
+  it('counts unique straight and flush cards from the visible cards alone, including wheels', () => {
+    const combo = drawCards(cards('As Ks'), cards('Qs Js 2h'))
+    expect(combo).toEqual({ straight: 4, flush: 9, total: 12 })
+    expect(drawCards(cards('6d 7c'), cards('4s 5d Qh 2c')).total).toBe(8)
+    expect(drawCards(cards('Ad 4c'), cards('2h 3d Ts')).straight).toBe(4)
+    expect(drawCards(cards('Js 8s'), cards('4s 7s 9s')).flush).toBe(0)
+    expect(drawCards(cards('Jd 8h'), cards('4s 7s 9s 3s')).flush).toBe(0)
+    expect(drawCards(cards('Td 3h'), cards('4s 5c 6s 7c')).straight).toBe(0)
+    expect(drawCards(cards('As Ks'), cards('Qs Js 2h 3d 5c')).total).toBe(0)
+    expect(drawCards([], cards('Qs Js 2h')).total).toBe(0)
+  })
+  it('excludes inaccessible side pots when pricing a short call and keeps eligible folded money', () => {
+    const { d } = table(3)
+    Object.assign(d.seats[0], { stack: 60, bet: 40, total: 40 })
+    Object.assign(d.seats[1], { stack: 100, bet: 900, total: 900 })
+    Object.assign(d.seats[2], { stack: 950, bet: 50, total: 50, folded: true })
+    d.top = 900
+    expect(callPrice(d, 0)).toEqual({ after: 250, percent: 24 })
+    expect(callPrice(d, 1)).toBeUndefined()
+    expect(sizedRaise(d, 0, 0.5)).toBeUndefined()
+  })
+  it('sizes raises after calling, including the minimum and short all-in limits', () => {
+    const { d } = table(3)
+    expect(sizedRaise(d, 0, 0.5)).toBe(45)
+    expect(sizedRaise(d, 0, 1)).toBe(70)
+    d.step = 45
+    expect(sizedRaise(d, 0, 0.5)).toBe(65)
+    d.seats[0].stack = 37
+    expect(sizedRaise(d, 0, 1)).toBe(37)
+  })
   it('distinguishes a wheel, a six-high straight and repeated ranks', () => {
     expect(value('As 2d 2c 3s 4h 5d Qs')).toBeLessThan(value('2s 3d 4c 4s 5h 6d Ts'))
     expect(value('As 2d 2c 3s 4h 5d Qs')).toBeGreaterThan(value('2c 2s 2d 3d 5h 7c 9s'))
@@ -276,15 +306,67 @@ it('asks for confirmation before committing a whole stack from the keyboard', as
     send: (message: string) => poker.act(d, m, 0, message),
     sound: () => {},
   } as unknown as import('../src/festival/view').ViewFrame<typeof d>
-  view.key!(f, 'KeyI', true)
+  view.key!(f, 'KeyA', true)
   expect(d.seats[0].stack).toBe(1000)
+  view.cancelInputs?.(f)
+  view.key!(f, 'Enter', true)
+  expect(d.seats[0].stack).toBe(1000)
+  view.key!(f, 'KeyA', true)
   view.key!(f, 'Escape', true)
   view.key!(f, 'Enter', true)
   expect(d.seats[0].stack).toBe(1000)
-  view.key!(f, 'KeyI', true)
+  view.key!(f, 'KeyA', true)
   view.key!(f, 'Enter', true)
   expect(d.seats[0].stack).toBe(0)
   expect(d.top).toBe(1000)
+})
+
+it('never turns a forced check or fold into an idle-player penalty on the next turn', () => {
+  const { m, d, tick } = table(3)
+  m.people[0].locked = true
+  tick(1600)
+  expect(d.seats[0].action).toContain('Auto')
+  expect(d.seats[0].missed).toBe(0)
+})
+
+it('defends an affordable straight-flush draw, folds an unconnected hand and ignores the deck', () => {
+  const decision = (hole: string, reserve: string) => {
+    const { d, m, tick } = table(3)
+    m.random = () => 0.51
+    m.difficulty = 2
+    m.people[0].bot = true
+    d.board = cards('Qs Js 2h')
+    d.reserve = cards(reserve)
+    d.seats[0].hole = cards(hole)
+    d.top = 40
+    Object.assign(d.seats[0], { stack: 950, total: 50, bet: 0, answered: -1 })
+    Object.assign(d.seats[1], { stack: 910, total: 90, bet: 40, answered: 40 })
+    Object.assign(d.seats[2], { stack: 950, total: 50, bet: 0, answered: 0 })
+    tick(900)
+    return d.seats[0].action
+  }
+  expect(decision('As Ks', 'Ts 8h')).toBe('Call 40')
+  expect(decision('As Ks', '9c 3h')).toBe('Call 40')
+  expect(decision('Ad Kc', 'Ts 8h')).toBe('Fold')
+})
+
+it('opens a half-pot raise from the keyboard and only commits it on confirmation', async () => {
+  const { default: create } = await import('../src/festival/poker')
+  const { m, d } = table(3)
+  const f = {
+    me: 0,
+    time: m.elapsed,
+    event: { data: poker.view!(d, 0) },
+    send: (message: string) => poker.act(d, m, 0, message),
+    sound: () => {},
+  } as unknown as import('../src/festival/view').ViewFrame<typeof d>
+  const game = create()
+  game.key!(f, 'KeyR', true)
+  game.key!(f, 'Digit1', true)
+  expect(d.seats[0].stack).toBe(1000)
+  game.key!(f, 'Enter', true)
+  expect(d.top).toBe(45)
+  expect(d.seats[0].stack).toBe(955)
 })
 
 it('keeps dead money in the same pot so an even chop awards no odd chip', () => {

@@ -1,3 +1,4 @@
+import { effectsOutput } from './audio'
 import { effectsContext, prefs } from './audio'
 import { clamp, rideHandling, type Body } from '../shared/sim'
 import { slip } from './road-motion'
@@ -14,8 +15,8 @@ function create(ctx: AudioContext) {
   undertone.type = 'triangle'
   resonance.Q.value = 0.54
   torque.gain.value = bass.gain.value = 0
-  motor.connect(resonance).connect(torque).connect(ctx.destination)
-  undertone.connect(bass).connect(ctx.destination)
+  motor.connect(resonance).connect(torque).connect(effectsOutput(ctx))
+  undertone.connect(bass).connect(effectsOutput(ctx))
   const noise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.74), ctx.sampleRate)
   const buffer = noise.getChannelData(0)
   for (let j = 0; j < buffer.length; j++) buffer[j] = Math.random() * 2 - 1
@@ -30,8 +31,8 @@ function create(ctx: AudioContext) {
   const air = ctx.createBufferSource()
   air.buffer = noise
   air.loop = true
-  air.connect(wind).connect(road).connect(ctx.destination)
-  air.connect(wheels).connect(skid).connect(ctx.destination)
+  air.connect(wind).connect(road).connect(effectsOutput(ctx))
+  air.connect(wheels).connect(skid).connect(effectsOutput(ctx))
   const sources = [motor, undertone, air]
   for (const src of sources) src.start()
   return {

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import bumper, {
+  braceWindow,
+  bracing,
+  incoming,
   boostMs,
   boosting,
   hull,
@@ -57,6 +60,80 @@ function round(count = 2, seed = 48393, skill = 1) {
 }
 
 describe('Bumper Basin knockout', () => {
+  it.each([16, 50, 78])(
+    'reads a head-on ram, times a brace and returns the charge on a clean block at %i ms',
+    (ms) => {
+      const { d, m, wait, place } = round()
+      place(0, 0, 2.25, 0, 0, -7)
+      place(1, 0, -2.25, Math.PI)
+      m.people[0].pad.go = 1
+      const threat = incoming(d, 1, 0)
+      expect(threat?.seat).toBe(0)
+      expect(threat?.ms).toBeGreaterThan(300)
+      expect(threat?.ms).toBeLessThan(390)
+      expect(incoming(d, 0, 0)).toBeUndefined()
+      wait(235, ms)
+      bumper.act(d, m, 1, 'brace')
+      expect(bracing(d.cars[1], m.elapsed)).toBe(true)
+      bumper.act(d, m, 1, 'boost')
+      expect(boosting(d.cars[1], m.elapsed)).toBe(false)
+      wait(142, ms)
+      const [a, b] = d.cars
+      expect(d.events.at(-1)).toMatchObject({ kind: 'block', from: 1, to: 0, perfect: true })
+      expect([a.hp, b.hp, a.hits, b.hits]).toEqual([3, 3, 0, 0])
+      expect(a.vz).toBeGreaterThan(1.8)
+      expect(bracing(b, m.elapsed)).toBe(false)
+      expect(b.ready).toBeLessThanOrEqual(m.elapsed)
+      bumper.act(d, m, 1, 'boost')
+      expect(boosting(b, m.elapsed)).toBe(true)
+    },
+  )
+  it('stops only a front hit and loses the charge when mistimed or interrupted', () => {
+    for (const cause of ['side', 'late', 'locked', 'rear'] as const) {
+      const { d, m, tick, ram, wait } = round()
+      bumper.act(d, m, 1, 'brace')
+      if (cause === 'late') wait(braceWindow + 120)
+      ram()
+      d.cars[1].yaw = cause === 'side' ? Math.PI / 2 : cause === 'rear' ? 0 : Math.PI
+      m.people[1].locked = cause === 'locked'
+      tick()
+      expect(d.cars[1].hp, cause).toBe(2)
+      expect(bracing(d.cars[1], m.elapsed)).toBe(false)
+      expect(d.cars[1].ready).toBeGreaterThan(m.elapsed)
+    }
+  })
+  it('approach warning ignores cars moving away and does not disclose plans', () => {
+    const { d, place, ram, tick } = round()
+    place(1, 0, -2.25, Math.PI)
+    place(0, 0, 2.25, Math.PI, 0, 7)
+    expect(incoming(d, 1, 0)).toBeUndefined()
+    ram()
+    tick()
+    const copy = bumper.view!(d, -1)
+    copy.pads[0] = 123
+    copy.events[0].to = 0
+    copy.out.push(0)
+    expect(d.pads[0]).toBe(0)
+    expect(d.events[0].to).toBe(1)
+    expect(d.out).toEqual([])
+  })
+  it('transfers tangential slip to yaw on both rims and damps the spin off contact', () => {
+    function brush(side: number) {
+      const { d, m, tick, place, wait } = round()
+      place(0, 0, hull + 0.02, 0, side * 4, -6.3)
+      place(1, 0, -hull - 0.02, Math.PI / 2)
+      m.people[0].pad.go = 1
+      tick(16)
+      const kick = d.cars[1].spin ?? 0
+      expect(Math.abs(kick)).toBeGreaterThan(0.18)
+      expect(d.cars[0].spin).toBeCloseTo(kick, 2)
+      wait(910)
+      expect(Math.abs(d.cars[1].spin ?? 0)).toBeLessThan(0.05)
+      return kick
+    }
+    expect(brush(1)).toBeCloseTo(-brush(-1), 2)
+  })
+
   // Separate skill levels keep the 60 complete matches independent of one
   // wall-clock budget and identify which field had a bad start.
   it.each([0, 1, 2])('gives the idle driver time to orient before attack on skill %i', (level) => {
@@ -67,8 +144,14 @@ describe('Bumper Basin knockout', () => {
       wait(1700)
       expect(d.cars[0].hp, 'starting lives, seed ' + seed).toEqual(3)
       all()
-      expect(d.cars.filter((q) => q.hp > 0), 'survivors, seed ' + seed).toHaveLength(1)
-      expect(d.cars.some((q) => q.hits), 'no contact, seed ' + seed).toBe(true)
+      expect(
+        d.cars.filter((q) => q.hp > 0),
+        'survivors, seed ' + seed,
+      ).toHaveLength(1)
+      expect(
+        d.cars.some((q) => q.hits),
+        'no contact, seed ' + seed,
+      ).toBe(true)
     }
   })
   it('drives forward and reverse in the local frame and can pivot off a rail', () => {

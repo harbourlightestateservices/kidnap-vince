@@ -288,7 +288,10 @@ function target(f: MountainFrame, g: FrameGuide, r: Run) {
       text(c, abs(dy) < 1.27 ? 'LEVEL' : dy > 0 ? 'CLIMB' : 'DIVE', x, boxY - hh * 0.5 - 15, 13, shell)
     }
   }
-  const show = g.target.on && dz > max(2.5, r.pace * 0.312)
+  // The bottom alignment strip remains live throughout a trick. Keep the
+  // distant gate label out of the rider's silhouette during the main move.
+  const busy = !f.firstPerson && p.set && !p.set.caught && p.set.end - t > 360 && abs(g.target.x - x) < 97
+  const show = !busy && g.target.on && dz > max(2.5, r.pace * 0.312)
   if (show) {
     const near = clamp(dz / r.pace, 0, 1)
     const feature = parkFeature(r, p.next)
@@ -342,8 +345,11 @@ function pop(f: MountainFrame, r: Run, p: Rider) {
     p.set?.caught && p.set.moves.length && (p.moment === 'perfect' || p.moment === 'trick')
       ? setName(r, p.set)
       : ''
-  const label = (trick || words[p.moment]) + (p.gain ? '  +' + p.gain : '')
-  const tint = missed ? red : p.moment === 'perfect' ? gold : lime
+  const grade = trick && p.set?.landing
+  const cue = grade === 'stomp' ? 'STOMP' : grade === 'skid' ? 'SKID' : ''
+  const name = cue && (f.w > 585 || trick.length < 26) ? cue + ' · ' + trick : trick || words[p.moment]
+  const label = name + (p.gain ? '  +' + p.gain : '')
+  const tint = missed ? red : grade === 'skid' || p.moment === 'perfect' ? gold : lime
   const narrow = f.w < 780
   const y = narrow ? (a.flat ? 83 : 94) : a.gap + (a.flat ? 25 : 31)
   const w = min(f.w - 44, max(a.flat ? 125 : 153, label.length * (a.flat ? 7.6 : 9)))

@@ -5,7 +5,7 @@ import { setup } from './city-helper'
 import { names } from '../shared/data'
 import { place } from '../shared/city'
 import { stateFor } from '../server/festival/index'
-import { ballPoint } from '../shared/festival/court-ball'
+import { ballPoint, reboundRead } from '../shared/festival/court-ball'
 import {
   canBlock,
   canSteal,
@@ -13,11 +13,14 @@ import {
   charge,
   dist,
   height,
+  passLane,
+  receiver,
   rim,
   roster,
   shotClock,
   target,
   team,
+  windup,
 } from '../shared/festival/court-rules'
 
 function game(crew = [0], seed = 534, difficulty = 1) {
@@ -43,6 +46,221 @@ function game(crew = [0], seed = 534, difficulty = 1) {
 }
 
 describe('Sunset Court', () => {
+  it('uses the ball at release instead of allowing blocks through a shooter’s shoulder', () => {
+    const { me, malik } = game()
+    Object.assign(me, { x: 0, z: 5, yaw: 0 })
+    Object.assign(malik, { x: 1.62, z: 4.68 })
+    expect(canBlock(malik, me, 500)).toBe(false)
+    Object.assign(malik, { x: 0, z: 3.29 })
+    expect(canBlock(malik, me, 500)).toBe(true)
+  })
+  it('makes a beaten guard turn and plant before contesting a quick crossover jumper', () => {
+    for (const side of [-1, 1]) {
+      const { d, m, me, malik, act, run } = game([0], 534, side === 1 ? 2 : 1)
+      d.seed = 1
+      m.elapsed = 2680
+      me.shots = 1
+      Object.assign(me, { x: 0, z: 4.94, yaw: 0 })
+      Object.assign(malik, { x: 0.31 * side, z: 6.03, yaw: 0 })
+      m.people[0].pad.steer = side
+      act('cross')
+      run(20)
+      m.people[0].pad.steer = 0
+      run(352)
+      expect(dist(me, malik)).toBeGreaterThan(2)
+      // Give the player time to read the open-shot cue after the plant.
+      run(146)
+      act('load')
+      run(charge(me))
+      act('shoot')
+      expect(d.ball.kind).toBe('shot')
+      run(1230)
+      expect(me.points).toBeGreaterThanOrEqual(2)
+    }
+  })
+  it('lets a recovering defender stay down for the fake and block on the actual release', () => {
+    for (const remaining of [450, 205]) {
+      const { d, m, me, malik, act, run } = game([0], 391, 2)
+      d.seed = 12
+      d.checks[1] = 3
+      d.ball = { kind: 'held', from: captain, at: 0 }
+      Object.assign(malik, { x: 0, z: 4.9, yaw: 0, held: 850 })
+      Object.assign(me, { x: 0, z: 3.6, blocks: 2 })
+      m.elapsed = malik.held + windup(d, malik, m.difficulty) - remaining
+      act('block')
+      run(remaining + 20)
+      if (remaining > 400) {
+        expect(malik.move).toBe('cross')
+        expect(malik.shots).toBe(0)
+        expect(me.blocks).toBe(2)
+      } else {
+        expect(d.play).toBe('block')
+        expect(me.blocks).toBe(3)
+      }
+    }
+  })
+  it('distinguishes a narrow win on low conversion from efficient team play and timed finishes', () => {
+    const { d, me, rank } = game()
+    d.score = [11, 10]
+    d.winner = 0
+    Object.assign(me, { points: 11, shots: 12 })
+    const narrow = rank()[0].score
+    expect(narrow).toBeGreaterThanOrEqual(60)
+    expect(narrow).toBeLessThan(90)
+    Object.assign(me, { shots: 5, blocks: 1, steals: 1, swishes: 2 })
+    expect(rank()[0].score).toBeGreaterThanOrEqual(90)
+    d.score[1] = 4
+    expect(rank()[0].score).toBe(100)
+    me.swishes = 0
+    expect(rank()[0].score).toBeLessThan(100)
+  })
+  it('keeps a dribbler’s body between the off hand and a swiping defender', () => {
+    const { d, me, malik } = game()
+    d.ball = { kind: 'held', at: 0, from: captain }
+    Object.assign(malik, { x: 0, z: 5, hand: 1, yaw: 0 })
+    Object.assign(me, { x: -1.35, z: 5 })
+    expect(canSteal(d, me, 838)).toBe(false)
+    me.x = 1.35
+    expect(canSteal(d, me, 838)).toBe(true)
+    malik.hand = -1
+    expect(canSteal(d, me, 838)).toBe(false)
+    me.x = 0
+    me.z = 6.29
+    expect(canSteal(d, me, 838)).toBe(false)
+  })
+  it('lights up on the first full bounce after the check, with no single-frame opening flash', () => {
+    const { d, me, malik } = game()
+    d.ball = { kind: 'held', from: captain, at: 0 }
+    Object.assign(malik, { x: 0, z: 5, yaw: 0 })
+    Object.assign(me, { x: 0, z: 3.7 })
+    for (const inbound of [1, 2, 3]) {
+      d.checks[1] = inbound
+      expect(canSteal(d, me, 475)).toBe(false)
+      expect(canSteal(d, me, 724)).toBe(true)
+    }
+  })
+  it('mixes a pull-up, change of hand and ordinary drives after the opening check', () => {
+    let quick = 0,
+      crosses = 0,
+      steals = 0,
+      attempts = 0
+    for (let seed = 1; seed <= 18; seed++) {
+      const { d, m, run, act, me, malik } = game([0], seed * 8191, 2)
+      d.ball = { kind: 'dead', at: 0, from: 0, points: 3 }
+      d.checks[1] = 1 + (seed % 4)
+      m.elapsed = 1310
+      run(40)
+      m.people[0].pad.go = 1
+      let shifted = false
+      for (let j = 0; j < 126; j++) {
+        run(40)
+        if (malik.move === 'cross') shifted = true
+        if (me.steals || malik.shots) break
+        if (canSteal(d, me, m.elapsed) && me.ready <= m.elapsed) act('steal')
+      }
+      crosses += Number(shifted)
+      steals += me.steals
+      attempts += malik.shots
+      quick += Number(!shifted && malik.shots > 0 && m.elapsed < 3250)
+    }
+    expect(attempts).toBeGreaterThanOrEqual(7)
+    expect(quick).toBeGreaterThan(0)
+    expect(crosses).toBeGreaterThan(0)
+    expect(steals).toBeGreaterThan(0)
+  })
+  it('does not award team participation for leaning against a boundary without moving', () => {
+    const { d, m, me, run, rank } = game([0, 1])
+    me.x = 0
+    me.z = 9.97
+    m.people[0].pad.go = -1
+    run(1680)
+    expect(me.distance).toBeLessThan(0.02)
+    d.winner = 0
+    d.score = [11, 0]
+    expect(rank().find((row) => row.i === 0)?.score).toBe(0)
+  })
+  it('recommends the clear passing lane even if a closer teammate calls through a defender', () => {
+    const { d, me, malik, act, run, m } = game([0, 1, 2])
+    run(240)
+    const covered = d.players[1]!,
+      open = d.players[2]!
+    Object.assign(covered, { x: 4.5, z: me.z })
+    Object.assign(open, { x: -5.5, z: me.z })
+    Object.assign(malik, { x: 2, z: me.z })
+    act('call', 1)
+    expect(passLane(d, me, covered, m.elapsed)).toBe('blocked')
+    expect(passLane(d, me, open, m.elapsed)).toBe('open')
+    expect(receiver(d, me, m.elapsed)).toBe(2)
+    act('pass')
+    expect(d.ball).toMatchObject({ kind: 'pass', to: 2 })
+    run(540)
+    expect(d.ball).toMatchObject({ kind: 'held', from: 2 })
+    expect(me.passes).toBe(1)
+  })
+  it('shows a close lane when a defender is one swipe away and honours a deliberate risky pass', () => {
+    const { d, me, malik, act, run, m } = game([0, 2])
+    run(240)
+    const wing = d.players[2]!
+    Object.assign(wing, { x: 5, z: me.z })
+    Object.assign(malik, { x: 2.5, z: me.z - 0.85 })
+    expect(passLane(d, me, wing, m.elapsed)).toBe('tight')
+    Object.assign(malik, { move: 'steal', at: m.elapsed })
+    expect(passLane(d, me, wing, m.elapsed)).toBe('blocked')
+    act('pass:2')
+    expect(d.ball).toMatchObject({ kind: 'pass', to: 2 })
+    run(420)
+    expect(d.play).toBe('pick')
+  })
+  it('does not credit a distant player for a loose ball nobody has reached', () => {
+    const { d, m, run, me, malik } = game()
+    d.ball = { kind: 'loose', at: 0, from: 0, start: { x: 0, y: 1, z: 2 }, vx: 0, vy: 0, vz: 0 }
+    m.elapsed = 3280
+    run(80)
+    expect(d.ball.kind).toBe('loose')
+    expect(me.boards + malik.boards).toBe(0)
+    run(380)
+    expect(d.play).toBe('check')
+    expect(me.boards + malik.boards).toBe(0)
+  })
+  it('calls a rebound only when the player can get hands to the descending ball during the jump', () => {
+    const { d, m, me, act, run } = game()
+    d.ball = { kind: 'loose', at: 0, from: 6, start: { x: 0, y: 3.05, z: 1.6 }, vx: 0, vy: 1.93, vz: 2.9 }
+    Object.assign(me, { x: 0, z: 3.43 })
+    Object.assign(d.players[6]!, { x: 6, z: 6 })
+    expect(reboundRead(d, me, 0)?.jump).toBe(false)
+    m.elapsed = 345
+    const read = reboundRead(d, me, m.elapsed)
+    expect(read?.jump).toBe(true)
+    expect(read?.point.y).toBeLessThanOrEqual(2.69)
+    expect(read?.point.z).toBeGreaterThan(3)
+    act('block')
+    run(350)
+    expect(me.boards).toBe(1)
+    expect(d.ball).toMatchObject({ kind: 'held', from: 0 })
+  })
+  it('punishes crossing into the defender but rewards driving away from the plant', () => {
+    for (const dir of [-1, 1]) {
+      const { me, malik, act, run, m } = game()
+      run(280)
+      Object.assign(malik, { x: 1, z: me.z - 1.12 })
+      m.people[0].pad.steer = dir
+      act('cross')
+      expect(me.hand).toBe(dir)
+      expect(malik.move).toBe(dir > 0 ? 'idle' : 'stumble')
+    }
+  })
+  it('scores a precise release from the room clock and tells the shooter the actual early or late offset', () => {
+    for (const delta of [0, -188, 184]) {
+      const { d, me, run, act } = game()
+      act('load')
+      run(charge(me) + delta)
+      act('shoot')
+      expect(d.ball).toMatchObject({ kind: 'shot', release: delta })
+      run(1300)
+      expect(me.swishes ?? 0).toBe(delta === 0 ? 1 : 0)
+      expect(me.points).toBe(delta === 0 ? 3 : 0)
+    }
+  })
   it('shares the live ball only with checked-in seats and accepts the receiver’s own controls', () => {
     const { game, w, s, t, use } = setup(11, 4)
     const venue = place(51)

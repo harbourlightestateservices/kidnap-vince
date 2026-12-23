@@ -191,6 +191,12 @@ export class AlpineScene {
       const chase = T.MathUtils.lerp(-winding, desiredYaw, r.stop === 57 ? 0.91 : 0.621)
       eye.set(bend(r, s) + x + sin(chase) * rear + adj, y + p.y * 0.744 + bob, -s + cos(chase) * rear)
       if (r.stop === 53) desiredYaw += adj * 0.207
+      if (p.set && !f.reduced && !p.set.slide && !p.set.slipped) {
+        const u = clamp((f.time - p.jump) / max(1, p.set.end - p.jump), 0, 1)
+        const pan = sin(PI * u) ** 2 * (r.stop === 55 ? 0.54 : -0.72) * min(1, aspect + 0.19)
+        eye.x += pan
+        desiredYaw += atan(pan / rear) * 0.84
+      }
       if (fly) {
         // A sudden drop followed by level flight puts the camera far
         // above a diver if the old section of track determines its height.
@@ -268,7 +274,7 @@ export class AlpineScene {
     this.motion(f, p, index, first, riding ? lift : undefined)
     if (first && !riding) this.gloves.pose(f, p, this.camera, handle)
     else handle.copy(this.riders[index]!.hand)
-    this.course.draw(p.s, t, handle)
+    this.course.draw(p.s, t, handle, p.x, p.y)
     this.land.draw(this.camera, p.s, t)
     this.trail.draw(p, t, riding || f.reduced)
     f.gl.render(this.scene, this.camera)

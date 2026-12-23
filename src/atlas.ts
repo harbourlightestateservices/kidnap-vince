@@ -1,3 +1,6 @@
+import { albumRelief, photoFee, photoStops, photoTarget } from '../shared/album'
+import { eventRecap } from '../shared/report'
+import {sceneFor} from '../shared/stories'
 import { streetFare } from '../shared/services'
 import { acts, streetCorner } from '../shared/streetActs'
 import { active, colors, names, type RoomState } from '../shared/data'
@@ -326,6 +329,7 @@ export class Atlas {
   tab: Tab = 'event'
   private token = ''
   private mapped = 0
+  private photo = false
   private marks: Marker[] = []
   private controller: Controls
   constructor(c: Controls) {
@@ -349,7 +353,10 @@ export class Atlas {
           venueDistance(p, a) - venueDistance(p, b),
       )
     const chosen = place(this.selected)
-    const can = available(w, this.selected)
+    const album=photoStops(w)
+    const credit=city.album?.[this.selected]
+    const count=album.filter(id=>city.album?.[id]!==undefined).length
+    const can = this.photo ? credit===undefined && !city.guests?.[c.me] && !city.acts?.[c.me] : available(w, this.selected)
     const free =
       p.seat < 0 &&
       w.step === 'road' &&
@@ -357,7 +364,7 @@ export class Atlas {
       !city.acts?.[c.me] &&
       !p.ring &&
       p.phone?.state !== 'visit'
-    const fare = free && can && dist(p, chosen) >= 25 ? streetFare(p, chosen.id) : 0
+    const fare = free && !this.photo && can && dist(p, chosen) >= 25 ? streetFare(p, chosen.id) : 0
     const personal = city.personalPins?.[c.me] !== undefined
     const token = [
       w.step,
@@ -371,6 +378,8 @@ export class Atlas {
       JSON.stringify(city.votes),
       city.done,
       city.visited,
+      this.photo,
+      count,
     ].join('/')
     if (this.token !== token) {
       this.token = token
@@ -391,7 +400,14 @@ export class Atlas {
         .join('')
       const list = $('atlas-list'),
         scroll = list.scrollTop
-      list.innerHTML = results
+      const photos = this.tab!=='job'?'':album.map(id=>{
+        const q=place(id),j=city.album?.[id]
+        return '<button type="button" data-album="'+id+'" aria-pressed="'+(this.photo&&this.selected===id)+'">'+
+          '<span class="pin" style="--pin:#61e0d1"><svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/></svg></span>'+
+          '<span><b>'+q.name+'</b><small>'+(j===undefined?'Wedding album · $'+photoFee:'Taken by '+names[j])+'</small></span>'+
+          '<strong>'+(j!==undefined?'Done':photoTarget(w,c.me)?.id===id?'GPS':targetDistance(p,q))+'</strong></button>'
+      }).join('')
+      list.innerHTML = photos + results
         .map((q) => {
           const votes = s.players.flatMap((a, i) =>
             a.online && active(a) && city.votes[i] === q.id ? [names[i]] : [],
@@ -400,7 +416,7 @@ export class Atlas {
             '<button type="button" data-venue="' +
             q.id +
             '" aria-pressed="' +
-            (q.id === this.selected) +
+            (!this.photo && q.id === this.selected) +
             '">' +
             card(q) +
             '<span><b>' +
@@ -415,7 +431,7 @@ export class Atlas {
         .join('')
       list.scrollTop = scroll
       const online = s.players.filter((a) => a.online && active(a)).length
-      const button = !can
+      const button = this.photo ? (credit!==undefined?'Photo saved':!can?'Leave venue first':'Set photo GPS') : !can
         ? 'Completed'
         : online > 1 && (chosen.kind === 'event' || chosen.kind === 'home')
           ? 'Vote for stop'
@@ -429,18 +445,20 @@ export class Atlas {
           ? [a.id + ' → ' + place(city.votes[i]).game]
           : [],
       )
-      const text = city.job
-        ? place(city.job.from).name +
+      const text = this.photo ?
+        'Wedding album · '+count+'/3 · Complete all three together or solo for −'+albumRelief+' Group Sus' : city.job
+        ? (city.job.kind===6 ? sceneFor(city.job.code).title : place(city.job.from).name) +
           ' → ' +
           place(city.job.to).name +
           ' · ' +
-          city.job.total / 1000 +
-          ' seconds on the road'
+          Math.ceil(city.job.ms / 1000) +
+          's left' + (city.job.kind===6 ? ' · '+sceneFor(city.job.code).clues[city.job.code%3] : '')
         : votes.join('   •   ') ||
           (online > 1
             ? 'Vote on events. Optional stops get personal directions.'
             : 'Drive to any open venue. You can change course at any time.')
       const who = acts.find((_, idx) => streetCorner(w, idx).venue === chosen.id)
+      const podium = eventRecap(city, chosen.id, c.me)
       const local = who ? ' Nearby • ' + who.name + ' · ' + who.role : ''
       const back = personal ? '<button type="button" id="crew-route">Crew GPS</button>' : ''
       const cab = fare
@@ -458,8 +476,7 @@ export class Atlas {
         '</b><strong>' +
         targetDistance(p, chosen) +
         '</strong></div><p>' +
-        chosen.note +
-        local +
+        (this.photo?(credit===undefined?'On foot, face the sign from across the street. Snap for $'+photoFee+' and −1 visibility.':names[credit]+' took this photo for the wedding.'):(podium || chosen.note + local)) +
         '</p><footer>' +
         back +
         cab +
@@ -499,15 +516,17 @@ export class Atlas {
       '<div class="atlas-menu"><div id="atlas-filters"></div><div id="atlas-list"></div></div><div id="atlas-detail"></div></article>'
     document.body.appendChild(root)
     this.selected = w.city.pin
-    this.tab = mode(place(this.selected))
+    this.photo = photoTarget(w,me)?.id===this.selected
+    this.tab = this.photo?'job':mode(place(this.selected))
     this.token = ''
-    const select = (id: number, reveal = false) => {
+    const select = (id: number, reveal = false, photo=false) => {
       this.selected = id
-      this.tab = mode(place(id))
+      this.photo = photo
+      this.tab = photo?'job':mode(place(id))
       this.draw()
       if (reveal)
         $('atlas-list')
-          .querySelector<HTMLElement>('[data-venue="' + id + '"]')
+          .querySelector<HTMLElement>('[data-'+(photo?'album':'venue')+'="' + id + '"]')
           ?.scrollIntoView({ block: 'nearest' })
     }
     root.addEventListener('click', (e) => {
@@ -528,8 +547,12 @@ export class Atlas {
         return
       }
       if (button?.id === 'atlas-set') {
-        this.controller.act('route:' + this.selected)
+        this.controller.act((this.photo?'route:photo:':'route:') + this.selected)
         this.close()
+        return
+      }
+      if(button?.dataset.album) {
+        select(+button.dataset.album,false,true)
         return
       }
       if (button?.dataset.tab) {
@@ -542,6 +565,7 @@ export class Atlas {
               +available(w, b.id) - +available(w, a.id) || venueDistance(ref, a) - venueDistance(ref, b),
           )[0]
         select(q.id, true)
+        if(tab==='job')$('atlas-list').scrollTop=0
         return
       }
       if (button?.dataset.venue) {
@@ -555,7 +579,7 @@ export class Atlas {
         if (hit && dist(hit, p) < 28) select(hit.id, true)
       }
     })
-    select(this.selected, true)
+    select(this.selected, true,this.photo)
     $('atlas-close').focus({ preventScroll: true })
   }
   update() {

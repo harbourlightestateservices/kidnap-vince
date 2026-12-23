@@ -1,5 +1,14 @@
 import type { Frame } from './sports-art'
-import { goals, clamp, raw, sample, type Round } from '../../shared/festival/sports-rules'
+import {
+  bonusDoubles,
+  goals,
+  goldHeight,
+  clamp,
+  raw,
+  sample,
+  type Round,
+} from '../../shared/festival/sports-rules'
+import { climbGuide } from './climb-guide'
 
 export type Brush = CanvasRenderingContext2D
 export const dark = '#102437',
@@ -90,11 +99,14 @@ export function timing(
   start: number,
   end: number,
   ok: boolean,
+  centre = 0,
 ) {
   panel(c, x, y, w, 20, dark, 8)
   const draw = w - 8
   panel(c, x, y, draw, 11, '#546d77', 5)
   panel(c, x + draw * ((start + end) / 2 - 0.5), y, draw * (end - start), 12, aqua, 4)
+  if (centre > 0)
+    panel(c, x + draw * ((start + end) / 2 - 0.5), y, draw * (end - start) * centre, 12, gold, 3)
   for (const a of [start, end]) panel(c, x + draw * (a - 0.5), y, 1.5, 14, cream, 1)
   panel(c, x + draw * (clamp(value) - 0.5), y, 8, 28, ok ? cream : gold, 3, dark)
 }
@@ -127,14 +139,15 @@ export function score(f: Frame, p: Round, index: number) {
   const y = gap + head * 0.5,
     x = gap + width * 0.5,
     r = head * 0.325
-  const label = amount / 2 + ' / ' + goal / 2 + ' M'
+  const guide = climbGuide(p)
   panel(f.ctx, x, y, width, head, deep)
   f.face(index, gap + head * 0.48, y, r)
   const cx = x + head * 0.195,
     sw = width - head * 0.99 - 11
   const pass = amount >= goal
-  text(f.ctx, label, cx, y - 0.094 * head, sw, head * 0.48, pass ? aqua : cream)
-  loading(f.ctx, cx, y + head * 0.267, sw, 0.088 * head, amount / goal, pass ? aqua : gold)
+  const fill = amount >= goldHeight ? gold : pass ? aqua : cream
+  text(f.ctx, guide.label, cx, y - 0.094 * head, sw, head * 0.48, fill)
+  loading(f.ctx, cx, y + head * 0.267, sw, 0.088 * head, amount / guide.goal, pass ? fill : gold)
   const peers = d.players.flatMap((_, i) => (i !== index && d.mask & (1 << i) ? [i] : []))
   if (peers.length) {
     const span = min(flat ? 32 : 53, (right - gap * 2 - width) / peers.length)
@@ -157,9 +170,29 @@ export function score(f: Frame, p: Round, index: number) {
       )
     }
   } else {
-    const stat = p.misses + ' SLIPS'
-    const width2 = min(right - gap * 2 - width, head * 3.36)
-    badge(f.ctx, stat, right - width2 / 2, y, width2, head * 0.795, deep, gold)
+    const n = p.doubles ?? 0
+    const width2 = min(right - gap * 2 - width, head * 3.74)
+    const x2 = right - width2 / 2
+    panel(f.ctx, x2, y, width2, head, deep)
+    text(
+      f.ctx,
+      min(bonusDoubles, n) + '/' + bonusDoubles + ' DOUBLES',
+      x2,
+      y - 0.15 * head,
+      width2 - 16,
+      head * 0.424,
+      n >= bonusDoubles ? gold : cream,
+    )
+    text(
+      f.ctx,
+      '+' + min(bonusDoubles, n) + ' at summit',
+      x2,
+      y + 0.23 * head,
+      width2 - 12,
+      max(10, head * 0.277),
+      aqua,
+      true,
+    )
   }
   if (f.me < 0) badge(f.ctx, 'Watching', w * 0.5, h * 0.78, 112, 23)
 }

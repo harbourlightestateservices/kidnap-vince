@@ -1,32 +1,41 @@
-import type { SaveInfo, Bookmark } from '../server/bookmark'
+import { readable, type SaveInfo, type Bookmark } from '../server/bookmark'
 
 type LocalSave = SaveInfo & { data: Bookmark }
 type RoomSave = SaveInfo & { data: string }
 export type RecordOfPlay = (LocalSave | RoomSave) & { savedAt: number; room: string }
 const file = (solo: boolean) => 'kvs.night.' + (solo ? 'solo' : 'host')
-export function latest(solo: boolean): RecordOfPlay | undefined {
+function intact(record: RecordOfPlay, solo: boolean) {
+  if (!record || !Number.isInteger(record.events) || record.events < 0 ||
+      ![3, 6, 11].includes(record.total) || record.events > record.total ||
+      !Number.isFinite(record.savedAt) || typeof record.room !== 'string') return false
+  if (!solo) return typeof record.data === 'string' && /^[a-zA-Z0-9_-]{60,48000}$/.test(record.data)
+  return typeof record.data === 'object' && readable(record.data) &&
+    record.data.state.world!.city!.done.length === record.events &&
+    record.data.state.world!.city!.target === record.total
+}
+function fromDisk(solo: boolean, previous=false): RecordOfPlay | undefined {
   try {
-    const record = JSON.parse(localStorage.getItem(file(solo)) ?? 'null')
-    if (
-      !record ||
-      !Number.isFinite(record.events) ||
-      ![3, 6, 11].includes(record.total) ||
-      !record.data ||
-      typeof record.data !== (solo ? 'object' : 'string') ||
-      !Number.isFinite(record.savedAt)
-    )
-      return
-    return record
-  } catch {
-    return
-  }
+    const record=JSON.parse(localStorage.getItem(file(solo)+(previous?'.previous':''))??'null')
+    if(intact(record,solo))return record
+  } catch {}
+}
+export function latest(solo: boolean) {
+  return fromDisk(solo) ?? fromDisk(solo,true)
 }
 export function storeRun(save: LocalSave | RoomSave, room: string) {
   try {
-    localStorage.setItem(
-      file(typeof save.data !== 'string'),
-      JSON.stringify({ ...save, savedAt: Date.now(), room }),
-    )
+    const next = { ...save, savedAt: Date.now(), room }
+    const solo = typeof save.data !== 'string'
+    if(!intact(next,solo))return false
+    const slot=file(solo)
+    const before=fromDisk(solo)
+    const update=JSON.stringify(next)
+    // Each write is atomic. A failed first write still leaves the good
+    // primary in place. Never replace a backup with an unreadable record.
+    if(before){
+      try {localStorage.setItem(slot+'.previous', JSON.stringify(before))} catch {}
+    }
+    localStorage.setItem(slot,update)
     return true
   } catch {
     return false
@@ -35,6 +44,7 @@ export function storeRun(save: LocalSave | RoomSave, room: string) {
 export function finishRun(solo: boolean, room: string) {
   if (latest(solo)?.room !== room) return
   try {
+    localStorage.removeItem(file(solo)+'.previous')
     localStorage.removeItem(file(solo))
   } catch {}
 }

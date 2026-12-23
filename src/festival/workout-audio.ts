@@ -1,3 +1,4 @@
+import { effectsOutput } from '../audio'
 import { effectsContext, prefs } from '../audio'
 import type { Station } from '../../shared/festival/workout-rules'
 import { cue } from './sports-audio'
@@ -18,7 +19,7 @@ function thud(hz: number, duration: number, delay = 0) {
     gain.gain.setValueAtTime(0.0001, t)
     gain.gain.linearRampToValueAtTime((prefs.effects * 0.0023) / factor, t + 0.006)
     gain.gain.exponentialRampToValueAtTime(0.0001, t + length)
-    osc.connect(gain).connect(ctx.destination)
+    osc.connect(gain).connect(effectsOutput(ctx))
     osc.start(t)
     osc.stop(t + length + 0.02)
   }

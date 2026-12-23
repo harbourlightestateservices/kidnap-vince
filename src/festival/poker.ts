@@ -1,5 +1,15 @@
 import { names } from '../../shared/data'
-import { hand, house, options, pot, ranks, type PokerState } from '../../shared/festival/poker'
+import {
+  callPrice,
+  drawCards,
+  hand,
+  house,
+  options,
+  pot,
+  ranks,
+  sizedRaise,
+  type PokerState,
+} from '../../shared/festival/poker'
 import type { GameView } from './view'
 import { PokerRoom, type Sight } from './poker-room'
 import {
@@ -96,9 +106,12 @@ function guidance(f: Frame) {
         ? 'Turning the fourth card…'
         : 'One last card…'
   if (o) {
-    if (o.call === q.stack) return 'Calling puts your last ' + chips(q.stack) + ' chips in play'
-    if (!o.call) return 'Check for free or bet to put pressure on the table'
-    return 'Call ' + chips(o.call) + ' to stay in · Fold to keep ' + chips(q.stack)
+    if (!o.call) return o.canRaise ? 'Check for free or bet to put pressure on the table' : 'Check for free'
+    const price = callPrice(d, f.me)!
+    const cost = o.call === q.stack ? 'All in for ' : 'Call '
+    return (
+      cost + chips(o.call) + ' · ' + chips(price.after) + ' in reach · ' + price.percent + '% to break even'
+    )
   }
   if (q && !q.dealt) return 'Out of chips · Watching ' + name(d.turn)
   if (q?.folded) return 'Folded · Back in on the next deal'
@@ -213,7 +226,7 @@ function seatLabels(f: Frame, l: Layout, sight: Sight) {
     }
   }
 }
-function status(f: Frame, l: Layout, sight: Sight) {
+function status(f: Frame, l: Layout, sight: Sight, drawHint: string) {
   const {
     ctx: c,
     event: { data: d },
@@ -301,12 +314,10 @@ function status(f: Frame, l: Layout, sight: Sight) {
   if (!wide)
     caption(c, watching ? 'SPECTATOR' : 'YOUR HAND', right, cy - line * 1.26, line * 0.69, ivory, extent)
   caption(c, details.toUpperCase(), right, cy, line, mint, extent)
-  const stock = q.award
-    ? 'Won ' + chips(q.award)
-    : d.phase === 'show' && !wide
-      ? 'No payout'
-      : 'Stack #' + place
-  caption(c, stock, right, cy + line * 1.12, line * 0.658, q.award ? gold : mist, extent, true)
+  const stock =
+    drawHint ||
+    (q.award ? 'Won ' + chips(q.award) : d.phase === 'show' && !wide ? 'No payout' : 'Stack #' + place)
+  caption(c, stock, right, cy + line * 1.12, line * 0.658, q.award || drawHint ? gold : mist, extent, true)
   if (turn) {
     const length = clamp((d.until - t) / (d.until - d.since))
     const edge = length > 0.3 ? mint : coral
@@ -322,6 +333,7 @@ export default function create(): GameView<PokerState> {
   let holdId: number | undefined,
     keyboardHold = false,
     cardsKey = '',
+    drawHint = '',
     lastFrame = -1
   function inspect(f: Frame) {
     const d = f.event.data,
@@ -330,6 +342,9 @@ export default function create(): GameView<PokerState> {
     if (key !== cardsKey) {
       cardsKey = key
       reading.cards = bestFive(d, f.me)
+      const draw = drawCards(own, d.board)
+      const type = draw.flush && draw.straight ? 'Combo' : draw.straight ? 'Straight' : 'Flush'
+      drawHint = draw.total ? type + ' draw · ' + draw.total : ''
     }
     reading.holding = !!own.length && (keyboardHold || holdId !== undefined)
     const dt = clamp(f.time - lastFrame, 0, 94)
@@ -373,8 +388,8 @@ export default function create(): GameView<PokerState> {
         return
       } else if (id === 'minus' || id === 'plus') {
         offer = clamp(offer + (id === 'plus' ? 1 : -1) * Math.max(1, d.blind / 2), o.minTo, o.maxTo)
-      } else if (id === 'pot') {
-        offer = clamp(d.top + pot(d) + o.call, o.minTo, o.maxTo)
+      } else if ((id === 'pot' || id === 'half') && o.canRaise) {
+        offer = sizedRaise(d, f.me, id === 'half' ? 0.5 : 1)
       } else if (id === 'all') offer = o.maxTo
       else return
     } else if (id === 'call' && o.call < q.stack) {
@@ -468,10 +483,13 @@ export default function create(): GameView<PokerState> {
         button('plus', '+', '', x0 + actionW - stepW, box.y, stepW, mist)
       } else text(c, 'This uses your entire stack', mid, top + 21, short ? 14 : 17, coral, w - 20, true)
       const all = amount === o.maxTo,
-        bw = row(4)
+        bw = row(all ? 4 : 5)
       button('cancel', 'BACK', 'Esc', x0, base, bw, mist)
-      if (!all) button('pot', 'POT', '', x0 + bw + gap, base, bw, gold)
-      const start = x0 + (all ? 1 : 2) * (bw + gap)
+      if (!all) {
+        button('half', '½ POT', '1', x0 + bw + gap, base, bw, gold)
+        button('pot', 'POT', '2', x0 + 2 * (bw + gap), base, bw, gold)
+      }
+      const start = x0 + (all ? 1 : 3) * (bw + gap)
       const label = all
         ? 'CONFIRM ALL IN · ' + chips(q.stack)
         : (d.top ? 'RAISE TO ' : 'BET ') + chips(amount)
@@ -522,7 +540,7 @@ export default function create(): GameView<PokerState> {
     button(
       'all',
       'ALL IN',
-      'I',
+      'A',
       x0 + 3 * (bw + gap),
       base,
       bw,
@@ -559,7 +577,7 @@ export default function create(): GameView<PokerState> {
       room ??= new PokerRoom(f)
       inspect(f)
       const sight = room.draw(l, f, reading)
-      status(f, l, sight)
+      status(f, l, sight, reading.holding && !d.seats[f.me]?.folded ? drawHint : '')
       controls(f, l)
     },
     pointer(f, p) {
@@ -601,7 +619,9 @@ export default function create(): GameView<PokerState> {
         KeyF: 'fold',
         KeyE: 'call',
         KeyR: 'raise',
-        KeyI: 'all',
+        KeyA: 'all',
+        Digit1: 'half',
+        Digit2: 'pot',
         Enter: 'send',
         NumpadEnter: 'send',
         Escape: 'cancel',
@@ -612,6 +632,13 @@ export default function create(): GameView<PokerState> {
         Equal: 'plus',
       }
       if (id[code]) choose(f, id[code])
+    },
+    cancelInputs() {
+      offer = undefined
+      pressed = undefined
+      holdId = undefined
+      keyboardHold = reading.holding = false
+      reading.lift = 0
     },
     dispose() {
       room?.dispose()

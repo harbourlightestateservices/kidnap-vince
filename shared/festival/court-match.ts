@@ -5,7 +5,6 @@ import {
   canBlock,
   canSteal,
   captain,
-  charge,
   chargeLimit,
   dribbleStart,
   clamp,
@@ -14,23 +13,25 @@ import {
   face,
   jumping,
   offset,
+  passReach,
   pressure,
   receiver,
   rim,
   roster,
   shotClock,
+  shotMeter,
   stagger,
+  swishZone,
   target,
   team,
   width,
-  windowMs,
   type Athlete,
   type CourtState,
   type Move,
   type Play,
   type Side,
 } from './court-rules.ts'
-import { attempt, ballPoint, pass } from './court-ball.ts'
+import { attempt, ballPoint, pass, boardDelay, leapHeight, leapRange } from './court-ball.ts'
 import { computer, decision, look, move } from './court-movement.ts'
 
 function athlete(i: number): Athlete {
@@ -184,6 +185,7 @@ function sync(d: CourtState, m: Match, t: number) {
 function release(d: CourtState, m: Match, p: Athlete, t: number) {
   if (p.held < 0) return
   let error: number
+  let releaseMs: number | undefined
   if (computer(p, m)) {
     const accuracy =
       0.72 +
@@ -195,9 +197,12 @@ function release(d: CourtState, m: Match, p: Athlete, t: number) {
     error = roll <= accuracy ? roll * 2 - 1 : (m.random() < 0.5 ? -1 : 1) * (1.3 + roll)
   } else {
     const a = m.people[p.i]
-    error = clamp((t - p.held - charge(p)) / windowMs(d, p, t, a.edge, a.impairment), -5, 5)
+    const result = shotMeter(d, p, t, a.edge, a.impairment)
+    error = result.error
+    releaseMs = Math.round(result.release)
   }
   const shot = attempt(p, t, error)
+  if (releaseMs !== undefined) shot.release = releaseMs
   p.shots++
   p.held = -1
   action(p, 'shoot', t, 315)
@@ -252,8 +257,14 @@ function trigger(d: CourtState, m: Match, p: Athlete, cmd: string, t: number) {
     action(p, 'cross', t, 1880)
     // A successful change of hand buys a shooting window. After regaining
     // balance, a guard still needs time to plant both feet for a block.
-    if (dist(p, guard) < 3.04 && !jumping(guard, t)) {
-      action(guard, 'stumble', t, guard.i < captain ? 745 : 1880 - 184 * m.difficulty)
+    const ahead = Math.cos(face(p, guard) - p.yaw)
+    if (!jumping(guard, t) && !guard.locked) {
+      if (ahead > 0 && from * p.hand < 0.26 && dist(p, guard) < 3.04)
+        action(guard, 'stumble', t, guard.i < captain ? 745 : 1880 - 184 * m.difficulty)
+      // A trailing defender can pursue immediately after the pivot, but
+      // needs a second plant to jump. A late shot can still be contested.
+      else if (guard.i >= captain && ahead < -0.48 && dist(p, guard) < 1.95)
+        guard.ready = Math.max(guard.ready, t + 1370 - 71 * m.difficulty)
     }
   } else if (cmd === 'cut' && !dribbling && attacking && b.kind === 'held') {
     action(p, 'cut', t, 1840)
@@ -316,6 +327,7 @@ function resolveShot(d: CourtState, m: Match, t: number) {
   const shooter = d.players[b.from],
     helper = d.players[d.assist]
   if (shooter) shooter.points += b.points
+  if (shooter && Math.abs(b.error) <= swishZone) shooter.swishes = (shooter.swishes ?? 0) + 1
   if (helper && helper !== shooter && team(helper.i) === side) helper.assists++
   signal(d, 'score', b.from, t)
   d.ball = { kind: 'dead', at: t, from: b.from, points: b.points }
@@ -339,11 +351,11 @@ function contest(d: CourtState, m: Match, all: Athlete[], t: number) {
     let best = Infinity,
       caught: Athlete | undefined
     for (const q of all) {
-      if (q.locked || age < 176 || stagger(q, t)) continue
+      if (q.locked || age < boardDelay || stagger(q, t)) continue
       const leap = jumping(q, t)
-      if (ball.y > (leap ? 2.69 : 1.56)) continue
+      if (ball.y > (leap ? leapHeight : 1.56)) continue
       const range = dist(q, ball)
-      if (range > (leap ? 1.48 : 1.04) && age < 3300) continue
+      if (range > (leap ? leapRange : 1.04)) continue
       const value = range - (leap ? 0.43 : 0)
       if (value < best) {
         best = value
@@ -365,11 +377,7 @@ function contest(d: CourtState, m: Match, all: Athlete[], t: number) {
   if (b.kind === 'pass') {
     const pt = ballPoint(d, t)
     const defender = all.find(
-      (q) =>
-        !q.locked &&
-        team(q.i) !== side &&
-        !stagger(q, t) &&
-        dist(q, pt) < (current(q, 'steal', t, 300) || jumping(q, t) ? 1.12 : 0.36),
+      (q) => !q.locked && team(q.i) !== side && !stagger(q, t) && dist(q, pt) < passReach(q, t),
     )
     if (defender) {
       defender.steals++
@@ -443,9 +451,20 @@ function rank(d: CourtState, m: Match) {
       // hands. Require deliberate play before sharing the team's benefit.
       const played =
         p.distance >= 5 || p.shots + p.passes + p.blocks > 0 || (p.contested && p.steals + p.boards > 0)
-      const impact = p.points * 1.9 + p.assists * 5 + stops * 4 + p.boards * 2 + Math.min(3, p.passes)
+      const impact =
+        p.points * 1.9 + (p.swishes ?? 0) + p.assists * 5 + stops * 4 + p.boards * 2 + Math.min(3, p.passes)
       const margin = d.score[0] - d.score[1]
-      const grade = 60 + Math.min(10, d.score[0]) + Math.min(9, 1.5 * margin) + Math.min(22, impact)
+      // Keep the win worth a clear. Reserve the last seven points for
+      // timing, finishing efficiency and work on both sides of the ball.
+      const efficiency = p.shots ? clamp(p.points / p.shots - 1) : 0
+      const execution =
+        2 * Math.min(2, p.swishes ?? 0) + Math.min(3, stops + p.assists + 0.5 * p.boards) + 2 * efficiency
+      const grade =
+        60 +
+        Math.min(10, d.score[0]) +
+        Math.min(9, 1.5 * margin) +
+        Math.min(14, impact) +
+        Math.min(7, execution)
       const score = !played
         ? 0
         : Math.round(win ? clamp(grade, 60, 100) : clamp(d.score[0] * 3 + impact, 0, 59))
@@ -459,7 +478,9 @@ function rank(d: CourtState, m: Match) {
               ? p.boards + ' reb'
               : p.passes
                 ? p.passes + (p.passes === 1 ? ' pass' : ' passes')
-                : p.shots + ' FGA'
+                : p.swishes
+                  ? p.swishes + (p.swishes === 1 ? ' swish' : ' swishes')
+                  : p.shots + ' FGA'
       const line = played ? p.points + ' pts · ' + stat : 'No play'
       const detail = result + ' ' + d.score.join('–') + (d.tie ? ' TB' : '') + ' · ' + line
       const goal = win && !played ? 'Take part to share the win' : 'Win the match'

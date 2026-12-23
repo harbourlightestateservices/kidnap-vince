@@ -1,15 +1,13 @@
 import * as T from 'three'
 import { box, ball, tube, group, shade } from '../art'
 import type { ViewFrame } from './view'
-import { cap, groundAt, hitWall, wrap } from '../../shared/festival/park-layout'
-import { holdPower, trickLength, landingGuide, type Rider } from '../../shared/festival/skater'
-import { moves } from '../../shared/festival/flick'
+import { cap, groundAt, hitWall, wrap, grade, direction } from '../../shared/festival/park-layout'
+import { landingGuide, type Rider } from '../../shared/festival/skater'
 import type { ParkState } from '../../shared/festival/skate'
 import { colors, names } from '../../shared/data'
 import {
   Arena,
   pack,
-  ease,
   pi,
   tau,
   forearm,
@@ -27,6 +25,8 @@ import {
 import { cue } from './sports-audio'
 import { buildPark } from './skate-park'
 import { PlayerRig } from './player-rig'
+import { Boot, RiderContact } from './freestyle-contact'
+import { skateMotion } from './skate-motion'
 type Frame = ViewFrame<ParkState>
 const { sin, cos, min, max, abs } = Math
 const center = -0.671
@@ -84,11 +84,16 @@ function shoe(stage: Arena, root: T.Group, side: number) {
   pack(thigh)
   const up = new T.Vector3(0, 1, 0),
     to = new T.Vector3()
-  return (x: number, y: number, z: number, angle: number, kick: number, base: number) => {
-    g.rotation.set(0, angle, side * kick * 0.402, 'YXZ')
-    g.position.set(x, y, z)
+  const align = new T.Quaternion().setFromAxisAngle(up, -pi * 0.5)
+  return (boot: Boot, deck: T.Group, kick: number, base: number) => {
+    g.quaternion.copy(deck.quaternion).multiply(boot.rotation).multiply(align)
+    g.position.copy(boot.sole).applyQuaternion(deck.quaternion).add(deck.position)
     shin.position.set(-0.075, 0.217, 0).applyQuaternion(g.quaternion).add(g.position)
-    thigh.position.set(side * (0.262 + 0.088 * kick), base + 0.462 + 0.242 * kick, side < 0 ? -0.506 : -0.159)
+    thigh.position.set(
+      side * (0.252 + 0.088 * kick) + g.position.x * 0.4,
+      base + 0.462 + 0.204 * kick,
+      g.position.z * 0.63 + 0.062,
+    )
     to.subVectors(thigh.position, shin.position)
     shin.scale.y = to.length()
     shin.quaternion.setFromUnitVectors(up, to.normalize())
@@ -97,17 +102,22 @@ function shoe(stage: Arena, root: T.Group, side: number) {
     thigh.quaternion.setFromUnitVectors(up, to.normalize())
   }
 }
-function rider(stage: Arena, initial: Frame, i: number) {
+export function skateRider(stage: Arena, initial: Frame, i: number) {
   const me = i === stage.index
   const ride = group(stage.scene)
   const firstLegs = group(ride)
   const firstArms = group(stage.cam)
   if (me) ride.add(stage.cam)
   const deckRoot = group(ride, 0, 0, center)
+  deckRoot.name = 'trucks'
   const cast = initial.actors?.[i]
   const rig = cast ? new PlayerRig(deckRoot, cast, i) : undefined
-  const board = deck(ride),
+  const board = deck(deckRoot),
     shadow = shade(ride, 0, center, 0.34, 0.591, 0.026)
+  const contact = rig?.joints.head ? new RiderContact(rig.body, rig.joints) : undefined
+  const left = new Boot(),
+    right = new Boot()
+  const grasp = new T.Vector3()
   const feet = me ? [-1, 1].map((s) => shoe(stage, firstLegs, s)) : []
   const sparks = Array.from({ length: initial.low ? 6 : 12 }, (_, j) =>
     box(ride, j % 2 ? gold : white, 0, 0, 0, 0.018, 0.016, 0.116),
@@ -147,33 +157,24 @@ function rider(stage: Arena, initial: Frame, i: number) {
     const ground = groundAt(xx, zz)
     const since = t - p.land
     const air = p.air ? cap(min((t - p.takeoff) / 185, (altitude - ground.h) * 2.1 + 0.32)) : 0
-    const swing = p.air && p.began >= 0 ? ease(t - p.began, 18, trickLength(p) - 23) : 0
-    const stunt = sin(pi * swing),
-      trick = moves[p.move]
+    const motion = skateMotion(p, t)
+    const { impact: thud, before, grab, push, pump, slide: hold, tip, stance, lift: stunt } = motion
     const bail = p.stun > t ? sin(pi * cap((p.stun - t) / 950)) : 0
-    const thud = sin(pi * cap(since / 273)),
-      before = p.load ? min(1, holdPower(p, t) + 0.23) : 0
     const grinding = p.grind >= 0
-    const grab = p.air && p.grab ? ease(p.held, 0, 175) : 0
-    const hold = p.manual || grinding ? ease(t - p.railAt, 0, 115) : 0
-    const push =
-      p.speed > 2.1 && p.speed < 10.1 && !before && !p.air && !grinding && !p.manual
-        ? max(0, sin(t * 0.0067)) ** 2
-        : 0
-    const tip =
-      p.style === 'Nosegrind' || p.style === 'Nose manual'
-        ? -0.32
-        : p.style === 'Manual' || p.style === '5-0 grind'
-          ? 0.29
-          : 0
-    const tilt =
-      p.pitch +
-      hold * tip +
-      stunt * (p.nose ? -0.29 : 0.29) +
-      (grab && p.grab === 'Nosegrab' ? -0.19 : 0.1) * grab
-    const stance = -p.spin + p.slide * hold + (p.stance < 0 ? pi : 0)
-    const halfStep = stunt * (trick.roll ? 0.261 : trick.spin ? 0.149 : 0.028)
-    const y = altitude + (grinding ? 0.082 : 0.133)
+    const surface = !p.air && !grinding ? ground.part : undefined
+    const slope = surface ? grade(surface, ground.d) : 0
+    const along = surface ? direction(surface) - heading : 0
+    const tilt = surface ? Math.atan(slope * cos(along)) : p.pitch
+    const cross = Math.atan(slope * sin(along) * cos(tilt))
+    const lean = -0.084 * p.lean - 0.148 * p.balance
+    // The low truck is the pivot during a manual. A boardslide rests on
+    // the underside of the deck, a grind on the axle.
+    const clearance = grinding ? (p.style === 'Boardslide' ? 0.034 : 0.075) : 0.112
+    const y =
+      (p.air || grinding ? altitude : ground.h) +
+      clearance * Math.hypot(1, slope) +
+      abs(sin(tip)) * 0.241 +
+      abs(sin(lean)) * 0.102
     for (const [j, spark] of sparks.entries()) {
       spark.visible = grinding && !f.reduced
       if (!spark.visible) continue
@@ -185,79 +186,73 @@ function rider(stage: Arena, initial: Frame, i: number) {
       )
       spark.rotation.set(0.32 * sin(j * 0.72), sin(j * 0.44) * 0.32, 0)
     }
-    board.position.set(bail * 0.63, y + 0.016 * air, center + 0.31 * bail)
-    board.rotation.set(
-      tilt,
-      stance + trick.spin * pi * swing + bail * 2.45,
-      tau * trick.roll * swing + 0.1 * p.balance + 0.54 * bail,
+    deckRoot.position.set(0, y, center)
+    deckRoot.rotation.set(
+      (tilt + tip) * cos(stance) - (cross + lean) * sin(stance) + motion.pitch * p.stance,
+      stance,
+      (cross + lean) * cos(stance) + tilt * sin(stance),
       'YXZ',
     )
+    board.position.set(bail * 0.63, 0, 0.31 * bail)
+    board.rotation.set(0, motion.spin + bail * 2.45, motion.roll + 0.54 * bail, 'YXZ')
     shadow.visible = abs(p.pitch) < 0.47 && !grinding
     shadow.position.y = ground.h + 0.049
     shadow.rotation.y = board.rotation.y
-    const first = me && (f.firstPerson || !rig)
+    const first = me && (f.firstPerson || !contact)
     firstLegs.visible = !!first
     firstArms.visible = !!first
-    deckRoot.visible = !first
-    if (!first && rig && rig.reset(t * 0.001)) {
+    if (rig) rig.root.visible = !first
+    const l = motion.left,
+      r = motion.right
+    left.set(l.x, l.y, l.z, l.yaw, l.toe)
+    right.set(r.x, r.y, r.z, r.yaw, r.toe)
+    const back = p.grab === 'Indy' || p.grab === 'Tailgrab'
+    const handSide = back === p.stance > 0 ? 'R' : 'L'
+    const end = p.grab === 'Tailgrab' ? 1 : p.grab === 'Nosegrab' ? -1 : 0
+    grasp.set(p.grab === 'Melon' ? -0.129 : end ? 0.035 : 0.129, end ? 0.071 : 0.018, end * 0.456 * p.stance)
+    if (!first && rig && contact && rig.reset(t * 0.001)) {
       const b = rig.joints
-      deckRoot.position.y = y + 0.027 + halfStep + 0.016 * air - 0.113 * bail
-      deckRoot.rotation.set(tilt, stance, 0.13 * p.balance + 0.09 * p.lean - 0.91 * bail, 'YXZ')
-      rig.root.rotation.y = pi * 0.5
+      rig.root.rotation.set(0, pi * 0.5, -1.1 * bail, 'YXZ')
       const turn = p.lean * 0.88 + sin(t * 0.002) * 0.11
       const bend =
-        0.358 + 0.46 * before + 0.387 * stunt + 0.36 * thud + 0.41 * bail + 0.495 * grab + 0.08 * air
-      b.spine01.rotation.x = 0.086 + 0.225 * before + 0.23 * grab
+        0.112 +
+        0.435 * before +
+        0.29 * stunt +
+        0.405 * thud +
+        0.55 * bail +
+        0.88 * grab +
+        0.064 * air +
+        0.13 * push +
+        0.21 * pump +
+        0.09 * hold
+      b.spine01.rotation.x = 0.094 + 0.232 * before + 1.185 * grab + 0.164 * push
       b.chest.rotation.set(
-        0.13 + 0.215 * stunt + 0.29 * bail + 0.55 * grab,
-        0.486 + 0.182 * turn,
-        0.135 * turn - 0.22 * tilt,
+        0.13 + 0.156 * stunt + 0.27 * bail + 0.6 * grab + 0.1 * thud,
+        (0.541 * p.stance + 0.182 * turn + motion.twist + push * 0.294) * (1 - grab),
+        0.135 * turn - 0.22 * tilt - 0.184 * p.balance,
       )
-      b.head.rotation.set(0.108 + stunt * 0.249, 0.875 - 0.21 * hold + 0.25 * turn, 0.12 * bail)
+      b.head.rotation.set(
+        0.108 + stunt * 0.19 - 0.906 * grab,
+        (0.875 * p.stance - 0.21 * hold + 0.25 * turn) * (1 - grab),
+        0.12 * bail,
+      )
       for (const [side, s] of [
         ['L', 1],
         ['R', -1],
       ] as const) {
-        const foot = s === 1 ? push : 0
-        const kick = s * (p.nose ? -1 : 1) * stunt
-        const move = bend + kick * 0.139 - 0.129 * foot
-        const wide = 0.152 + stunt * 0.068 + 0.12 * foot
-        b['thigh' + side].rotation.set(-move + foot * 0.37, 0.02, s * wide)
-        b['shin' + side].rotation.set(2 * move, 0, 0)
-        b['foot' + side].rotation.set(-move, s * 0.28, -s * wide)
         b['upper_arm' + side].rotation.set(
-          -0.27 + s * 0.29 * air + 0.31 * push,
+          -0.27 + s * 0.29 * air + s * 0.47 * push * p.stance - s * motion.twist,
           s * 0.29,
           s * (0.769 + 0.68 * air + 0.27 * hold + 0.27 * s * (turn + p.balance) + 0.67 * bail),
         )
         b['forearm' + side].rotation.set(-0.39 - stunt * 0.42, 0, s * 0.147)
       }
-      rig.ground(0.091)
-      if (grab > 0.05) {
-        const right = p.grab === 'Indy' || p.grab === 'Tailgrab'
-        target.set(
-          right ? 0.105 : -0.105,
-          0.02,
-          p.grab === 'Nosegrab' ? -0.39 : p.grab === 'Tailgrab' ? 0.39 : 0,
-        )
-        rig.reach(right ? 'R' : 'L', deckRoot.localToWorld(target))
-      }
+      const weight = p.stance * (push * 0.563 - tip * 0.96 - grab * end * 0.76)
+      contact.plant(left, right, bend, weight, p.grab === 'Melon' ? grab * 0.133 : 0)
+      contact.grip(handSide, grasp.x, grasp.y, grasp.z, grab)
     }
     if (!me) return
-    if (first)
-      for (const [j, place] of feet.entries()) {
-        const s = j === 1 ? 1 : -1
-        const lift = halfStep + (s === -1 ? 0.069 * stunt : 0)
-        const spread = 0.226 + stunt * 0.082
-        place(
-          (j ? 0.038 : -0.018) + s * (spread * sin(stance) + 0.148 * stunt) + j * push * 0.225,
-          y + 0.024 + lift - s * 0.211 * tilt - 0.113 * j * push,
-          center + s * spread * cos(stance) + 0.212 * j * push,
-          stance + (s === -1 ? 0.677 : 0.116),
-          stunt,
-          y,
-        )
-      }
+    if (first) for (const [j, place] of feet.entries()) place(j ? right : left, deckRoot, stunt, y)
 
     const { w, h } = f,
       blend = cap((1.618 - w / h) * 0.8)
@@ -268,13 +263,22 @@ function rider(stage: Arena, initial: Frame, i: number) {
     const fov = (first ? 89 + 17 * blend : 63 + 10 * blend) + (f.reduced ? 0 : cap(p.speed - 7, 0, 6) * 0.81)
     if (first) {
       const dip = 0.406 + 0.066 * blend + (f.reduced ? 0.052 : 0.258) * air - uphill
-      const eye = 1.226 + altitude + bob - 0.147 * before - 0.119 * thud + 0.052 * air - 0.46 * bail
+      const eye =
+        1.226 +
+        altitude +
+        bob -
+        0.147 * before -
+        0.119 * thud +
+        0.052 * air -
+        0.46 * bail -
+        0.082 * pump -
+        0.197 * grab
       stage.cam.position.set(0, eye, 0.023)
       stage.cam.rotation.set(-dip, -p.lean * 0.052, roll)
     } else {
       let back = 4.32 + blend * 0.42,
         lift = altitude + 2.29
-      const offset = blend > 0.49 ? 0 : -0.442 + p.lean * 0.32
+      const offset = blend > 0.49 ? 0 : -0.442 + p.lean * 0.32 - (f.reduced ? 0 : 0.344 * before)
       for (let u = 0.34; u <= back + 0.18; u += 0.255) {
         const side = (offset * u) / back,
           x = xx - u * sin(heading) + side * cos(heading),
@@ -299,7 +303,7 @@ function rider(stage: Arena, initial: Frame, i: number) {
       hw = (hh * w) / h
     if (first)
       for (const { s, palm, arm, elbow } of arms) {
-        const near = grab * (s > 0 ? 1 : 0.6)
+        const near = grab * (s > 0 === (handSide === 'R') ? 1 : 0)
         const far = cap(0.442 / min(1, hw), 0.36, 0.646)
         palm.scale.setScalar(0.807)
         palm.position.set(
@@ -307,7 +311,12 @@ function rider(stage: Arena, initial: Frame, i: number) {
           (-0.165 + air * 0.145 + 0.054 * before - near * 0.42 + s * p.balance * 0.23) * far * hh,
           -far,
         )
-        palm.rotation.set(-0.627 - 0.238 * air, s * 0.418, s * 0.54)
+        if (near) {
+          stage.cam.worldToLocal(deckRoot.localToWorld(target.copy(grasp)))
+          target.y += 0.086
+          palm.position.lerp(target, near)
+        }
+        palm.rotation.set(-0.627 - 0.238 * air - 1.94 * near, s * 0.418, s * 0.54)
         elbow.set(s * 0.936 * hw * far, -0.696 * hh * far, -0.235)
         arm(elbow, palm.position, 0.81)
       }
@@ -379,22 +388,29 @@ export function parkScene(f: Frame) {
       c.lineWidth = 3.5
       c.stroke()
       if (estimate.rail) {
+        const labelX = cap(x + (x < f.w / 2 ? -1 : 1) * (f.firstPerson ? 33 : 91), 49, f.w - 49)
+        const labelY = cap(y - 35, 83, f.h - 44)
         c.beginPath()
-        c.roundRect(x - 42, y - 32, 84, 20, 7)
+        c.moveTo(x, y - 7)
+        c.lineTo(labelX, labelY)
+        c.lineWidth = 1.6
+        c.stroke()
+        c.beginPath()
+        c.roundRect(labelX - 42, labelY - 10, 84, 20, 7)
         c.fillStyle = '#081a2fe8'
         c.fill()
         c.font = '900 12px "Nunito Sans",sans-serif'
         c.textAlign = 'center'
         c.textBaseline = 'middle'
         c.fillStyle = tint
-        c.fillText(estimate.rail, x, y - 22, 76)
+        c.fillText(estimate.rail, labelX, labelY, 76)
       }
     }
     c.restore()
   }
   const all = Object.keys(f.event.data.riders)
     .map(Number)
-    .map((i) => ({ i, ...rider(stage, f, i) }))
+    .map((i) => ({ i, ...skateRider(stage, f, i) }))
   return {
     draw(f: Frame) {
       const { riders } = f.event.data

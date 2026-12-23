@@ -1,6 +1,8 @@
 import { names } from '../../shared/data'
 import {
+  centres,
   leaders,
+  onCentre,
   pressTime,
   shapeWindow,
   stampWindow,
@@ -164,7 +166,11 @@ function recipe(c: Canvas, p: Potter, l: Layout, q: Recipe) {
         stepHeight * 0.306,
         bright,
       )
-    if (k < p.band) disc(c, pos - cell * 0.32, row, 2.7, bright)
+    if (k < p.band) {
+      if (k < 3 && p.exact & (1 << k))
+        star(c, pos - cell * 0.351, row, min(stepHeight * 0.22, cell * 0.091), brass)
+      else disc(c, pos - cell * 0.32, row, 2.7, bright)
+    }
     const name = ['FOOT', 'BELLY', 'RIM', 'STAMP'][k]
     label(
       c,
@@ -365,7 +371,7 @@ function gauge(
   if (stamp) {
     box(c, goal - band * 0.52, y - h * 0.5, band * 1.04, h, 3, '#fff2ab')
     star(c, goal, y, h * 0.46, ink)
-  }
+  } else box(c, goal - band * 0.31, y - h * 0.5, band * 0.62, h, 2, brass)
   if (marker !== undefined) disc(c, x + w * marker, y, 5, ink, cream, 1.3)
   const fill = abs(target - cursor) <= margin ? cream : stamp ? coral : brass
   box(c, pointer - 4.6, y - h * 0.5 - 5, 9.2, h + 10, 5, fill, ink, 2.1)
@@ -386,11 +392,7 @@ function control(f: Frame, l: Layout, p: Potter, q: Recipe, shape: Profile, butt
         ? q.name
         : p.locked
           ? 'The wheel is waiting'
-          : p.made +
-            (p.made === 1 ? ' pot' : ' pots') +
-            '  ·  ' +
-            p.stars +
-            (p.stars === 1 ? ' star' : ' stars')
+          : centres(p) + '/3 centred  ·  ' + p.quality + ' craft pts'
     label(c, title, cx, y + h * 0.329, h * 0.392, brass, w - 20)
     label(c, hint, cx, y + h * 0.733, min(19, h * 0.261), cream, w - 18, true)
     return
@@ -404,7 +406,9 @@ function control(f: Frame, l: Layout, p: Potter, q: Recipe, shape: Profile, butt
     const middle = cx - pressW * 0.5
     label(
       c,
-      bad ? 'MISSED · TRY AGAIN' : q.stamp.toUpperCase() + '  ·  AIM FOR GOLD',
+      bad
+        ? 'MISSED · TRY AGAIN'
+        : q.stamp.toUpperCase() + (centres(p) > 1 ? '  ·  WIDER TARGET' : '  ·  AIM FOR GOLD'),
       middle,
       y + h * 0.3,
       clamp(0.271 * h, 13, 23),
@@ -448,7 +452,8 @@ function control(f: Frame, l: Layout, p: Potter, q: Recipe, shape: Profile, butt
     value = shape[p.band]
   const direction = target > value ? 1 : -1
   const inBand = p.hold > 0
-  const hint = inBand ? 'HOLD STEADY' : direction === 1 ? 'PULL OUT' : 'PINCH IN'
+  const centred = inBand && onCentre(p, abs(p.r[p.band] - target))
+  const hint = centred ? 'CENTRED!' : inBand ? 'HOLD STEADY' : direction === 1 ? 'PULL OUT' : 'PINCH IN'
   const side = clamp(h * 0.075, 5, 8)
   const size = h - side * 2
   for (const d of [-1, 1]) {
@@ -494,7 +499,7 @@ function control(f: Frame, l: Layout, p: Potter, q: Recipe, shape: Profile, butt
     cx,
     y + h * (brief ? 0.284 : 0.245),
     clamp(h * 0.291, 15, 25),
-    inBand ? bright : cream,
+    centred ? brass : inBand ? bright : cream,
     w - 2 * button - 8,
   )
   gauge(
@@ -512,7 +517,13 @@ function control(f: Frame, l: Layout, p: Potter, q: Recipe, shape: Profile, butt
   if (!brief)
     label(
       c,
-      small ? 'Drag or hold arrows' : 'Drag clay or hold an arrow',
+      centres(p)
+        ? 'Centred ×' + centres(p) + '  ·  Faster wheel'
+        : p.band === 0 && !p.velocity && !p.hold
+          ? small
+            ? 'Drag or hold arrows'
+            : 'Drag clay or hold an arrow'
+          : 'Aim for the gold centre',
       cx,
       y + h * 0.829,
       clamp(h * 0.173, 12, 16),

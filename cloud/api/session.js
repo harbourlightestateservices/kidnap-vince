@@ -6,7 +6,11 @@ import { setTimeout as sleep } from 'node:timers/promises'
 // older rooms until the last match ends or its sandbox reaches its limit.
 const port = 4385
 const windowMs = 10 * 60_000
+// Reserve only the original window up front. Each active crew can
+// earn another half hour as the end approaches, up to four hours.
 const lifetime = 45 * 60_000
+const maximum = 4 * 60 * 60_000
+const renewAt = 12 * 60_000
 const prefix = 'vince-' + (process.env.VERCEL_ENV === 'production' ? 'live' : 'preview') + '-'
 const sites = [
   ...new Set(
@@ -16,13 +20,18 @@ const sites = [
   ),
 ]
 const url = (box) => box.domain(port)
-function roomInfo(box) {
+function roomInfo(box, renewal = 'auto') {
   const end = box.expiresAt?.getTime() ?? box.createdAt.getTime() + lifetime
-  return { endpoint: url(box), remainingMs: Math.max(0, end - Date.now()) }
+  return {
+    endpoint: url(box),
+    remainingMs: Math.max(0, end - Date.now()),
+    renewal: end >= box.createdAt.getTime() + maximum - 1000 ? 'final' : renewal,
+  }
 }
-const read = async (base, path, timeout = 3000) => {
+const read = async (base, path, timeout = 3000, headers) => {
   const response = await fetch(base + path, {
     signal: AbortSignal.timeout(timeout),
+    headers,
     cache: 'no-store',
   })
   if (!response.ok) throw Error('Room service returned ' + response.status)
@@ -78,19 +87,38 @@ async function openServer() {
 }
 async function running() {
   // The SDK lists stopped sandboxes too. Only query active room servers.
-  const { sandboxes } = await Sandbox.list({ sortBy: 'createdAt', sortOrder: 'desc', limit: 30 })
+  const { sandboxes } = await Sandbox.list({ namePrefix: prefix, sortBy: 'createdAt', sortOrder: 'desc', limit: 100 })
   return sandboxes.filter(
-    (s) => s.status === 'running' && s.name.startsWith(prefix) && Date.now() - s.createdAt < lifetime,
+    (s) => s.status === 'running' && s.name.startsWith(prefix) && Date.now() - s.createdAt < maximum + 60_000,
   )
 }
-async function lookup(code) {
+async function matchRoom(box, code, lease) {
+  const info = roomInfo(box)
+  const ask = lease && info.renewal !== 'final' && info.remainingMs > 0 && info.remainingMs <= renewAt
+  const result = await read(info.endpoint, '/api/has-room/' + code, 3500,
+    ask ? { 'x-crew-lease': lease } : undefined)
+  if (!result.exists) return null
+  if (!ask || !result.renew || !box.expiresAt) return info
+  // The room server grants only one request per cohort each minute,
+  // even when all clients cross the threshold at the same time.
+  const extra = box.createdAt.getTime() + maximum - box.expiresAt.getTime()
+  if (extra < 1000) return roomInfo(box, 'final')
+  try {
+    await box.extendTimeout(Math.min(extra, 30 * 60_000), { signal: AbortSignal.timeout(8000) })
+    return roomInfo(box)
+  } catch {
+    // The provider may be temporarily unreachable or have a lower plan
+    // limit. Preserve the usable connection and the original deadline.
+    return roomInfo(box, 'retry')
+  }
+}
+async function lookup(code, lease) {
   const boxes = await running()
   const results = await Promise.allSettled(
     boxes.map(async ({ name }) => {
       const box = await Sandbox.get({ name })
-      const endpoint = url(box)
-      if (code) return (await read(endpoint, '/api/has-room/' + code)).exists ? roomInfo(box) : null
-      return read(endpoint, '/api/lobbies')
+      if (code) return matchRoom(box, code, lease)
+      return read(url(box), '/api/lobbies')
     }),
   )
   const ok = results.filter((r) => r.status === 'fulfilled').map((r) => r.value)
@@ -108,7 +136,10 @@ export default async function session(req, res) {
     if (!sites.includes(req.headers.origin)) return res.status(403).end()
     const code = new URL(req.url, 'https://game.local').searchParams.get('code') || ''
     if (code && !/^[A-Z0-9]{6}$/.test(code)) return res.status(400).end()
-    const info = code ? await lookup(code) : await openServer()
+    const lease = req.headers['x-crew-lease']
+    if (lease !== undefined && (!code || typeof lease !== 'string' || !/^[\da-f]{48}$/.test(lease)))
+      return res.status(400).end()
+    const info = code ? await lookup(code, lease) : await openServer()
     if (!info) return res.status(404).json({ error: 'Room not found' })
     return res.status(200).json(info)
   } catch (error) {

@@ -26,6 +26,16 @@ import type { ViewFrame } from './view'
 
 export type CourtFrame = ViewFrame<CourtState>
 
+// Keep the hoop as the visual reference while the eyes follow a high
+// flight. Both ends of the shot meet the normal basket framing.
+export function basketPitch(p: Athlete, eye: number, point: Vector, u: number, reduced: boolean) {
+  const ring = Math.atan2(rim - eye, dist(p))
+  const baseline = clamp(ring - 0.187, 0.001, 0.724)
+  const ball = Math.atan2(point.y - eye, dist(p, point))
+  const rise = clamp(ball - ring, 0, 0.61)
+  return baseline + Math.sin(pi * clamp(u)) * rise * (reduced ? 0.24 : 0.69)
+}
+
 function hands(camera: T.PerspectiveCamera, f: CourtFrame, i: number) {
   const style = decodeStyle(f.s.players[i]?.style)
   const skin = skinColors[style.skin] || 0xd48b61
@@ -47,6 +57,8 @@ export class CourtScene {
   private shade: T.Mesh
   private arms: ReturnType<typeof hands>
   private pressed = new T.Vector3()
+  private inHands = new T.Vector3(0.017, -0.074, -0.558)
+  private spunAt = -1
   private point = new T.Vector3()
   private t = -1
   private pitch = 0
@@ -91,13 +103,13 @@ export class CourtScene {
     const jump = lift(p, t) * (f.reduced ? 0.14 : 0.65)
     const y = 1.625 + jump - 0.062 * gather(p, t) + shake * (bob + 0.007 * Math.sin(t / 493))
     let pitch = 0
-    if (carrying || b.kind === 'dead' || b.kind === 'shot' || team(b.from) === team(p.i)) {
+    if (carrying || b.kind === 'dead' || team(b.from) === team(p.i)) {
       pitch = clamp(Math.atan2(rim - y, dist(p)) - 0.187, 0.001, 0.724)
     }
     if (b.kind === 'loose') pitch = clamp(Math.atan2(point.y - y, dist(p, point)) * 0.53, -0.363, 0.355)
     if (b.kind === 'shot') {
       const u = clamp((t - b.at) / b.ms)
-      pitch += Math.sin(pi * u) * 0.285
+      pitch = basketPitch(p, y, point, u, f.reduced)
     }
     if (b.kind === 'held' && b.from >= captain) pitch = -0.046 + 0.135 * gather(d.players[b.from]!, t)
     const smooth = reset ? 1 : 1 - Math.exp(-0.013 * dt)
@@ -171,13 +183,18 @@ export class CourtScene {
     mesh.visible = b.kind !== 'dead' || !!b.points
     mesh.position.set(point.x, point.y, point.z)
     if (own) {
-      this.pressed.set(x, y, z).applyMatrix4(cam.matrixWorld)
+      this.inHands.set(x, y, z)
+      this.pressed.copy(this.inHands).applyMatrix4(cam.matrixWorld)
       mesh.position.copy(this.pressed)
     } else if (b.from === this.seat && (b.kind === 'shot' || b.kind === 'pass') && t - b.at < 125) {
-      this.pressed.set(0.017, -0.074, -0.558).applyMatrix4(cam.matrixWorld)
-      mesh.position.lerp(this.pressed, 1 - clamp((t - b.at) / 125))
+      this.pressed.copy(this.inHands).applyMatrix4(cam.matrixWorld)
+      mesh.position.lerp(this.pressed, 1 - T.MathUtils.smoothstep(t - b.at, 0, 125))
     }
-    const spinning = b.kind === 'held' ? t * 0.0023 : (t - b.at) * 0.0113
+    // Stop the dribble spin in the palms, then carry that orientation
+    // into the backspin. Changing possession doesn't reset the texture.
+    const speed = b.kind === 'held' ? 0.0023 * (1 - (own ? raise : 0)) : b.kind === 'pass' ? 0.006 : 0.0113
+    const spinning = angle(mesh.rotation.x + clamp(t - this.spunAt, 0, 120) * speed)
+    this.spunAt = t
     mesh.rotation.set(spinning, angle(t * 0.00092), 0.157)
     this.shade.visible = mesh.visible && !own
     this.shade.position.set(point.x, 0.02, point.z)

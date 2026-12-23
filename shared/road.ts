@@ -41,35 +41,45 @@ export function laneZ(x: number) {
 // chassis centre, service braking in m/s², tyre recovery and steering
 // response in reciprocal seconds. Faster responses settle more quickly.
 export const rideHandling = [
-  // top   accel  turn   halfW halfL brake grip steering
-  [11.8,   5.8,   1.48,  1.09, 2.74, 14.8,  9.6,  9.4], // van
-  [12.4,   6.4,   1.54,  1,    2.36, 13.7,  7.2, 10.1], // pickup, light tail
-  [12.8,   7.3,   1.93,   .35,  .92, 11.5,  7.8, 14.5], // mopeds
-  [13.4,   6.8,   1.68,   .92, 2.04, 15.7, 10.4, 11.9], // sedan
-  [10.7,   4.8,   1.31,  1.14, 2.87, 12.4, 10.1,  8.4], // bus
-  [11.6,   5.2,   1.33,  1,    2.84, 16.1, 11.2,  8.1], // limo
-  [11.0,   6.2,   1.84,   .72, 1.4,  15.2,  8.1, 12.6], // golf cart
-  [10.1,   5.3,   1.76,   .34, 1.33, 12.7,  8.5, 12.1], // tandem
-  [ 9.8,   4.7,   1.43,  1.06, 2.34, 12.1,  9.5, 10.2], // pedal pub
-  [11.3,   5.5,   1.46,  1.05, 2.48, 13.8,  8.4,  9.7], // ice cream
-].map(([speed,acc,turn,halfWidth,halfLength,brake,grip,response]) => ({
-  speed,acc,turn,halfWidth,halfLength,brake,grip,response
+  // top   accel  turn   halfW halfL brake grip steer   kg
+  [11.8,   5.8,   1.48,  1.09, 2.74, 14.8,  9.6,  9.4, 2100], // van
+  [12.4,   6.4,   1.54,  1,    2.36, 13.7,  7.2, 10.1, 1820], // pickup, light tail
+  [12.8,   7.3,   1.93,   .35,  .92, 11.5,  7.8, 14.5,  215], // mopeds
+  [13.4,   6.8,   1.68,   .92, 2.04, 15.7, 10.4, 11.9, 1470], // sedan
+  [10.7,   4.8,   1.31,  1.14, 2.87, 12.4, 10.1,  8.4, 3890], // bus
+  [11.6,   5.2,   1.33,  1,    2.84, 16.1, 11.2,  8.1, 2630], // limo
+  [11.0,   6.2,   1.84,   .72, 1.4,  15.2,  8.1, 12.6,  540], // golf cart
+  [10.1,   5.3,   1.76,   .34, 1.33, 12.7,  8.5, 12.1,  195], // tandem
+  [ 9.8,   4.7,   1.43,  1.06, 2.34, 12.1,  9.5, 10.2, 1160], // pedal pub
+  [11.3,   5.5,   1.46,  1.05, 2.48, 13.8,  8.4,  9.7, 2750], // ice cream
+].map(([speed,acc,turn,halfWidth,halfLength,brake,grip,response,mass]) => ({
+  speed,acc,turn,halfWidth,halfLength,brake,grip,response,mass
 }))
 
 // The civilian's dimensions stay independent of the crew's selected ride.
-export function touchingTraffic(v:Body,ride:number,cars:World['traffic']){
- return cars?.some(car=>!!overlap(v,car,rideHandling[ride],{halfWidth:.98,halfLength:2.18},car.yaw))
+export const trafficHull = { halfWidth: 0.94, halfLength: 2.13 } as const
+export const trafficBuffer = { halfWidth: 0.98, halfLength: 2.18 } as const
+export function touchingTraffic(v: Body, ride: number, cars: World['traffic'], buffered = true) {
+  const hull = buffered ? trafficBuffer : trafficHull
+  return cars?.some((car) => !!overlap(v, car, rideHandling[ride], hull, car.yaw))
 }
 export function trafficContact(v: Body, ride: number, cars: World['traffic'], now: number) {
   for (const car of cars || []) {
-    const hit = overlap(v, car, rideHandling[ride], { halfWidth: 0.94, halfLength: 2.13 }, car.yaw)
+    const hit = overlap(v, car, rideHandling[ride], trafficHull, car.yaw)
     if (!hit) continue
     const approach = -along(v, hit)
     const closing = along(car, hit) + approach
-    rebound(v, hit, now)
+    clearOverlap(v, hit)
     if (closing > 0) {
+      // Traffic is constrained to its lane. Only the forward component
+      // can push it along the road. The rest is taken by the crew's tyres.
       const forward = hit.x * Math.sin(car.yaw) - hit.z * Math.cos(car.yaw)
-      car.speed = Math.max(0, car.speed - closing * 0.65 * forward)
+      const ratio = rideHandling[ride].mass / 3000
+      const kick = closing * (closing > 1 ? 1.34 : 1) / (1 + ratio * forward * forward)
+      const change = Math.max(-car.speed, -kick * ratio * forward)
+      car.speed += change
+      // A motorist can stop but never slide backwards into its queue.
+      impulse(v, hit, Math.max(kick, closing + change * forward), now)
       if (forward > 0) car.yieldUntil = now + 580
     }
     // Distinguish the crew hitting another car from a stationary vehicle
@@ -123,6 +133,12 @@ const obstacles = [
   ...roadBlocks.map((q) => ({ ...q, halfWidth: q.width / 2, halfLength: q.depth / 2 })),
 ]
 
+function shoreContact(x: number, side: number, penetration: number): Contact {
+  const slope = roadZ(x + 0.5) - roadZ(x - 0.5)
+  const k = side / Math.hypot(slope, 1)
+  return { x: slope * k, z: -k, depth: penetration * Math.abs(k) }
+}
+
 // Each tyre samples the union of the waterfront, inland streets and ten
 // crossings. At a corner, resolve toward the nearest drivable strip so the
 // front axle can actually turn the corner before the rear leaves its lane.
@@ -136,7 +152,7 @@ function gridContact(x:number,z:number) : Contact|undefined {
   if (z<summitZ-laneHalf) return {x:0,z:1,depth:summitZ-laneHalf-z}
   if (x<west && dz<=0) return {x:1,z:0,depth:west-x}
   if (x>east && dz<=0) return {x:-1,z:0,depth:x-east}
-  if (coast<=Math.min(dx,dz)) return {x:0,z:1,depth:coast}
+  if (coast <= Math.min(dx, dz)) return shoreContact(x, -1, coast)
   if (dz<=dx) return {x:0,z:Math.sign(row-z),depth:dz}
   return {x:Math.sign(ax-x),z:0,depth:dx}
 }
@@ -164,9 +180,7 @@ export function roadContact(v: Body, end: number, ride: number, city=false): Con
       if (off < -5.98 || (off > 5.98 && x > 3.4)) {
         const depth = Math.abs(off) - 5.98
         if (x - 3.4 < depth && off > 0) return { x: -1, z: 0, depth: x - 3.4 }
-        const slope = roadZ(x + 0.5) - roadZ(x - 0.5)
-        const k = Math.sign(off) / Math.hypot(slope, 1)
-        return { x: slope * k, z: -k, depth: depth * Math.abs(k) }
+        return shoreContact(x, Math.sign(off), depth)
       }
     }
   }
@@ -189,12 +203,46 @@ function impulse(v: Body, n: Point, amount: number, now: number) {
   }
 }
 
-export function rebound(v: Body, hit: Contact, now: number) {
+function clearOverlap(v: Body, hit: Contact) {
   v.x += hit.x * (hit.depth + 0.006)
   v.z += hit.z * (hit.depth + 0.006)
+}
+
+export function rebound(v: Body, hit: Contact, now: number) {
+  clearOverlap(v, hit)
   const approach = -along(v, hit)
-  if (approach <= 0) return
+  if (approach <= 0) return 0
   impulse(v, hit, approach * (approach > 1 ? 1.34 : 1), now)
+  return approach
+}
+
+// Re-check the corners after every correction. The first tyre might
+// touch a kerb while the opposite bumper is already at the end wall.
+export function resolveRoad(v: Body, from: Body, end: number, ride: number, city: boolean, now: number) {
+  let hit = roadContact(v, end, ride, city)
+  if (!hit) return false
+  for (let pass = 0; pass < 5 && hit; pass++) {
+    const speed = v.speed
+    const approach = rebound(v, hit, now)
+    if (approach > 0) {
+      // A grazing bumper turns the nose toward the free line. Keep the
+      // rebound velocity in world space when rotating the chassis frame.
+      const s = Math.sin(v.yaw), c = Math.cos(v.yaw)
+      const forward = hit.x * s - hit.z * c
+      const right = hit.x * c + hit.z * s
+      if (speed * forward < 0 && Math.abs(right) > 0.3) {
+        const turn = Math.sign(speed) * right * Math.min(0.28, approach * 0.06, Math.abs(forward) * 0.72)
+        const a = Math.sin(turn), b = Math.cos(turn)
+        const slide = v.slide || 0
+        v.yaw = Math.atan2(Math.sin(v.yaw + turn), Math.cos(v.yaw + turn))
+        v.slide = slide * b - v.speed * a
+        v.speed = v.speed * b + slide * a
+      }
+    }
+    hit = roadContact(v, end, ride, city)
+  }
+  if (hit) Object.assign(v, { x: from.x, z: from.z, yaw: from.yaw })
+  return true
 }
 
 export function separate(a: Body, b: Body, size: Bounds, now: number, allowed?: (v: Body) => boolean) {

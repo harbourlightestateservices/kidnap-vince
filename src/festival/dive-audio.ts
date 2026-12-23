@@ -1,3 +1,4 @@
+import { effectsOutput } from '../audio'
 import { rollTime } from '../../shared/festival/dive-course'
 import type { FlightPose } from './dive-flight'
 
@@ -30,7 +31,7 @@ function loop(ctx: AudioContext) {
   filter.Q.value = -3
   prop.connect(volume)
   air.connect(volume)
-  volume.connect(ctx.destination)
+  volume.connect(effectsOutput(ctx))
   volume.gain.value = prop.gain.value = air.gain.value = 0
 
   const source = ctx.createBufferSource()

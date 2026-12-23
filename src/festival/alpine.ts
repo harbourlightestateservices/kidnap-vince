@@ -1,3 +1,4 @@
+import { effectsOutput } from '../audio'
 import { FreestylePad } from './freestyle'
 import { canMove, type AlpineState, type Rider } from '../../shared/festival/alpine'
 import { clamp, flight, jumps, park, runAt, water, type Run } from '../../shared/festival/alpine-course'
@@ -32,7 +33,7 @@ class Weather {
       filter.Q.value = 1.12
       const gain = (this.gain = ctx.createGain())
       gain.gain.value = 0
-      source.connect(filter).connect(gain).connect(ctx.destination)
+      source.connect(filter).connect(gain).connect(effectsOutput(ctx))
       if (r.stop === 54) {
         const motor = (this.motor = ctx.createOscillator())
         const v = ctx.createGain()

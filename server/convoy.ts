@@ -15,6 +15,9 @@ export class Convoy {
   }
   pause(ms: number) {
     if (this.parkedSince) this.parkedSince += ms
+    // An interruption can move a ride, change the driver, or leave a
+    // temporary alley destination. Rebuild from the actual return pose.
+    this.gps.reset()
   }
   start() {
     this.gps.reset()

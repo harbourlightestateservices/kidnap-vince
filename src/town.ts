@@ -2,12 +2,14 @@ import {pierXs} from '../shared/blocks'
 import {asset} from './assets'
 import {crossDistance} from '../shared/blocks'
 import * as T from 'three'
-import { box, ball, line, group, batch, tube, shade, ring, pools } from './art'
+import { box, ball, line, group, tube, shade, ring, pools } from './art'
+import { staticMesh } from './festival/static-mesh'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { pi } from '../shared/sim'
 import { roadBlocks, roadZ, spans } from '../shared/road'
-export const asphalt = 0x535962,
-  cream = 0xe4ded0,
+import { asphalt, streetFinish } from './ambience-surfaces'
+export { asphalt }
+export const cream = 0xe4ded0,
   metal = 0x28363c,
   glass = 0x344e60,
   curb = 0xc7bfb0,
@@ -28,26 +30,43 @@ export function plate(
 ) {
   const cv = document.createElement('canvas')
   cv.width = pixels
-  cv.height = Math.round((pixels * h) / w)
+  const height = Math.round((pixels * h) / w)
+  const reverse = text.replace(/[→←]/g, arrow=>arrow==='→'?'←':'→')
+  const directional = reverse!==text
+  cv.height = height*(directional?2:1)
   const c = cv.getContext('2d')!
   c.fillStyle = bg
   c.fillRect(0, 0, pixels, cv.height)
   c.fillStyle = fg
   c.textAlign = 'center'
   c.textBaseline = 'middle'
-  c.font = '900 ' + Math.floor(cv.height * 0.72) + 'px "Barlow Condensed",Arial'
-  c.fillText(text, pixels/2, cv.height * 0.465, pixels*.96)
+  c.font = '900 ' + Math.floor(height * 0.72) + 'px "Barlow Condensed",Arial'
+  c.fillText(text, pixels/2, height * 0.465, pixels*.96)
+  if (directional) c.fillText(reverse,pixels/2,height*1.465,pixels*.96)
   const map = new T.CanvasTexture(cv)
   map.colorSpace = T.SRGBColorSpace
   map.anisotropy = 4
-  const a = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map, side: T.DoubleSide }))
+  // Both directions of traffic approach these signs. Reverse the reading
+  // axis on the back, sharing the same draw and (for names) the same ink.
+  const geometry = new T.BufferGeometry(), right=w/2, top=h/2
+  const front = directional ? .5 : 0, back = directional ? .5 : 1
+  geometry.setAttribute('position',new T.Float32BufferAttribute([
+    -right,top,0, right,top,0, -right,-top,0, right,-top,0,
+    right,top,0, -right,top,0, right,-top,0, -right,-top,0,
+  ],3))
+  geometry.setAttribute('uv',new T.Float32BufferAttribute([
+    0,1, 1,1, 0,front, 1,front, 0,back, 1,back, 0,0, 1,0,
+  ],2))
+  geometry.setIndex([0,2,1,2,3,1,4,6,5,6,7,5])
+  geometry.computeVertexNormals()
+  const a = new T.Mesh(geometry,new T.MeshBasicMaterial({map}))
   parent.add(a)
   a.position.set(x, y, z)
   a.rotation.y = yaw
   return a
 }
 export function finish(g: T.Group, cast = true) {
-  batch(g)
+  staticMesh(g)
   g.traverse((o) => {
     if (o instanceof T.Mesh) {
       o.castShadow = cast
@@ -56,6 +75,7 @@ export function finish(g: T.Group, cast = true) {
   })
 }
 const surfaces = new Map<number, T.MeshStandardMaterial>()
+export const streetPaint = () => surfaces.values()
 export function paving(g: T.Object3D, color: number, x: number, y: number, z: number, w: number, d: number) {
   if (!surfaces.has(color)) {
     const c = document.createElement('canvas')
@@ -72,7 +92,9 @@ export function paving(g: T.Object3D, color: number, x: number, y: number, z: nu
     const tex = new T.CanvasTexture(c)
     tex.wrapS = tex.wrapT = T.RepeatWrapping
     tex.anisotropy = 4
-    surfaces.set(color, new T.MeshStandardMaterial({ map: tex, color, roughness: 0.97 }))
+    const paint = new T.MeshStandardMaterial({ map: tex, color, roughness: .97 })
+    if(color===asphalt)streetFinish(paint,false)
+    surfaces.set(color,paint)
   }
   const geom = new T.PlaneGeometry(w, d),
     uv = geom.getAttribute('uv')
@@ -149,7 +171,7 @@ function shop(g: T.Group, signs: T.Group, x: number, z: number, yaw: number, k: 
 }
 // Build an indexed strip following the exact same centreline as the server.
 // World-space UVs keep the asphalt grain continuous through bends.
-function strip(
+export function strip(
   g: T.Group,
   start: number,
   end: number,
@@ -171,7 +193,10 @@ function strip(
       pos.push(x, y, z)
       uv.push(x / 3, z / 3)
     }
-    if (i && !(left< -5.9 && left> -10 && crossDistance(x-.78)<8.1)) index.push(j - 2, j - 1, j, j, j - 1, j + 1)
+    // Only the raised pavement on the town side stops at a cross street.
+    // Cutting the entire carriageway here exposes the sea under both lanes.
+    const corner = right <= -6 && left >= -9.1 && crossDistance(x - .78) < 8.1
+    if (i && !corner) index.push(j - 2, j - 1, j, j, j - 1, j + 1)
   }
   geom.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
   geom.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
@@ -353,8 +378,15 @@ function coastalRoad(root: T.Group, season: number) {
     }
     const signX = start + 12,
       signZ = roadZ(signX) + 7
-    box(g, metal, signX, 1.61, signZ, 0.15, 3.22, 0.15)
-    plate(lane, names[i], signX - 0.108, 2.89, signZ, 4.07, 0.903, -pi / 2, '#125e58')
+    // The post ends at the frame, leaving both approaches unobstructed.
+    box(g, metal, signX, 1.22, signZ, .15, 2.44, .15)
+    box(g, metal, signX, .38, signZ, .27, .51, .27)
+    for(const s of [-1,1]){
+      box(g, metal, signX, 2.89+s*.492, signZ, .138,.09,4.22)
+      box(g, metal, signX, 2.89, signZ+s*2.07, .138, .934,.076)
+      box(g, cream, signX, 2.89+s*.426, signZ, .091, .04,4.06)
+    }
+    plate(lane, names[i], signX, 2.89, signZ, 4.07, .903, -pi/2, '#125e58')
     for (const b of roadBlocks.filter((q) => q.x >= start && q.x <= end)) {
       const q = group(g, b.x, 0, b.z)
       box(q, 0xfd7329, 0, 0.55, 0, b.width, 0.92, b.depth)

@@ -30,6 +30,7 @@ export class FrameBudget {
   private level = 0
   private scene = ''
   private limited = false
+  private dial = false
   private next = 0
   private previous = -1
   private fastDisplay = false
@@ -50,6 +51,7 @@ export class FrameBudget {
     return this.level >= 2
   }
   get target() {
+    if (this.dial) return 15
     return !this.scene || this.limited || this.level >= 3 ? 30 : 60
   }
 
@@ -64,7 +66,11 @@ export class FrameBudget {
     this.next = ts
   }
 
-  due(ts: number, scene: string, limited: boolean) {
+  due(ts: number, scene: string, limited: boolean, dial = false) {
+    if (this.dial !== dial) {
+      this.dial = dial
+      this.settle(ts)
+    }
     const delta = ts - this.previous
     if (limited !== this.limited) {
       this.limited = limited
@@ -92,7 +98,7 @@ export class FrameBudget {
   }
 
   record(ts: number, cost: number) {
-    if (!this.scene || ts < this.warm) return
+    if (this.dial || !this.scene || ts < this.warm) return
     if (this.start < 0) {
       this.start = ts
       this.frames = this.busy = this.work = 0

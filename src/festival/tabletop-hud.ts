@@ -1,6 +1,8 @@
 import { names } from '../../shared/data'
 import {
   distance,
+  boardNames,
+  boardRating,
   gain,
   gaps,
   touching,
@@ -12,6 +14,7 @@ import { panel, text, sparkle, type Brush, aqua, dark, cream, gold, warn } from 
 import { tau } from './sports-art'
 import { faceColor, stamp } from './tabletop-print'
 import type { Frame, Bounds, Spot } from './tabletop-room'
+import { goalLine, guideMove, readFace } from './tabletop-guide'
 
 const paper = '#102638f5',
   line = '#ffffff40',
@@ -60,9 +63,12 @@ function disc(c: Brush, x: number, y: number, r: number, color: string, outline 
 export function layout(f: Frame) {
   const { w, h } = f,
     flat = h < 413
-  const side = w / h > 1.48 && w >= 562
+  const side = flat ? w / h > 1.26 && w >= 448 : w / h > 1.48 && w >= 562
   const margin = min(18, max(6, min(w, h) * 0.019))
   const rail = min(239, w * 0.183)
+  // On a landscape phone use more of the spare horizontal space for the
+  // instructions, while fitting the camera between the two panels.
+  const info = side && flat ? min(202, w * 0.25) : rail
   const head = flat ? 49 : 56
   const roster = flat ? 49 : 64
   const status = flat ? 75 : 91
@@ -71,16 +77,21 @@ export function layout(f: Frame) {
     area = { x: w * 0.5, y: h * 0.5 + (flat ? 8 : 18), w: w * 0.953, h: h - (flat ? 94 : 166) }
   } else if (side) {
     const reserve = flat ? 0 : status - 8
-    area = { x: w * 0.5, y: (h - reserve) * 0.5, w: w - 2 * (rail + margin + 5), h: h - reserve - 2 * margin }
+    area = {
+      x: (w + info - rail) * 0.5,
+      y: (h - reserve) * 0.5,
+      w: w - info - rail - 2 * (margin + 5),
+      h: h - reserve - 2 * margin,
+    }
   } else {
     const top = head + roster + 3 * margin
     const bottom = h - status - 2.1 * margin
     area = { x: w * 0.5, y: (top + bottom) / 2, w: w * 0.978, h: max(80, bottom - top) }
   }
-  return { area, flat, side, margin, rail, head, roster, status }
+  return { area, flat, side, margin, info, rail, head, roster, status }
 }
 
-function picker(f: Frame, spots: Spot[], focus: number) {
+function picker(f: Frame, spots: Spot[], focus: number, held: boolean) {
   const {
     w,
     h,
@@ -97,13 +108,22 @@ function picker(f: Frame, spots: Spot[], focus: number) {
     y = gap + high * 0.5
   const voted = d.votes[f.me] >= 0
   plate(c, w * 0.5, y, bw, high, '#f2bb61')
-  const title = multi ? (voted ? 'VOTE CAST' : 'VOTE FOR A GAME') : 'PICK A GAME'
+  const preview = boardNames[focus]
+  const title = preview
+    ? preview.toUpperCase()
+    : multi
+      ? voted
+        ? 'VOTE CAST'
+        : 'VOTE FOR A GAME'
+      : 'PICK A GAME'
   text(c, title, w * 0.5, y - (flat ? 7 : 13), bw - 25, flat ? 21 : 36, cream)
-  const note = multi
-    ? voted
-      ? 'Change your vote until everyone picks'
-      : 'Pick your favourite · Random tiebreak'
-    : 'You vs Reese, the games librarian'
+  const note = preview
+    ? rules[preview]
+    : multi
+      ? voted
+        ? 'Change your vote until everyone picks'
+        : 'Pick your favourite · Random tiebreak'
+      : 'You vs Reese, the games librarian'
   text(c, note + '  ·  ' + time + 's', w * 0.5, y + (flat ? 11 : 17), bw - 22, flat ? 11 : 15, aqua, true)
   for (const { k, x, y, w, h, corners } of spots) {
     const mine = d.votes[f.me] === k
@@ -132,7 +152,12 @@ function picker(f: Frame, spots: Spot[], focus: number) {
     }
   }
   const noteH = flat ? 24 : 36
-  const footer = touch ? 'Tap a box to ' + (multi ? 'vote' : 'play') : 'Click a box or press 1–4'
+  const confirm = multi ? 'vote' : 'play'
+  const footer = preview
+    ? (held ? 'Release' : 'Enter') + ' to ' + confirm
+    : touch
+      ? 'Tap a box to ' + confirm
+      : 'Click a box or press 1–4'
   const width = flat ? 175 : 249
   plate(c, w * 0.5, h - gap * 0.73 - noteH * 0.5, width, noteH)
   text(c, footer, w * 0.5, h - gap * 0.73 - noteH * 0.5, width - 15, flat ? 12 : 16, cream, true)
@@ -146,7 +171,7 @@ function roster(f: Frame) {
     event: { data: d },
     me,
   } = f
-  const { side, rail, head, margin, roster, flat } = layout(f)
+  const { side, rail, info, head, margin, roster, flat } = layout(f)
   const board = d.board!
   const turn = d.phase === 'turn' ? d.turn : -1
   const first = Math.min(...d.order.map((i) => d.plays[i]))
@@ -160,15 +185,15 @@ function roster(f: Frame) {
   const progress = d.rounds
     ? 'ROUND ' + min(d.rounds, first + 1) + ' / ' + d.rounds
     : left + ' ' + (left === 1 ? noun.slice(0, -1) : noun).toUpperCase() + ' LEFT'
-  const cx = side ? margin + rail * 0.5 : w * 0.5
+  const cx = side ? margin + info * 0.5 : w * 0.5
   const top = margin + head * 0.5
-  const goal = d.clear + ' to clear  ·  ' + d.gold + ' for gold'
+  const goal = goalLine(d, me)
   if (side) {
     const hh = head + (flat ? 15 : 31)
-    plate(c, cx, margin + hh * 0.5, rail, hh, '#d9ac60')
-    text(c, board.kind.toUpperCase(), cx, margin + hh * 0.235, rail - 14, flat ? 21 : 30)
-    text(c, progress, cx, margin + hh * 0.544, rail - 12, flat ? 14 : 18, aqua)
-    text(c, goal, cx, margin + hh * 0.803, rail - 12, flat ? 11 : 13, gold, true)
+    plate(c, cx, margin + hh * 0.5, info, hh, '#d9ac60')
+    text(c, board.kind.toUpperCase(), cx, margin + hh * 0.235, info - 14, flat ? 21 : 30)
+    text(c, progress, cx, margin + hh * 0.544, info - 12, flat ? 14 : 18, aqua)
+    text(c, goal, cx, margin + hh * 0.803, info - 12, flat ? 11 : 13, gold, true)
   } else {
     const bw = min(452, w - 2 * margin)
     plate(c, cx, top, bw, head, '#d9ac60')
@@ -231,7 +256,7 @@ function roster(f: Frame) {
   }
 }
 
-function message(f: Frame) {
+export function tableMessage(f: Frame, focus: number, held: boolean, invalid: boolean) {
   const {
     event: { data: d },
     me,
@@ -262,9 +287,9 @@ function message(f: Frame) {
     const noun = d.clear === 1 ? unit(b.kind).slice(0, -1) : unit(b.kind)
     sub =
       d.points[me] >= d.gold
-        ? 'Gold earned'
+        ? 'Gold  ·  ' + boardRating(d, me) + '/100'
         : d.points[me] >= d.clear
-          ? 'Cleared'
+          ? 'Cleared  ·  ' + boardRating(d, me) + '/100'
           : d.clear + ' ' + noun + ' to clear'
   } else if (d.phase === 'show' && last) {
     const noun = unit(b.kind)
@@ -288,22 +313,41 @@ function message(f: Frame) {
           ? !b.edges.includes(-1)
           : false
     sub = tip
+    if (b.kind === 'Match Catch' && b.first >= 0 && b.second >= 0) {
+      const first = readFace(b, b.first),
+        second = readFace(b, b.second)
+      if (first && second)
+        sub = last.points ? 'Matched the ' + first : 'Remember the ' + first + ' and ' + second
+    }
     tip = done ? 'Final scores' : next === me ? 'You’re up next' : name(d, next) + ' goes next'
   } else if (mine) {
+    const preview = guideMove(d, focus)
+    if (preview)
+      return {
+        ...preview,
+        sub: held ? 'Release to play · Slide off to cancel' : 'Enter to play · Q / E to browse',
+      }
+    if (held)
+      return {
+        risk: false,
+        title: 'Choose a move',
+        tip: 'Lift here to cancel',
+        sub: 'Slide onto the board to preview',
+      }
     const tap = touch ? 'Tap' : 'Click'
     switch (b.kind) {
       case 'Pearl Cove':
         tip = b.pearls.some((n, k) => n > 0 && distance(b.size, k, b.pawns[d.turn]) === 1)
-          ? tap + ' a gold raft' + (touch ? '' : ' or use the arrows')
+          ? tap + ' a gold raft' + (touch ? ' · Hold to preview' : ' or use the arrows')
           : 'The tide gives you a lift · Pick a gold raft'
         sub = rules[b.kind]
         break
       case 'Star Stack':
-        tip = tap + ' a column' + (touch ? ' to drop your chip' : ' or press 1–6')
+        tip = tap + ' a column' + (touch ? ' · Hold to preview' : ' · 1–6 to drop · Arrows to preview')
         sub = rules[b.kind]
         break
       case 'Lantern Lane':
-        tip = touch ? 'Tap a dotted road' : 'Click a dotted road or use arrows + Enter'
+        tip = touch ? 'Tap a dotted road · Hold to preview' : 'Click a dotted road or use arrows + Enter'
         sub = rules[b.kind]
         break
       case 'Match Catch':
@@ -312,15 +356,27 @@ function message(f: Frame) {
             ? touch
               ? 'Tap a face-down tile'
               : 'Click a tile or use arrows + Enter'
-            : 'Find its twin'
+            : 'Find the ' + (readFace(b, b.first) ?? 'matching tile')
         sub = rules[b.kind]
         break
     }
+    if (invalid) {
+      title = 'Try again'
+      tip = {
+        'Pearl Cove': 'Choose a raft with a gold ring',
+        'Star Stack': 'Choose a column with space',
+        'Lantern Lane': 'Choose a dotted road',
+        'Match Catch': 'Choose a face-down tile',
+      }[b.kind]
+    }
+  } else if (b.kind === 'Match Catch' && b.first >= 0) {
+    const face = readFace(b, b.first)
+    if (face) tip = 'Remember the ' + face
   }
-  return { title, tip, sub }
+  return { title, tip, sub, risk: invalid }
 }
 
-function cue(f: Frame) {
+function cue(f: Frame, focus: number, held: boolean, invalid: boolean) {
   const {
     w,
     h,
@@ -328,18 +384,18 @@ function cue(f: Frame) {
     event: { data: d },
     me,
   } = f
-  const { side, flat, rail, margin, status, head } = layout(f)
+  const { side, flat, info, margin, status, head } = layout(f)
   const compact = side && flat
-  const bodyW = compact ? rail : min(w - 2 * margin, 456)
+  const bodyW = compact ? info : min(w - 2 * margin, 456)
   const bodyH = compact ? min(146, h - head - margin * 4 - 18) : status
   const x = compact ? margin + bodyW * 0.5 : w * 0.5,
     y = compact ? head + 24 + margin * 2 + bodyH * 0.5 : h - margin - bodyH * 0.5
-  const { title, tip, sub } = message(f)
+  const { title, tip, sub, risk } = tableMessage(f, focus, held, invalid)
   const seconds = Math.max(0, Math.ceil((d.until - f.time) / 1000))
   const live = d.phase === 'turn'
-  const highlight = d.turn === me || d.phase === 'end' ? gold : cream
+  const highlight = risk ? warn : d.turn === me || d.phase === 'end' ? gold : cream
   const dial = live ? (seconds <= 2 ? warn : d.turn === me ? aqua : gold) : highlight
-  plate(c, x, y, bodyW, bodyH, d.turn === me ? gold : line)
+  plate(c, x, y, bodyW, bodyH, d.turn === me ? highlight : line)
   const bw = bodyW - 16
   const textX = compact ? x : x - (live ? 16 : 0)
   const time = compact && live ? '  ·  ' + seconds + 's' : ''
@@ -374,15 +430,15 @@ function cue(f: Frame) {
       text(c, str.slice(0, cut), x, cy - 8, bw, 13, color, true)
       text(c, str.slice(cut + 1), x, cy + 8, bw, 13, color, true)
     }
-    lines(tip, y - bodyH * 0.026, aqua)
+    lines(tip, y - bodyH * 0.026, risk ? warn : aqua)
     lines(sub, y + bodyH * 0.263, cream)
   } else {
-    text(c, tip, x, y + bodyH * 0.036, bw, 17, aqua, true)
+    text(c, tip, x, y + bodyH * 0.036, bw, 17, risk ? warn : aqua, true)
     text(c, sub, x, y + bodyH * 0.291, bw, 14, cream, true)
   }
 }
 
-export function hud(f: Frame, spots: Spot[], focus: number, previous?: Spot) {
+export function hud(f: Frame, spots: Spot[], focus: number, previous?: Spot, held = false, invalid = false) {
   const {
     ctx: c,
     event: { data: d },
@@ -395,18 +451,35 @@ export function hud(f: Frame, spots: Spot[], focus: number, previous?: Spot) {
   c.fillStyle = light
   c.fillRect(0, 0, f.w, f.h)
   if (!b) {
-    picker(f, spots, focus)
+    picker(f, spots, focus, held)
     return
   }
   if (d.turn === f.me)
     for (const { k, x, y, w, h } of spots) {
       const hot = k === focus
+      // Draw the column outline behind its score. In portrait the top
+      // edge runs directly through the points badge.
+      if (hot) {
+        c.strokeStyle = cream
+        c.lineWidth = 3
+        c.beginPath()
+        c.roundRect(x - w * 0.428, y - h * 0.446, w * 0.856, h * 0.892, min(12, w * 0.163))
+        c.stroke()
+      }
       if (b.kind === 'Star Stack') {
         const value = gain(b, k, d.turn).points
         const size = min(w * 0.325, 25),
           cy = y - h * 0.5 + w * 0.389
         disc(c, x, cy, size, hot ? cream : value ? gold : dark, value ? dark : '#9a8cce')
-        text(c, value ? '+' + value : '▼', x, cy, size * 1.6, size * 1.06, hot || value ? dark : cream)
+        text(
+          c,
+          value ? '+' + value : f.touch ? '▼' : String(k + 1),
+          x,
+          cy,
+          size * 1.6,
+          size * 1.06,
+          hot || value ? dark : cream,
+        )
       }
       if (b.kind === 'Lantern Lane') {
         const claims = touching(b, k).filter((lot) => gaps(b, lot) === 1).length
@@ -415,13 +488,6 @@ export function hud(f: Frame, spots: Spot[], focus: number, previous?: Spot) {
           disc(c, x, y, r, gold)
           text(c, '+' + claims, x, y, r * 1.58, r * 1.08, dark)
         }
-      }
-      if (hot) {
-        c.strokeStyle = cream
-        c.lineWidth = 3
-        c.beginPath()
-        c.roundRect(x - w * 0.428, y - h * 0.446, w * 0.856, h * 0.892, min(12, w * 0.163))
-        c.stroke()
       }
     }
   const last = d.last
@@ -441,5 +507,5 @@ export function hud(f: Frame, spots: Spot[], focus: number, previous?: Spot) {
     }
   }
   roster(f)
-  cue(f)
+  cue(f, focus, held, invalid)
 }

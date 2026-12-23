@@ -14,7 +14,7 @@ export interface Ring {
   angle: number
   helpers: number
   difficulty: number
-  last?: 'hit' | 'miss'
+  last?: 'hit' | 'miss' | 'retry'
 }
 export const ringInput = (r: Ring) => (r.kind === 'talk' ? 'say:' : 'ring:') + r.id + ':' + r.turn
 export const inArc = (r: Ring, now: number) => Math.abs(now - r.center) <= r.half

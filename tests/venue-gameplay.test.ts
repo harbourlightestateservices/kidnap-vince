@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Group, Vector3 } from 'three'
 import { Game } from '../server/game'
 import { names } from '../shared/data'
-import { eye, station, stopX, type Input } from '../shared/sim'
+import { angle, eye, station, stopX, type Input } from '../shared/sim'
 import {
   bullPush,
   laserTrace,
@@ -10,11 +10,16 @@ import {
   axeCount,
   axePitch,
   axePreview,
+  targetZ,
   throwZ,
   targetHeight,
+  voyage,
+  sailingMs,
+  activityAction,
 } from '../shared/activities'
 import { tossFrame, castFrame, castPoint, castPitch, castLaunchMs } from '../src/activityMotion'
 import { showAxes } from '../src/axes'
+import { school, fishRun, rodBearing } from '../shared/charter'
 
 function play(stop: number, count = 6, seed = 19) {
   const game = new Game(seed)
@@ -62,6 +67,93 @@ function play(stop: number, count = 6, seed = 19) {
 }
 
 describe('Timber Lanes', () => {
+  it('keeps the axe when the thrower accidentally looks behind the lane', () => {
+    const { input, p, run, me } = play(4, 1)
+    input({ use: 'throw', yaw: 0, pitch: 0 })
+    expect(p.tries).toBe(0)
+    expect(p.throws).toBeUndefined()
+    input({ use: 'throw', yaw: Math.PI, pitch: axePitch(1.65) })
+    run(950)
+    expect(me.score).toBe(10)
+  })
+
+  it('lets the stand-in settle its throw instead of spending a late player’s axe on takeover', () => {
+    const { input, p, run, game, s } = play(4, 2)
+    s.skill = 1
+    run(9000)
+    input({ yaw: 0, pitch: -0.8 })
+    game.drop(names[0])
+    run(300)
+    expect(p.tries).toBe(0)
+    run(1400)
+    expect(p.tries).toBe(1)
+    expect(p.throws![0].points).toBeGreaterThan(0)
+  })
+
+  it('keeps stance inside a single lane and lets a novice shorten the arc by stepping up', () => {
+    const { p, w, run, input, me } = play(4, 1)
+    const lane = station(w, 0).x
+    const normal = axePreview(p, lane, 0)
+    run(2600, () => ({ go: 1, steer: 1 }))
+    expect(p.x).toBeLessThan(lane - 0.25)
+    expect(p.x).toBeGreaterThanOrEqual(lane - 0.48)
+    expect(p.z).toBeGreaterThan(throwZ + 1)
+    expect(p.z).toBeLessThanOrEqual(-16.23)
+    run(550, () => ({}))
+    const yaw = Math.atan2(lane - p.x, p.z - targetZ)
+    const pitch = axePitch(1.65, Math.hypot(lane - p.x, targetZ - p.z))
+    const shot = axePreview({ ...p, yaw, pitch }, lane, 3.15)
+    expect(shot.flight).toBeLessThan(normal.flight - 0.07)
+    input({ use: 'throw', yaw, pitch })
+    run(1000)
+    expect(me.score).toBe(10)
+    run(3500, () => ({ go: -1, steer: -1 }))
+    expect(p.z).toBeLessThan(throwZ - 0.5)
+    expect(p.z).toBeGreaterThan(-20)
+    expect(p.x).toBeGreaterThan(lane + 0.25)
+    expect(p.x).toBeLessThanOrEqual(lane + 0.48)
+  })
+
+  it('carries the release velocity into the flight and holds its origin when the thrower moves', () => {
+    const { p, w, game, input, run } = play(4, 1)
+    const lane = station(w, 0).x
+    run(500)
+    run(200, () => ({ steer: -1, go: 0.7 }))
+    const t = (game.now - w.goal) / 1000
+    const still = axePreview({ ...p, axeStep: undefined }, lane, t)
+    const shot = axePreview(p, lane, t)
+    expect(shot.flight).toBeLessThan(still.flight)
+    expect(shot.dx).toBeGreaterThan(still.dx + 0.16)
+    input({ use: 'throw' })
+    expect(p.throws?.[0]).toMatchObject(shot)
+    const target = new Group()
+    target.position.set(lane, 1.65, targetZ)
+    showAxes(target, p, t + 0.28)
+    const mark = target.children[0].getWorldPosition(new Vector3())
+    run(400, () => ({ steer: 1, go: -1 }))
+    showAxes(target, p, t + 0.28)
+    expect(target.children[0].getWorldPosition(new Vector3()).distanceTo(mark)).toBeLessThan(1e-6)
+  })
+
+  it('drops a wide throw off the backing without awarding points or moving with the target', () => {
+    const { p, input, run, me } = play(4, 1)
+    const target = new Group()
+    target.position.set(p.x, 1.65, targetZ)
+    input({ yaw: Math.PI, pitch: axePitch(2.88), use: 'throw' })
+    const hit = p.throws![0]
+    run(1200)
+    expect(me.score).toBe(0)
+    showAxes(target, p, hit.landing + 0.21)
+    const blade = target.children[0]
+    expect(blade.visible).toBe(true)
+    const a = blade.getWorldPosition(new Vector3())
+    expect(a.z).toBeLessThan(targetZ)
+    showAxes(target, p, hit.landing + 0.42)
+    expect(blade.getWorldPosition(new Vector3()).y).toBeLessThan(a.y - 0.1)
+    showAxes(target, p, hit.landing + 1.2)
+    expect(blade.visible).toBe(false)
+  })
+
   it('puts every participant on their own throw line even when checking in at an angle', () => {
     const { w } = play(4)
     for (const [i, p] of w.people.entries()) {
@@ -120,6 +212,100 @@ describe('Timber Lanes', () => {
 })
 
 describe('Signal Laser Club', () => {
+  it('starts a new sighting after an NPC gives control back to a person', () => {
+    const { w, p, game, street, s } = play(2, 2)
+    s.skill = 2
+    const x = stopX(2) - 15
+    game.now = w.goal + 2300
+    Object.assign(p, { x, z: -18, yaw: Math.PI, pitch: -0.06, until: game.now + 950 })
+    Object.assign(w.people[1], { x, z: -11 })
+    const frame = (bot: boolean) => {
+      game.now += 50
+      street.outing.tick(0, 0.05, bot, { seq: 0, steer: 0, go: 0, yaw: p.yaw, pitch: p.pitch })
+    }
+    for (let n = 0; n < 14; n++) frame(true)
+    for (let n = 0; n < 30; n++) frame(false)
+    expect(p.tries).toBe(0)
+    frame(true)
+    expect(p.tries).toBe(0)
+    for (let n = 0; n < 6; n++) frame(true)
+    expect(p.tries).toBe(1)
+  })
+
+  it.each([0, 1, 2])('turns at a bounded speed and waits to acquire fresh targets at skill %i', (skill) => {
+    const { w, p, game, street, s } = play(2, 2)
+    s.skill = skill
+    const x = stopX(2) - 15
+    const u = { go: 0, steer: 0, seq: 0, yaw: 0, pitch: 0 }
+    game.now = w.goal + 2300
+    Object.assign(p, { x, z: -18, yaw: 0 })
+    Object.assign(w.people[1], { x, z: -11 })
+    const frame = () => {
+      game.now += 50
+      const previous = p.yaw
+      street.outing.tick(0, 0.05, true, u)
+      expect(Math.abs(angle(p.yaw - previous))).toBeLessThanOrEqual(0.29)
+    }
+    frame()
+    expect(p.tries).toBe(0)
+    p.yaw = Math.PI
+    frame()
+    frame()
+    expect(p.tries).toBe(0)
+    for (let n = 0; n < 25 && !p.tries; n++) frame()
+    expect(p.tries).toBe(1)
+  })
+
+  it('holds NPC fire when the only visible opponent is behind a shield', () => {
+    const { w, p, game, street, s } = play(2, 3)
+    s.skill = 2
+    const x = stopX(2)
+    game.now = w.goal + 2350
+    Object.assign(p, { x, z: -21, yaw: Math.PI })
+    Object.assign(w.people[1], { x, z: -17, extra: game.now + 1400 })
+    Object.assign(w.people[2], { x, z: -14 })
+    for (let n = 0; n < 18; n++) {
+      game.now += 50
+      Object.assign(p, { x, z: -21 })
+      street.outing.tick(0, 0.05, true, { go: 0, steer: 0, seq: 0, yaw: 0, pitch: 0 })
+    }
+    expect(p.tries).toBe(0)
+    expect(Math.abs(angle(p.yaw - Math.PI))).toBeLessThan(0.24)
+  })
+
+  it('remembers the incoming direction and shows a clean streak without extra points', () => {
+    const { w, p, me, input, run } = play(2, 3)
+    run(3100)
+    Object.assign(p, { x: stopX(2), z: -17 })
+    Object.assign(w.people[1], { x: p.x + 4, z: -17 })
+    Object.assign(w.people[2], { x: p.x - 4, z: -17 })
+    input({ yaw: Math.PI / 2, pitch: -0.1, use: 'fire' })
+    run(450)
+    input({ yaw: -Math.PI / 2, pitch: -0.1, use: 'fire' })
+    expect(me.score).toBe(2)
+    expect(p.progress).toBe(2)
+    p.z += 3
+    expect(w.people[1].angle).toBeCloseTo(-Math.PI / 2)
+    run(450)
+    input({ yaw: Math.PI / 2, pitch: 0.84, use: 'fire' })
+    expect(me.score).toBe(2)
+    expect(p.progress).toBe(0)
+  })
+
+  it.each([
+    [0.8, -0.08, 'Aim left'],
+    [-0.8, -0.08, 'Aim right'],
+    [0, 0.09, 'Aim lower'],
+  ] as const)('coaches a near miss at offset %f and pitch %f', (offset, pitch, expected) => {
+    const { w, p, me, input, run } = play(2, 2)
+    run(3100)
+    Object.assign(p, { x: stopX(2) - 15, z: -18 })
+    Object.assign(w.people[1], { x: p.x + offset, z: -12 })
+    input({ yaw: Math.PI, pitch, use: 'fire' })
+    expect(me.score).toBe(0)
+    expect(p.tag).toBe(expected)
+  })
+
   it('stops at the visible face of cover and keeps a miss out of the score', () => {
     const { p, w, me, input, run } = play(2, 2)
     run(3100)
@@ -200,6 +386,119 @@ describe('Signal Laser Club', () => {
 })
 
 describe('Gull Point Charters', () => {
+  it('accepts a fresh cast exactly when recovery ends, even after a premature tap', () => {
+    const { game, run, input, p } = play(6, 1)
+    run(8400)
+    input({ use: 'cast' })
+    const timeout = game.now + 7600
+    while (p.work && game.now < timeout) game.advance(game.now + 50)
+    expect(p.work).toBe(0)
+    const ready = p.until
+    while (game.now < ready - 25) game.advance(Math.min(game.now + 50, ready - 25))
+    input({ use: 'cast' })
+    expect(p.tries).toBe(1)
+    game.advance(ready)
+    input({ use: 'cast' })
+    expect(p.tries).toBe(2)
+  })
+
+  it('starts the return at lines-in without a negative departure countdown', () => {
+    const { w, p, game, run, input } = play(6, 1)
+    run(w.limit - sailingMs - game.now - 2450)
+    input({ use: 'cast' })
+    expect(p.tries).toBe(0) // Even an instant shoal bite cannot be landed in time.
+    expect(voyage(w, game.now)).toMatchObject({ lineMs: 2450, fishing: true, casting: false })
+    run(2450)
+    expect(voyage(w, game.now)).toMatchObject({ lineMs: 0, fishing: false, returning: true })
+  })
+
+  it('still lets a hooked fish be landed just before the return', () => {
+    const { w, p, game, run, input, me } = play(6, 1)
+    run(w.limit - sailingMs - game.now - 6500)
+    input({ use: 'cast', pitch: -0.46 })
+    expect(p.tries).toBe(1)
+    // Use a particular bite time to test a fight across the last-cast cutoff.
+    p.until = w.limit - sailingMs - 4050
+    run(6500, () => ({ hold: p.energy < 0.58 }))
+    expect(me.secondary).toBe(1)
+    expect(p.carry).toBe(-1)
+    expect(p.line).toBeUndefined()
+  })
+
+  it('gives a well placed cast into moving fish a quicker bite at the same weight', () => {
+    const land = (near: boolean) => {
+      const { p, game, w, input, run } = play(6, 1)
+      run(9150)
+      const shoal = school((game.now - w.goal) / 1000)
+      input({ use: 'cast', pitch: (shoal.range - 11) / 14, yaw: shoal.yaw + (near ? 0 : 0.53) })
+      return { wait: p.until - game.now, weight: p.progress, stop: p.line?.school }
+    }
+    const good = land(true),
+      wide = land(false)
+    expect(good.stop).toBe(true)
+    expect(wide.stop).toBe(false)
+    expect(good.wait).toBeGreaterThan(1300)
+    expect(good.wait).toBeLessThan(wide.wait - 450)
+    expect(good.weight).toBe(wide.weight)
+  })
+
+  it('moves the float with the hooked fish and preserves the line through a patrol', () => {
+    const { p, game, street, w, input, run } = play(6, 1)
+    run(8500)
+    input({ use: 'cast', pitch: 0.23, yaw: Math.PI })
+    run(p.until - game.now + 780, () => ({ hold: p.energy < 0.57, steer: 0.7 }))
+    const runNow = fishRun(p, game.now)
+    const cast = castFrame(p, game.now)
+    const mark = castPoint(p, { x: p.x, y: 2, z: p.z }, cast)
+    expect(Math.abs(mark.x - p.x)).toBeGreaterThan(0.3)
+    expect(Math.atan2(mark.x - p.x, p.z - mark.z)).toBeCloseTo(runNow.yaw, 4)
+    expect(Math.abs(angle(rodBearing(p) - p.yaw))).toBeGreaterThan(0.05)
+    const line = structuredClone(p.line)
+    street.raid.begin()
+    w.raid!.until = game.now + 100
+    for (let k = 0; k < 600 && w.raid; k++) game.advance(game.now + 50)
+    expect(w.step).toBe('activity')
+    expect(p.line).toEqual(line)
+    expect(fishRun(p, game.now)).toEqual(runNow)
+    expect(castFrame(p, game.now)).toEqual(cast)
+  })
+
+  it.each([-0.48, -0.21, 0.21])(
+    'rewards tracking a fish at pitch %f while preserving a one-button catch',
+    (pitch) => {
+      function landed(mode: 'follow' | 'still' | 'away') {
+        const { p, game, input, run, me } = play(6, 1)
+        run(8400)
+        input({ use: 'cast', pitch, yaw: Math.PI })
+        const bite = p.until
+        for (let n = 0; n < 310 && !me.score && p.work; n++) {
+          const fish = fishRun(p, game.now)
+          const yaw = mode === 'follow' ? fish.yaw : mode === 'away' ? Math.PI + 0.32 : Math.PI
+          run(50, () => ({ hold: p.energy < 0.58, yaw }))
+        }
+        expect(me.score).toBe(p.progress)
+        expect(me.secondary).toBe(1)
+        return game.now - bite
+      }
+      const fast = landed('follow'),
+        basic = landed('still')
+      expect(fast).toBeLessThan(basic - 100)
+      expect(basic).toBeLessThan(landed('away'))
+    },
+  )
+
+  it('distinguishes too much tension from too much slack', () => {
+    for (const hold of [true, false]) {
+      const { p, input, run, me } = play(6, 1)
+      run(8400)
+      input({ use: 'cast', pitch: 0.23 })
+      run(6900, () => ({ hold }))
+      expect(me.score).toBe(0)
+      expect(p.work).toBe(0)
+      expect(p.tag).toContain(hold ? 'Snapped' : 'Slack')
+    }
+  })
+
   it('keeps the short, standard and deep cast spot visible from a phone or desktop', () => {
     const { p } = play(6, 1)
     for (const aim of [-1.24, -0.49, -0.25, 0.18, 0.31, 1.24]) {
@@ -258,8 +557,70 @@ describe('Gull Point Charters', () => {
 })
 
 describe('The Bucking Cod', () => {
+  it('shows when grip is refilling and explains why holding again too soon pauses recovery', () => {
+    const { run, w, p } = play(8, 1)
+    run(2650, () => ({ hold: true }))
+    expect(activityAction(w, 0)?.label).toBe('Release grip')
+    run(500, () => ({ hold: false }))
+    expect(activityAction(w, 0)?.label).toBe('Recovering…')
+    const charge = p.extra
+    run(250, () => ({ hold: true }))
+    expect(p.extra).toBe(charge)
+    expect(activityAction(w, 0)?.label).toBe('Release grip')
+    run(1450, () => ({ hold: false, steer: Math.max(-1, Math.min(1, -p.angle / 1.88 - p.energy * 2.8)) }))
+    expect(activityAction(w, 0)?.label).toBe('Hold grip')
+  })
+
   const centre = (p: { angle: number; energy: number }) =>
     Math.max(-1, Math.min(1, -p.angle / 1.88 - p.energy * 2.8))
+
+  it('shifts rider weight progressively instead of reversing a full lean in one tick', () => {
+    const { p, run } = play(8, 1)
+    run(100, () => ({ steer: 1 }))
+    expect(p.work).toBeGreaterThan(0.5)
+    expect(p.work).toBeLessThan(0.95)
+    run(50, () => ({ steer: -1 }))
+    expect(Math.abs(p.work)).toBeLessThan(0.4)
+    run(230, () => ({ steer: -1 }))
+    expect(p.work).toBeLessThan(-0.8)
+  })
+
+  it('lets riders meet the pitching bull with their weight and save grip without adding points', () => {
+    const measure = (go: number) => {
+      const { p, run, me } = play(8, 1)
+      run(4950, () => ({ steer: centre(p) }))
+      run(1250, () => ({ steer: centre(p), go, hold: true }))
+      expect(p.tries).toBe(0)
+      expect(me.score).toBe(62)
+      return { grip: p.extra, pitch: p.saddle?.posture, force: Math.abs(p.angle), balance: me.secondary }
+    }
+    const right = measure(1),
+      neutral = measure(0),
+      wrong = measure(-1)
+    expect(right.pitch).toBeGreaterThan(0.9)
+    expect(wrong.pitch).toBeLessThan(-0.9)
+    expect(right.grip).toBeGreaterThan(neutral.grip + 0.05)
+    expect(neutral.grip).toBeGreaterThan(wrong.grip + 0.05)
+    expect(right.force).toBeLessThan(wrong.force)
+    expect(right.balance).toBeGreaterThan(wrong.balance)
+  })
+
+  it('preserves a balanced streak through a raid and clears it when the rider falls', () => {
+    const { p, game, run, street, w } = play(8, 1)
+    run(6250, () => ({ steer: centre(p), go: 1 }))
+    expect(p.saddle?.centred).toBeGreaterThan(5)
+    const before = structuredClone(p.saddle)
+    street.raid.begin()
+    w.raid!.until = game.now + 100
+    for (let k = 0; k < 100 && w.raid; k++) game.advance(game.now + 50)
+    expect(p.saddle).toEqual(before)
+    for (let n = 0; !p.finish && n < 60; n++) run(50, () => ({ steer: 1 }))
+    expect(p.finish).toBe(1)
+    expect(p.saddle?.centred).toBe(0)
+    expect(p.saddle?.posture).toBe(0)
+    expect(p.saddle?.longest).toBeGreaterThan(6)
+  })
+
   it('gives riders a readable opening sway and still throws an idle rider', () => {
     const { p, run, me } = play(8, 1)
     run(2150)
@@ -337,6 +698,22 @@ describe('Venue resolution', () => {
 })
 
 describe('Full AI rounds', () => {
+  it.each([40, 50, 80])(
+    'keeps a two-rider showdown competitive at every skill level with %i ms steps',
+    (step) => {
+      const times = [0, 1, 2].map((skill) => {
+        const { game, w, s } = play(8, 2, 37)
+        s.skill = skill
+        s.players.forEach((q) => (q.online = false))
+        for (let n = 0; n < 66000 && w.step === 'activity'; n += step) game.advance(game.now + step)
+        expect(w.step).toBe('places')
+        return s.players[0].score + s.players[1].score
+      })
+      expect(times[1] - times[0]).toBeGreaterThan(25)
+      expect(times[2] - times[1]).toBeGreaterThan(25)
+    },
+  )
+
   it.each([2, 4, 6, 8])('finishes, ranks the actual score and raises the challenge at stop %i', (stop) => {
     const outcomes = [0, 1, 2].map((skill) => {
       const { w, s, run } = play(stop, 6, 37)
@@ -357,6 +734,22 @@ describe('Full AI rounds', () => {
 })
 
 describe('Opening actions', () => {
+  it.each([['fire', 2], ['throw', 4]] as const)(
+    'an early %s attempt never postpones the first legal shot',
+    (use, stop) => {
+      const { game, p, input, run } = play(stop, 2)
+      run(stop === 2 ? 3200 : 400)
+      input({ use })
+      const ready = p.until
+      while (game.now < ready - 25) game.advance(Math.min(game.now + 50, ready - 25))
+      input({ use })
+      expect(p.tries).toBe(1)
+      game.advance(ready)
+      input({ use })
+      expect(p.tries).toBe(2)
+    },
+  )
+
   it('accepts the last player’s first axe as soon as check-in closes', () => {
     const { w, p, input, run, street } = play(4, 1)
     const start = station(w, 0)

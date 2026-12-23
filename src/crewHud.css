@@ -477,8 +477,14 @@
 #fp #contents :is(#satchel,button){touch-action:pan-y}
 #fp #satchel{display:grid;gap:6px;font-size:12px}
 #fp #satchel:empty{display:none}
+#fp #satchel [data-role^="pizza:"]{border-color:#eeb367}
+#fp #cleanLeg{color:#adead6;font-weight:700;line-height:1.35}
 @media(max-height:470px){#fp #contents{top:6px;max-height:calc(100dvh - 12px)}}
 
 #fp #satchel .donate{display:flex;gap:5px;flex-wrap:wrap}
 #fp #satchel .donate button{font-size:12.5px;font-weight:800;display:inline-flex;width:auto;flex:1 1 106px;justify-content:center;align-items:center;min-height:42px}
-#fp #satchel [data-role^="stow:"]{border-color:#6ee3cc}
+#fp #inHand:not([hidden]) {display:grid;gap:5px;border-bottom:1px solid #486276;padding-bottom:9px}
+#fp #contents #curbside:not([hidden]),#fp #inHand [data-role="item"] {background:#165452;border-color:#6ee3cc;min-height:44px}
+#fp #inHand [data-role^="stow:"] {min-height:44px}
+#fp #inHand strong {color:#88ffe9}
+#fp #contents :is(#inHand, #curbside)[hidden] {display:none}

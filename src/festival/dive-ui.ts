@@ -1,4 +1,5 @@
 import { active, colors, names } from '../../shared/data'
+import { intox } from '../../shared/buzz'
 import {
   airRadius,
   clearance,
@@ -10,7 +11,17 @@ import {
   type Wave,
   type Zone,
 } from '../../shared/festival/dive-course'
-import { readyAt, type Diver } from '../../shared/festival/dive'
+import {
+  flareOpen,
+  flareClose,
+  flareTarget,
+  flareTolerance,
+  landingCall,
+  projectDiver,
+  readyAt,
+  skimCredit,
+  type Diver,
+} from '../../shared/festival/dive'
 import { escapeRoute } from './dive-flight'
 import type { Box, Flight, FlightScene } from './dive-scene'
 
@@ -22,7 +33,7 @@ const ink = '#102539',
   red = '#ff745d'
 const clamp = (x: number, a = 0, b = 1) => max(a, min(b, x))
 type Brush = CanvasRenderingContext2D
-export type Steering = { x: number; z: number; goal?: { x: number; z: number } }
+export type Steering = { x: number; z: number; goal?: { x: number; z: number }; braking?: boolean }
 const titles = {
   plane: 'STUNT PLANES',
   balloon: 'BALLOONS',
@@ -34,6 +45,10 @@ const titles = {
 export function stickAt(l: Box, f: Flight) {
   const r = l.buttonRadius
   return { x: f.w - l.rollX, y: l.rollY, r }
+}
+export function brakeAt(l: Box) {
+  const r = max(23, l.buttonRadius * 0.74)
+  return { x: l.rollX, y: l.rollY - l.buttonRadius - r - 16, r }
 }
 export function jumpAt(f: Flight) {
   return {
@@ -189,6 +204,34 @@ function radar(f: Flight, scene: FlightScene, w: Wave | undefined, aim: Steering
     disc(c, v.x, v.y, size * 0.56, colors[i], ink, 1.1)
   }
   const p = plot(player.x, player.z)
+  if (!aim.goal && f.me === scene.actor && w && t >= w.open && hypot(aim.x, aim.z) > 0.08) {
+    // The dotted line extrapolates held steering for half a second, or to
+    // the actual crossing if closer. Tapped destinations use a solid line.
+    const guest = f.s.world?.people[f.me]
+    const next = projectDiver(
+      player,
+      aim.x,
+      aim.z,
+      t,
+      min(504, w.at - t),
+      f.event.edges[f.me] || 0,
+      guest ? intox(guest) : 0,
+      !!aim.braking,
+      f.me,
+    )
+    const q = plot(next.x, next.z)
+    const color = clearance(w, next.x, next.z) < 0 ? red : mint
+    c.save()
+    c.setLineDash([2, 3])
+    c.strokeStyle = cream
+    c.lineWidth = 1.7
+    c.beginPath()
+    c.moveTo(p.x, p.y)
+    c.lineTo(q.x, q.y)
+    c.stroke()
+    c.restore()
+    disc(c, q.x, q.y, 3.7, color, ink, 1.4)
+  }
   if (aim.goal) {
     const q = plot(aim.goal.x, aim.goal.z)
     c.strokeStyle = cream
@@ -252,6 +295,7 @@ function guidance(f: Flight, scene: FlightScene, w: Wave | undefined) {
   const l = scene.frame,
     p = d.crew[scene.actor]
   const wait = !w || t < w.open
+  const skim = p.skim !== undefined && t - p.skim < 720 && !wait && w.at - t > 960
   const eye = w?.kind === 'eye',
     inside = w && safeInside(w.kind)
   const hit = p.hit > 0 && t - p.hit < 807
@@ -262,20 +306,22 @@ function guidance(f: Flight, scene: FlightScene, w: Wave | undefined) {
     r = min(h * 0.353, 23)
   const y = gap + h * 0.5
   const center = x - r - 6
-  const title = wait ? 'FREE FALL' : hit ? 'VEST SAVED YOU' : titles[w.kind]
+  const title = wait ? 'FREE FALL' : hit ? 'VEST SAVED YOU' : skim ? 'CLOSE ROLL!' : titles[w.kind]
   const detail = wait
     ? 'Stay clear of red'
     : hit
       ? 'Next hit knocks you out'
-      : eye
-        ? 'Get closest to centre'
-        : danger
-          ? inside
-            ? 'Fly into the ring'
-            : 'Follow the arrow'
-          : inside
-            ? 'Hold inside the ring'
-            : 'Path clear'
+      : skim
+        ? 'Roll ready ' + (skimCredit / 1000).toFixed(2) + ' s sooner'
+        : eye
+          ? 'Get closest to centre'
+          : danger
+            ? inside
+              ? 'Fly into the ring'
+              : 'Follow the arrow'
+            : inside
+              ? 'Hold inside the ring'
+              : 'Path clear'
   const labelW = width - 2 * r - 23
   plate(c, left, gap, width, h, 12, '#0a2239ec', ink, 1.4)
   text(c, title, center, gap + h * 0.302, min(26, h * 0.453), color, labelW)
@@ -374,6 +420,20 @@ function controls(f: Flight, scene: FlightScene, aim: Steering) {
       disc(c, pad.x + 0.567 * r * aim.x, pad.y + 0.567 * r * aim.z, r * 0.391, mint, ink)
     }
     const edge = f.event.edges[me] || 0
+    const slow = brakeAt(l)
+    const held = aim.braking || p.braking
+    disc(c, slow.x, slow.y, slow.r, held ? mint : '#18344aec', held ? ink : cream, 2)
+    text(c, 'BRAKE', slow.x, slow.y - slow.r * 0.18, slow.r * 0.49, held ? ink : cream, slow.r * 1.72)
+    text(
+      c,
+      touch ? 'Hold' : 'Hold E',
+      slow.x,
+      slow.y + slow.r * 0.36,
+      slow.r * 0.36,
+      held ? ink : mint,
+      slow.r * 1.53,
+      true,
+    )
     const wait = max(0, readyAt(p, edge) - t),
       fraction = 1 - wait / (recharge - 280 * edge)
     disc(c, x, y + 2, r, ink, ink, 3)
@@ -412,7 +472,7 @@ function controls(f: Flight, scene: FlightScene, aim: Steering) {
     )
     text(
       c,
-      touch ? 'Drag or tap radar' : 'WASD or click to steer',
+      p.braking ? 'Braking · fine steering' : touch ? 'Drag or tap radar' : 'WASD or click to steer',
       mid,
       cy + bh * 0.227,
       bh * 0.288,
@@ -455,7 +515,14 @@ export function overlay(f: Flight, scene: FlightScene, wave: Wave | undefined, a
     if (age < 984) return
     const h0 = clamp(0.091 * h, 43, 65)
     const name = me === d.winner ? 'YOU WIN!' : names[d.winner].toUpperCase() + ' WINS!'
-    const stage = age < 2860 ? 'Chute open' : age < 4030 ? 'Coming in to land' : 'Touchdown!'
+    const stage =
+      d.flare !== undefined
+        ? landingCall(d.flare)
+        : age < 2860
+          ? 'Chute open'
+          : age < 4030
+            ? 'Coming in to land'
+            : 'Touchdown!'
     strip(
       c,
       w * 0.5,
@@ -466,6 +533,29 @@ export function overlay(f: Flight, scene: FlightScene, wave: Wave | undefined, a
       gold,
       h0,
     )
+    if (me === d.winner && !p.locked && age >= 1460 && age <= flareClose && d.flare === undefined) {
+      const width = min(w - 22, 310),
+        height = l.short ? 46 : 55
+      const x = (w - width) / 2,
+        y = h - l.gap - height - 4
+      const value = (ms: number) => x + 14 + clamp((ms - 1460) / (flareClose - 1460)) * (width - 28)
+      const now = Math.abs(age - flareTarget) <= flareTolerance
+      const action = f.touch ? 'Tap' : 'Space'
+      const prompt = now
+        ? action + ' to flare!'
+        : age > flareTarget
+          ? action + ' to flare'
+          : age < flareOpen
+            ? 'Get ready to flare'
+            : action + ' in green for a soft landing'
+      plate(c, x, y, width, height, 11, '#0e233dea', cream, 1.5)
+      text(c, prompt, w / 2, y + height * 0.31, l.short ? 14 : 17, now ? mint : cream, width - 15)
+      const y0 = y + height * 0.71
+      plate(c, x + 14, y0 - 4, width - 28, 8, 4, '#7189a3')
+      const lo = value(flareTarget - flareTolerance)
+      plate(c, lo, y0 - 5, value(flareTarget + flareTolerance) - lo, 10, 4, mint)
+      disc(c, value(age), y0, 7, gold, ink, 1.6)
+    }
     return
   }
   if (t < steerAt) {

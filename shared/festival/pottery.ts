@@ -25,6 +25,8 @@ export interface Potter {
   // Foot, belly, lip, stamp, then a brief display on the wheel.
   band: number
   r: Profile
+  velocity: number // signed width change, units per second
+  exact: number // one bit per centred band of the current pot
   aim: number
   hold: number
   at: number
@@ -60,8 +62,13 @@ export function pieceAt(seed: number, n: number) {
 }
 
 export const shapeWindow = (p: Potter) => Math.max(4.5, 8.5 - Math.min(6, p.made) * 0.5 + p.assist)
+export const centres = (p: Potter) => (p.exact & 1) + ((p.exact >> 1) & 1) + ((p.exact >> 2) & 1)
+export const onCentre = (p: Potter, error: number) => error <= shapeWindow(p) * 0.31
 export const stampWindow = (p: Potter) =>
-  Math.min(0.86, 0.54 - 0.026 * Math.min(6, p.made) + p.assist * 0.044 + 0.105 * p.misses)
+  Math.min(
+    0.86,
+    0.54 - 0.026 * Math.min(6, p.made) + p.assist * 0.044 + 0.105 * p.misses + 0.018 * centres(p),
+  )
 const period = (p: Potter) => 2690 - 100 * Math.min(6, p.made)
 export const stampAt = (p: Potter, t: number) => -Math.cos((2 * Math.PI * (t - p.at)) / period(p))
 export const currentPiece = (p: Potter) => p.made - Number(p.band === 4)
@@ -104,8 +111,9 @@ function shape(d: PotteryState, p: Potter, a: Entrant, m: Match, dt: number) {
     target = pieceAt(d.seed, p.made).shape[k]
   const age = m.elapsed - p.at
   const band = shapeWindow(p)
-  let speed = (76 + p.assist * 4) * dt
+  let speed = (76 + p.assist * 4) * dt * (1 + 0.083 * centres(p))
   let move = 0
+  const steer = Number.isFinite(a.pad.steer) ? clamp(a.pad.steer, -1, 1) : 0
   if (a.bot) {
     const focus = variation(d.seed, p.made, a.i, k)
     const delay = [920, 535, 285][m.difficulty] + focus * [760, 540, 280][m.difficulty]
@@ -113,7 +121,7 @@ function shape(d: PotteryState, p: Potter, a: Entrant, m: Match, dt: number) {
     const offset = (variation(d.seed, p.made, a.i, k + 4) - 0.5) * band * [1.72, 1.3, 0.85][m.difficulty]
     speed *= [0.68, 0.83, 0.96][m.difficulty]
     move = clamp(target + offset - r, -speed, speed)
-  } else if (Math.abs(a.pad.steer) > 0.025) {
+  } else if (Math.abs(steer) > 0.025) {
     // Damp a continuous squeeze as it reaches the guide, so release timing
     // is manageable at room update rates. Each new band starts at rest.
     if (age < 150 && p.band > 0) return
@@ -122,18 +130,33 @@ function shape(d: PotteryState, p: Potter, a: Entrant, m: Match, dt: number) {
     // otherwise crosses the whole narrow target before damping engages.
     const gap = Math.max(0, Math.abs(r - target) - band)
     if (gap < speed) speed = gap + 0.35 * (speed - gap)
-    move = speed * clamp(a.pad.steer, -1, 1)
+    move = speed * steer
   } else if (p.aim >= 0) move = clamp(p.aim - r, -speed, speed)
+  // Wet clay responds quickly to steady hands but takes a short distance
+  // to unload. Split at zero velocity so a slow client cannot overshoot on
+  // a reversal. A drag aimed at an exact width is stopped by the other rib.
+  const old = p.velocity
+  if (old && (move * old < 0 || (!move && p.aim < 0))) {
+    const remaining = Math.abs(old) / 1410
+    const braking = Math.min(dt, remaining)
+    const end = old * (1 - braking / remaining)
+    const next = move / dt
+    move = (old + end) * 0.5 * braking + next * (dt - braking)
+    p.velocity = Math.round(dt > braking ? next : end)
+  } else p.velocity = Math.round(move / dt)
   p.r[k] = Math.round(clamp(r + move, 0, 100) * 100) / 100
+  if (p.r[k] === p.aim || p.r[k] === 0 || p.r[k] === 100) p.velocity = 0
   const error = Math.abs(p.r[k] - target)
   const aimed = p.aim < 0 || Math.abs(p.aim - target) <= band
-  p.hold = error <= band && aimed ? p.hold + Math.round(dt * 1000) : 0
+  const engaged = a.bot || p.aim >= 0 || !!p.hold || !!move || Math.abs(steer) > 0.025
+  p.hold = engaged && error <= band && aimed ? p.hold + Math.round(dt * 1000) : 0
   if (p.hold < pressTime) return
   p.quality += Math.round(100 * (1 - error / band))
+  if (onCentre(p, error)) p.exact |= 1 << k
   p.r[k] = target
   p.at = Math.round(m.elapsed)
   p.band++
-  p.hold = 0
+  p.hold = p.velocity = 0
   p.aim = -1
 }
 
@@ -166,6 +189,8 @@ const pottery: Competition<PotteryState> = {
         stars: 0,
         band: 0,
         r: fresh(),
+        velocity: 0,
+        exact: 0,
         aim: -1,
         hold: 0,
         at: 0,
@@ -189,11 +214,16 @@ const pottery: Competition<PotteryState> = {
       return
     }
     if (p.band > 2) return
+    if (command === 'lift:' + p.made + ':' + p.band) {
+      p.aim = -1
+      p.hold = p.velocity = 0
+      return
+    }
     const match = /^pull:(\d{1,3}):([012]):(100|[0-9]{1,2})$/.exec(command)
     if (match && Number(match[1]) === p.made && Number(match[2]) === p.band) p.aim = Number(match[3])
   },
   tick(d, m, dt) {
-    if (m.elapsed < 0 || dt <= 0) return
+    if (m.elapsed < 0 || dt <= 0 || !Number.isFinite(dt)) return
     if (m.elapsed > m.duration) return true
     for (const a of m.people) {
       if (!a.active) continue
@@ -202,12 +232,12 @@ const pottery: Competition<PotteryState> = {
       p.assist = limit(a)
       if (a.locked || a.bot) p.aim = -1
       if (a.locked) {
-        p.hold = 0
+        p.hold = p.velocity = 0
         continue
       }
       if (p.band === 4) {
         if (m.elapsed - p.at >= showTime) {
-          p.band = p.misses = 0
+          p.band = p.misses = p.exact = 0
           p.r = fresh()
           p.at = Math.round(m.elapsed)
           p.star = false
@@ -217,6 +247,9 @@ const pottery: Competition<PotteryState> = {
       } else shape(d, p, a, m, dt)
     }
     return m.elapsed >= m.duration
+  },
+  view(d) {
+    return { seed: d.seed, crew: d.crew.map((p) => ({ ...p, r: [...p.r] as Profile })) }
   },
   rank(d, m) {
     const order = leaders(

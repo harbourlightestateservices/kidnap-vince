@@ -7,7 +7,7 @@ try {
     const { p, tap, touch, finish, snap, errors } = await solo(browser, size, { name: 'camera' })
     const view = () => (touch ? tap('[data-role=camera]') : p.keyboard.press('c'))
     const pack = () => (touch ? tap('#pack') : p.keyboard.press('i'))
-    const stow = () => p.waitForSelector('#satchel [data-role^="stow:"]')
+    const stow = () => p.waitForSelector('#inHand [data-role^="stow:"]')
     const check = async () => {
       if (!touch) return
       const miss = await p.evaluate(() => {
@@ -67,7 +67,7 @@ try {
       await pack()
       await stow()
       await snap('pack')
-      await tap('#satchel [data-role="stow:34"]')
+      await tap('#inHand [data-role="stow:34"]')
       await p.waitForFunction(() => window.practiceRoom.game.s.players[0].bag.length === 4)
       const state = await p.evaluate(() => {
         const g = window.practiceRoom.game

@@ -3,6 +3,10 @@ import { box, tube, ring, ball, line, group } from './art'
 import { ModelKit } from './festival/kit'
 import { attendant, roomTheme, deskLabels } from '../shared/visits'
 import { place } from '../shared/city'
+import { roomDetails, roomSurfaces } from './venue-rooms'
+import { stock } from './venue-stock'
+import { slidingEntry, threshold, windowBank, type Pane } from './venue-entry'
+import { cooler, essentials, priceBoards } from './venue-essentials'
 
 const navy = 0x142c3c,
   brass = 0xf2b94d,
@@ -24,6 +28,9 @@ const palettes: Record<string, Palette> = {
   flower: [0x536a47, 0xffdaa0, 0xa55255, 0xd09d7c],
   cocoa: [0x692d35, 0xf6bb7b, 0x613343, 0xbd785b],
   coffee: [0x285448, 0xffbb73, 0x864e32, 0xb78350],
+  cake: [0x94412f, 0xf8b676, 0x7c4a37, 0xc5996f],
+  pub: [0x2f5240, 0xf6b34b, 0x7e4132, 0xac7044],
+  bottle: [0x45614b, 0xf7c46a, 0x8c4330, 0xb4865a],
   diner: [0x9c402f, 0xffe19d, 0x553638, 0xc7b7a4],
   spa: [0x3e6b6b, 0xd7edad, 0x285c65, 0xbd996a],
   smoke: [0x4c3028, 0xf3c378, 0x4a2d24, 0x916847],
@@ -142,17 +149,7 @@ function shelf(b: T.Group, kind: string, accent: number, seed: number) {
   }
 }
 // A hand-built skyline, painted on a recessed window behind the counter.
-function picture(
-  kit: ModelKit,
-  root: T.Group,
-  k: number,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  yaw = 0,
-) {
+function picture(kit: ModelKit, root: T.Group, k: number, panes: Pane[], active: boolean) {
   const kind = roomTheme(k)
   const img = kit.paint(768, 366, (c) => {
     const g = c.createLinearGradient(0, 0, 0, 366)
@@ -219,12 +216,15 @@ function picture(
       }
     }
   })
-  const m = kit.mesh(root, new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: img }))
-  m.position.set(x, y, z)
-  m.rotation.y = yaw
+  if (!active) return windowBank(kit, root, img, panes)
+  for (const [x, y, z, w, h, yaw] of panes) {
+    const m = kit.mesh(root, new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: img }))
+    m.position.set(x, y, z)
+    m.rotation.y = yaw
+  }
 }
 
-function showcase(g: T.Group, k: number) {
+function showcase(g: T.Group, k: number, active: boolean) {
   const theme = roomTheme(k)
   const b = group(g, 0, 1.108, -2.62)
   if (theme === 'vault') {
@@ -246,18 +246,20 @@ function showcase(g: T.Group, k: number) {
     return
   }
   if (theme === 'terminal') {
-    const jet = group(g, 2.65, 2.58, -4.13)
-    jet.rotation.set(0.12, 0.36, -0.19)
-    ball(jet, cream, 0, 0, 0, 1.28, 0.132, 0.139)
-    box(jet, 0x557486, 0, -0.014, 0, 0.32, 0.056, 2.38)
-    for (const d of [-1, 1]) {
-      line(jet, cream, [0.24, -0.016, 0], [-0.15, -0.03, d * 1.17], 0.065)
-      tube(jet, 0x2d5688, 0.09, -0.137, 0.643 * d, 0.111, 0.45).rotation.z = Math.PI / 2
-      box(jet, red, -1.05, 0.055, d * 0.25, 0.22, 0.04, 0.48)
-    }
-    box(jet, red, -1.063, 0.178, 0, 0.298, 0.354, 0.026).rotation.z = 0.29
-    for (let i = 0; i < 7; i++) {
-      box(jet, navy, 0.66 - i * 0.206, 0.03, 0.134, 0.095, 0.057, 0.021, 1)
+    if (active) {
+      const jet = group(g, 2.65, 2.58, -4.13)
+      jet.rotation.set(0.12, 0.36, -0.19)
+      ball(jet, cream, 0, 0, 0, 1.28, 0.132, 0.139)
+      box(jet, 0x557486, 0, -0.014, 0, 0.32, 0.056, 2.38)
+      for (const d of [-1, 1]) {
+        line(jet, cream, [0.24, -0.016, 0], [-0.15, -0.03, d * 1.17], 0.065)
+        tube(jet, 0x2d5688, 0.09, -0.137, 0.643 * d, 0.111, 0.45).rotation.z = Math.PI / 2
+        box(jet, red, -1.05, 0.055, d * 0.25, 0.22, 0.04, 0.48)
+      }
+      box(jet, red, -1.063, 0.178, 0, 0.298, 0.354, 0.026).rotation.z = 0.29
+      for (let i = 0; i < 7; i++) {
+        box(jet, navy, 0.66 - i * 0.206, 0.03, 0.134, 0.095, 0.057, 0.021, 1)
+      }
     }
     for (let i = 0; i < 3; i++) {
       const x = -2.25 + i * 0.38
@@ -281,7 +283,7 @@ function showcase(g: T.Group, k: number) {
     }
     return
   }
-  if (theme === 'lodge' || theme === 'surf') {
+  if ((theme === 'lodge' && (k !== 61 || active)) || theme === 'surf') {
     for (const d of [-1, 1])
       for (let j = 0; j < 3; j++) {
         const gear = group(g, d * (4 + j * 0.62), 1.47, -4.81)
@@ -393,6 +395,7 @@ export function venueSet(kit: ModelKit, parent: T.Object3D, k: number, active = 
     [wall, accent, trim, floor] = colours(k)
   const title = '#' + accent.toString(16).padStart(6, '0')
   const tile = ['clinic', 'wash', 'diner', 'vault', 'terminal', 'sundae'].includes(theme)
+  const panes: Pane[] = []
   box(g, 0x583628, 0, -0.075, 0.24, 14.1, 0.13, 11.55)
   for (let j = 0; j < 14; j++) {
     const z = 0.24 + (j - 6.5) * 0.824
@@ -411,13 +414,15 @@ export function venueSet(kit: ModelKit, parent: T.Object3D, k: number, active = 
     box(g, trim, d * 6.887, 0.568, 0.25, 0.12, 1.142, 11.7)
     box(g, accent, d * 6.785, 1.139, 0.25, 0.17, 0.073, 11.7)
     box(g, wall, d * 4.38, 2.26, 5.91, 5.52, 4.61, 0.21)
-    box(g, navy, d * 0.77, 1.43, 5.88, 1.53, 2.864, 0.178)
-    box(g, 0x90c4ce, d * 0.77, 1.63, 5.76, 1.35, 2.18, 0.031)
-    box(g, accent, d * 0.174, 1.21, 5.732, 0.056, 0.581, 0.063)
+    if (active) {
+      box(g, navy, d * 0.77, 1.43, 5.88, 1.53, 2.864, 0.178)
+      box(g, 0x90c4ce, d * 0.77, 1.63, 5.76, 1.35, 2.18, 0.031)
+      box(g, accent, d * 0.174, 1.21, 5.732, 0.056, 0.581, 0.063)
+    } else slidingEntry(kit, root, g, d, accent)
     for (const z of [-3.98, 3.911]) {
       const x = d * 6.87
       box(g, navy, x, 2.28, z, 0.128, 2.25, 3.25)
-      picture(kit, root, k, x - d * 0.079, 2.28, z, 3.095, 2.089, (-d * Math.PI) / 2)
+      panes.push([x - d * 0.079, 2.28, z, 3.095, 2.089, (-d * Math.PI) / 2])
       box(g, navy, x - d * 0.097, 2.28, z, 0.04, 2.089, 0.056)
       box(g, navy, x - d * 0.097, 2.75, z, 0.044, 0.082, 3.13)
     }
@@ -426,19 +431,24 @@ export function venueSet(kit: ModelKit, parent: T.Object3D, k: number, active = 
     const z = d === -1 ? 0 : -0.75,
       sg = group(g, 5.98 * d, 0, z)
     sg.rotation.y = (-d * Math.PI) / 2
-    shelf(sg, theme, accent, k + (d === 1 ? 5 : 0))
+    if (active) shelf(sg, theme, accent, k + (d === 1 ? 5 : 0))
+    else stock(sg, k, theme, accent, k + (d === 1 ? 5 : 0))
     const label = deskLabels(k)[d === 1 ? 2 : 1]
     plaque(kit, root, label, d * 5.9, 2.66, z, 3.62, 0.546, title, '#122939', sg.rotation.y)
     lamp(g, 4.61 * d, 3.173, z)
     if (
       !['lodge', 'surf', 'terminal', 'stage', 'studio'].includes(theme) &&
-      !(d === 1 && ['vault'].includes(theme))
+      !(d === 1 && (theme === 'vault' || (!active && k === 63)))
     ) {
       const unit = group(g, d * 4.38, 0, -4.767)
-      shelf(unit, theme, accent, k + 8 + (d > 0 ? 2 : 0))
+      if (active) shelf(unit, theme, accent, k + 8 + (d > 0 ? 2 : 0))
+      else if (d === -1 && essentials(k)) cooler(unit, theme === 'clinic')
+      else stock(unit, k, theme, accent, k + 8 + (d > 0 ? 2 : 0))
     }
   }
   box(g, wall, 0, 3.767, 5.89, 3.276, 1.9, 0.18)
+  if (!active) threshold(g, panes, accent)
+  picture(kit, root, k, panes, active)
   plaque(kit, root, 'Exit', 0, 3.19, 5.73, 1.593, 0.485, '#eeffe8', '#236549', Math.PI)
   for (const x of [-2.83, 2.83]) lamp(g, x, 3.12, -1.56)
   box(g, trim, 0, 0.526, -2.62, 5.57, 1.052, 1.059)
@@ -446,29 +456,36 @@ export function venueSet(kit: ModelKit, parent: T.Object3D, k: number, active = 
   box(g, accent, 0, 0.966, -2.031, 5.65, 0.036, 0.1)
   box(g, navy, 0, 0.125, -2.031, 5.65, 0.081, 0.1)
   box(g, tile ? cream : walnut, 0, 1.055, -2.62, 5.812, 0.096, 1.235)
-  showcase(group(g), k)
+  showcase(group(g), k, active)
   // Only keep the small nameplate at the desk. The wall carries the full address.
   const [name, role] = attendant(k)
-  plaque(kit, root, name, 0, 0.569, -2.037, 1.28, 0.48, title, '#142634', 0, role)
+  plaque(kit, root, name, 0, 0.569, active ? -2.037 : -1.907, 1.28, 0.48, title, '#142634', 0, role)
   if (active) {
     for (let d of [-1, 1]) box(g, accent, 0, 2.38 + d * 0.053, -5.22, 5.37, 0.031, 0.07)
-  } else
+  } else {
+    // The grocer's awning projects three metres into the room. A scaled
+    // hanging sign below it keeps the whole name in the portrait view.
+    const awning = theme === 'market' || theme === 'diner'
     plaque(
       kit,
       root,
       q.name,
       0,
-      theme === 'market' || theme === 'diner' ? 2.965 : 2.91,
-      theme === 'market' || theme === 'diner' ? -2.014 : -5.245,
-      5.31,
-      1.015,
+      awning ? 2.451 : 2.91,
+      awning ? -1.974 : -5.245,
+      awning ? 2.184 : 5.31,
+      awning ? 0.541 : 1.015,
       title,
       '#142634',
       0,
       q.area,
-    )
+    ).name = 'venue-name'
+  }
   for (let i = 0; i < 3; i++) box(g, accent, 0, 0.007, 1.57 + i * 1.23, 0.081, 0.014, 0.54)
   for (const d of [-1, 1]) box(g, accent, 0.134 * d, 0.012, 1.17, 0.08, 0.016, 0.44).rotation.y = d * 0.761
+  if (!active) roomDetails(kit, root, g, k, theme, accent, trim, tile)
+  if (!active && essentials(k)) priceBoards(kit, root, g, k)
   kit.pack(g)
+  if (!active) roomSurfaces(g, tile)
   return root
 }

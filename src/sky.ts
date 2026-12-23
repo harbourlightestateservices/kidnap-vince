@@ -37,6 +37,9 @@ export class Daylight {
   gold = 0
   night = 0
   lamps = 0
+  rain = 0
+  wetness = 0
+  aurora = 0
   sunPower = 0
   skyPower = 0
 
@@ -54,6 +57,12 @@ export class Daylight {
     const night = (this.night = smoothstep(p, 0.714, 0.988))
     this.gold = warm * (1 - night)
     this.lamps = smoothstep(p, 0.478, 0.832)
+    // Tie the passing shower to route progress. Late arrivals see the same
+    // wet streets and clearing sky even if their animation clocks differ.
+    const shower = season === 3 ? smoothstep(p, 0.124, 0.289) : 0
+    this.rain = shower * (1 - smoothstep(p, 0.376, 0.5))
+    this.wetness = shower * (1 - smoothstep(p, 0.477, 0.768))
+    this.aurora = season === 2 ? night : 0
     // Keep the bright disc just above the peaks at two thirds of the route.
     const angle = lerp(height, -0.103, set)
     const heading = bearing + 0.327 * (1 - set)
@@ -73,7 +82,16 @@ export class Daylight {
     light(this.ground, season === 2 ? 0xe2e3e8 : 0xd8c7b7, 0xc7a590, 0x77778e)
     light(this.shade, season === 2 ? 0x9fbdd6 : 0x86b4e2, 0xab7081, 0x192b51)
     light(this.cloud, 0xfff8e7, 0xffde99, 0x60759b)
-    this.sunPower = lerp(lerp(2.485, 1.92, warm), 0.82, night)
+    if (this.rain) {
+      this.zenith.lerp(a.setHex(0x394d76), this.rain)
+      this.blue.lerp(a.setHex(0x7f9bb2), this.rain)
+      this.horizon.lerp(a.setHex(0xb9d0d3), this.rain)
+      this.haze.lerp(a.setHex(0x8ca1b1), this.rain)
+      this.shade.lerp(a.setHex(0x506181), this.rain)
+      this.cloud.lerp(a.setHex(0xc7d3e0), this.rain)
+      this.sky.lerp(a.setHex(0xb4cfe5), this.rain)
+    }
+    this.sunPower = lerp(lerp(2.485, 1.92, warm), 0.82, night) * (1 - 0.48 * this.rain)
     this.skyPower = lerp(lerp(1.768, 1.604, warm), 1.365, night)
   }
 }
@@ -96,6 +114,7 @@ export function skyDome(scene: T.Scene, light: Daylight, low: boolean, terrain: 
     lamps: { value: 0 },
     clock: { value: 0 },
     winter: { value: 0 },
+    weatherState: { value: new T.Vector3() },
   }
   const material = new T.ShaderMaterial({
     side: T.BackSide,
@@ -116,6 +135,7 @@ export function skyDome(scene: T.Scene, light: Daylight, low: boolean, terrain: 
       uniform sampler2D terrain, weather;
       uniform vec3 sun,moon,zenith,blue,horizon,cloudShadow,cloudTop;
       uniform float clock,night,gold,lamps,winter;
+      uniform vec3 weatherState;
       void main(){
         vec3 v=normalize(ray);
         float h=v.y;
@@ -123,7 +143,8 @@ export function skyDome(scene: T.Scene, light: Daylight, low: boolean, terrain: 
         vec3 sky=mix(horizon,blue,air);
         sky=mix(sky,zenith,smoothstep(.136,.898,h));
         float r=length(v-sun);
-        float up=smoothstep(-.067,.031,sun.y);
+        float rain=weatherState.x;
+        float up=smoothstep(-.067,.031,sun.y)*(1.-.97*rain);
         float area=up*exp(-3.5*r*r);
         float edge=up*exp(-29.*r*r);
         float glare=up*exp(-160.*r*r);
@@ -140,16 +161,34 @@ export function skyDome(scene: T.Scene, light: Daylight, low: boolean, terrain: 
           float moonlight=(1.-smoothstep(.034,.036,q))*night;
           float shade=smoothstep(.022,.043,length(v-moon+vec3(.024,.008,.011)));
           sky=mix(sky,mix(vec3(.663,.751,.883),vec3(.98,.983,.82),shade),moonlight);
+          if(weatherState.z>0. && h>.075){
+            // The curtain follows the horizon, so turning around or cresting
+            // the ridge doesn't pull a screen-space effect along with you.
+            float az=angles.x*6.283185;
+            float sweep=az+.027*clock;
+            float edgeY=.234+.089*sin(3.*sweep+.8*sin(5.*sweep))+.045*sin(8.*sweep);
+            float fold=h-edgeY;
+            float drape=smoothstep(-.028,.022,fold)*(1.-smoothstep(.012,.276,fold));
+            float fringe=.68+.18*sin(62.*az+3.7*sin(8.*sweep)+clock*.23)+.14*cos(139.*az+1.9*sweep);
+            vec3 lightBand=mix(vec3(.026,.461,.298),vec3(.261,.088,.44),smoothstep(.015,.20,fold));
+            sky+=weatherState.z*lightBand*drape*fringe*(.55+.36*sin(2.*az+1.2));
+          }
         }
 
         vec2 uvCloud=vec2(angles.x+.000724*clock,2.*angles.y-1.);
         vec2 bank=texture2D(weather,uvCloud).rg;
+        if(rain>0.)bank=max(bank,rain*texture2D(weather,uvCloud*vec2(2.,.618)+vec2(.417+.00097*clock,.016)).rg);
         float cover=bank.r*smoothstep(.011,.106,h);
         float bright=bank.g/max(.025,bank.r);
         vec3 vapour=mix(cloudShadow,cloudTop,bright);
         vapour+=light*area*(.288+.28*bright);
         vapour+=night*vec3(.374,.48,.6)*exp(-11.*q*q)*bright;
         sky=mix(sky,vapour,cover*(1.-.27*night));
+        if(weatherState.y>0.){
+          float band=dot(-sun,v)-.744;
+          vec3 bow=vec3(1.)-smoothstep(vec3(.003),vec3(.016),abs(band+vec3(.011,0.,-.011)));
+          sky+=weatherState.y*bow*.219*smoothstep(.024,.119,h)*(1.-.58*cover);
+        }
 
         // Three mountain ranges, the town, the port and bridge share a
         // depth mask. Cool distant faces and light up the piers at sunset.
@@ -182,6 +221,7 @@ export function skyDome(scene: T.Scene, light: Daylight, low: boolean, terrain: 
     uniforms.gold.value = light.gold
     uniforms.lamps.value = light.lamps
     uniforms.winter.value = season === 2 ? 1 : 0
+    uniforms.weatherState.value.set(light.rain, light.wetness * (1 - light.rain), light.aurora)
     uniforms.clock.value = t * 0.001
   }
 }

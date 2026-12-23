@@ -61,6 +61,11 @@ export type City = {
   grants?: Record<number, number[]>
   target: 3 | 6 | 11
   done: number[]
+  /** Cast indices in the server’s original prize order, keyed by venue. */
+  placings?: Record<number, number[]>
+  // Only the venue and photographer travel over the wire. Each photo remains local.
+  album?: Record<number, number>
+  photoPins?: Record<number, number>
   visited: number[]
   // A trip is the current physical venue. A pin is the crew's navigator destination.
   pin: number
@@ -68,6 +73,8 @@ export type City = {
   last?: number
   outing: number
   payday?: number[]
+  slices?: number[]
+  driving?: Record<number, { metres: number; manual: number; reward: number; relief: number }>
   offers?: import('./commerce.ts').Offer[]
   job?: import('./commerce.ts').Errand
   otherJobs?: import('./commerce.ts').Errand[]
@@ -75,6 +82,8 @@ export type City = {
   crewPin?: number
   gather?: { host: number; place: number; until: number }
   met?: number[]
+  /** A regular remembers each crew member independently for the rest of this night. */
+  contacts?: Record<number, Record<number, 1 | -1>>
   localVisits?: Record<number, number[]>
   acts?: Record<number, import('./streetActs.ts').StreetAct>
   receipt?: { text: string; until: number; rewards: string[] }

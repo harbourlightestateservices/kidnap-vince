@@ -1,4 +1,13 @@
-import { captain, clamp, dribbleStart, target, type CourtState } from '../../shared/festival/court-rules'
+import { effectsOutput } from '../audio'
+import {
+  captain,
+  clamp,
+  dribbleStart,
+  target,
+  receiver,
+  stagger,
+  type CourtState,
+} from '../../shared/festival/court-rules'
 import { effectsContext, prefs } from '../audio'
 import { cue } from './sports-audio'
 import { CourtScene, type CourtFrame } from './court-scene'
@@ -22,7 +31,7 @@ function bounce(volume: number) {
       t + 0.004,
     )
     amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.171)
-    note.connect(amp).connect(ctx.destination)
+    note.connect(amp).connect(effectsOutput(ctx))
     note.start(t)
     note.stop(t + 0.178)
   }
@@ -41,17 +50,35 @@ class SunsetCourt implements GameView<CourtState> {
   private dribble = -1
   private winner = -1
 
-  private clear() {
-    if (this.stick) this.frame?.axis(0, 0)
+  private clear(f = this.frame) {
+    if (this.stick) f?.axis(0, 0)
     this.stick = undefined
     this.button = undefined
     this.stamp = -1
   }
+  cancelInputs(f: CourtFrame) {
+    if (this.button !== undefined) f.send('cancel')
+    this.clear(f)
+  }
   private send(f: CourtFrame, cmd: string, key: string | number) {
     const d = f.event.data,
       p = d.players[f.me]
-    if (!cmd || f.time < 0 || d.winner >= 0 || !p || p.locked) return
-    if (cmd === 'cross' && p.ready > f.time) return
+    const t = f.event.elapsed
+    if (
+      !cmd ||
+      f.interrupted ||
+      t < 0 ||
+      t >= f.event.duration ||
+      d.winner >= 0 ||
+      !p ||
+      p.locked ||
+      stagger(p, t)
+    )
+      return
+    if (cmd.startsWith('pass')) {
+      const to = cmd === 'pass' ? receiver(d, p, t) : Number(cmd.slice(5))
+      if (t - d.ball.at < 100 || to === f.me || !d.crew.includes(to) || d.players[to]?.locked) return
+    } else if (cmd === 'call' ? p.call > t : cmd !== 'load' && p.ready > t) return
     if (cmd === 'load') {
       if (this.button !== undefined) return
       this.button = key
@@ -66,11 +93,11 @@ class SunsetCourt implements GameView<CourtState> {
     if (key !== this.button) return
     this.button = undefined
     this.stamp = -1
-    f.send(cancel ? 'cancel' : 'shoot')
+    f.send(cancel || f.interrupted ? 'cancel' : 'shoot')
   }
   key(f: CourtFrame, code: string, down: boolean) {
     if (!down) {
-      this.release(f, code, !document.hasFocus())
+      this.release(f, code, globalThis.document?.hasFocus() === false)
       return
     }
     const d = f.event.data,
@@ -96,7 +123,7 @@ class SunsetCourt implements GameView<CourtState> {
     }
     const d = f.event.data,
       p = d.players[f.me]
-    if (!p || d.winner >= 0 || p.locked) return
+    if (f.interrupted || f.event.elapsed < 0 || !p || d.winner >= 0 || p.locked) return
     const l = layout(f)
     if (q.type === 'down') {
       const set = controls(d, p)
@@ -175,10 +202,17 @@ class SunsetCourt implements GameView<CourtState> {
       this.scene = new CourtScene(f, seat)
     }
     const me = d.players[seat]!
-    if (me.locked || d.winner >= 0) this.clear()
+    if (me.locked || d.winner >= 0 || f.interrupted) this.clear()
     // A phone call or a blocked canvas may swallow the original key-up.
     // Cancel any orphaned gather once controls become available again.
-    if (me.held >= 0 && this.button === undefined && f.time - me.held > 150) f.send('cancel')
+    if (
+      f.me === seat &&
+      !f.interrupted &&
+      me.held >= 0 &&
+      this.button === undefined &&
+      f.time - me.held > 150
+    )
+      f.send('cancel')
     if (d.ball.kind !== 'held' || d.ball.from !== seat || (me.held < 0 && f.time - this.stamp > 500)) {
       this.stamp = -1
       this.button = undefined

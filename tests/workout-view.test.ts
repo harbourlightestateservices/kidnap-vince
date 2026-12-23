@@ -2,8 +2,99 @@ import { expect, it } from 'vitest'
 import { practice } from '../shared/festival'
 import workout, { bell, type Workout } from '../shared/festival/workout'
 import create from '../src/festival/workout'
+import { gymResult } from '../src/festival/workout-hud'
 import type { ViewFrame } from '../src/festival/view'
 import { menuLayout, wallPoint, wallProjection } from '../src/festival/workout-layout'
+
+it('shows the cap instead of promising full credit for a partial or extra lift, combo or throw', () => {
+  expect(gymResult('combo', 5)).toBe('5-point combo')
+  expect(gymResult('rep', 15)).toBe('Rep +5')
+  expect(gymResult('rim', 23)).toBe('Rim +3')
+  expect(gymResult('bullseye', 24)).toBe('Bullseye +5')
+  for (const kind of ['combo', 'rep', 'rim', 'bullseye'] as const) {
+    expect(gymResult(kind, 25)).toContain('Max set')
+    expect(gymResult(kind, 25)).not.toContain('+')
+  }
+})
+
+it('clears touch pressure when an overlay takes over between a bench press and the next draw', () => {
+  const m = practice(52, workout.duration)
+  m.people[0].bot = false
+  const data = workout.init(m),
+    view = create()
+  workout.act(data, m, 0, 'pick:bench')
+  workout.tick(data, m, 0.04)
+  const directions: number[] = []
+  const f = {
+    w: 390,
+    h: 812,
+    me: 0,
+    time: bell(data) + 35,
+    event: { data, elapsed: bell(data) + 35 },
+    axis(steer: number) {
+      directions.push(steer)
+    },
+  } as unknown as ViewFrame<Workout>
+  view.pointer!(f, { type: 'down', id: 5, x: 70, y: 700 })
+  f.interrupted = true
+  view.cancelInputs?.(f)
+  view.pointer!(f, { type: 'up', id: 5, x: 70, y: 700 })
+  expect(directions).toEqual([-1, 0])
+})
+
+it.each(['Space', 'touch'])(
+  'cancels a %s stroke on blur without awarding metres or consuming an attempt',
+  (kind) => {
+    const m = practice(52, workout.duration)
+    m.people[0].bot = false
+    const data = workout.init(m)
+    const view = create()
+    workout.act(data, m, 0, 'pick:row')
+    workout.tick(data, m, 0.04)
+    m.elapsed = bell(data) + 120
+    const sent: string[] = []
+    const f = {
+      me: 0,
+      time: m.elapsed,
+      event: { kind: 'workout', duration: m.duration, elapsed: m.elapsed, data, edges: [] },
+      send(cmd: string) {
+        sent.push(cmd)
+        workout.act(data, m, 0, cmd)
+      },
+      axis() {},
+    } as unknown as ViewFrame<Workout>
+    if (kind === 'touch') view.pointer!(f, { type: 'down', id: 4, x: 150, y: 200 })
+    else view.key!(f, 'Space', true)
+    m.elapsed += 870
+    f.time = f.event.elapsed = m.elapsed
+    view.cancelInputs?.(f)
+    if (kind === 'touch') view.pointer!(f, { type: 'up', id: 4, x: 150, y: 200 })
+    else view.key!(f, 'Space', false)
+    expect(sent).toEqual(['row:0:pull', 'row:0:cancel'])
+    expect(data.players[0].station).toMatchObject({ held: -1, strokes: 0, count: 0 })
+    expect(data.players[0].misses).toBe(0)
+  },
+)
+
+it('does not start a gym action while an overlay owns the controls', () => {
+  const m = practice(52, workout.duration)
+  m.people[0].bot = false
+  const data = workout.init(m)
+  const view = create()
+  const sent: string[] = []
+  const f = {
+    me: 0,
+    time: 100,
+    event: { kind: 'workout', duration: m.duration, elapsed: 100, data, edges: [] },
+    interrupted: true,
+    send(cmd: string) {
+      sent.push(cmd)
+    },
+    sound() {},
+  } as unknown as ViewFrame<Workout>
+  view.key!(f, 'Digit1', true)
+  expect(sent).toEqual([])
+})
 
 it('keeps the menu and the first strike on the room clock even when rendering ahead', () => {
   const m = practice(52, workout.duration)

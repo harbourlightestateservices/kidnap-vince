@@ -354,6 +354,7 @@ export function pegX(p: Peg, t: number) {
   return p[3] ? p[0] + p[3] * Math.sin(t * p[4]!) : p[0]
 }
 
+export type Spin = -1 | 0 | 1
 export interface Roll {
   x: number
   y: number
@@ -361,6 +362,10 @@ export interface Roll {
   vy: number
   boost?: boolean
   warped?: boolean
+  /** Signed side speed at the surface. Decays continuously while rolling. */
+  spin?: number
+  rim?: boolean
+  banks?: number
 }
 export type Contact =
   'rail' | 'spring' | 'sand' | 'jet' | 'eddy' | 'sweep' | 'tunnel' | 'splash' | 'lip' | 'cup' | 'rest'
@@ -395,12 +400,25 @@ export const complete = (d: GolfState, b: GolfBall) => b.card.length > d.hole
 export const sum = (card: number[]) => card.reduce((a, b) => a + b, 0)
 export const clock = (d: GolfState, ms: number) => d.phase + Math.max(0, ms - d.start) * 0.001
 
-export function velocity(b: Roll, angle: number, power: number) {
+export function velocity(b: Roll, angle: number, power: number, spin: Spin = 0) {
   const v = Math.sqrt(2 * friction * range * power)
   b.vx = Math.sin(angle) * v
   b.vy = Math.cos(angle) * v
   delete b.warped
   delete b.boost
+  delete b.rim
+  delete b.banks
+  if (spin) b.spin = spin * 0.19 * v
+  else delete b.spin
+}
+
+function bend(b: Roll, angle: number, retain = 1) {
+  const x = b.vx,
+    y = b.vy
+  const c = Math.cos(angle) * retain,
+    s = Math.sin(angle) * retain
+  b.vx = x * c + y * s
+  b.vy = y * c - x * s
 }
 
 // Normal impulse relative to a moving obstacle. Keep tangential velocity so
@@ -422,6 +440,18 @@ function repel(b: Roll, dx: number, dy: number, r: number, elastic: number, ux =
   if (dot >= 0) return false
   b.vx -= dx * (1 + elastic) * dot
   b.vy -= dy * (1 + elastic) * dot
+  if (b.spin) {
+    // The contact patch transfers some of the remaining spin into motion
+    // along the cushion. A graze transfers less than a square impact.
+    const speed = Math.hypot(b.vx, b.vy)
+    const transfer = clamp(b.spin * 0.33, dot * 0.19, -dot * 0.19)
+    b.vx += dy * transfer
+    b.vy -= dx * transfer
+    const limit = Math.min(1, speed / (Math.hypot(b.vx, b.vy) || 1))
+    b.vx *= limit
+    b.vy *= limit
+    b.spin -= transfer * 2.55
+  }
   return true
 }
 
@@ -454,6 +484,11 @@ function roll(c: Course, b: Roll, t: number, p: Advantage): Contact | undefined 
     }
   }
   b.vy -= slope(c, b.y) * 9.81 * dt
+  if (b.spin) {
+    bend(b, b.spin * dt * 0.12)
+    b.spin *= drag > friction ? 0.936 : 0.989
+    if (Math.abs(b.spin) < 0.008) delete b.spin
+  }
   const speed = Math.hypot(b.vx, b.vy)
   const factor = speed ? Math.min(18.3, Math.max(0, speed - drag * dt)) / speed : 0
   b.x += b.vx * (1 + factor) * dt * 0.5
@@ -461,14 +496,25 @@ function roll(c: Course, b: Roll, t: number, p: Advantage): Contact | undefined 
   b.vx *= factor
   b.vy *= factor
 
-  const d2 = (b.x - c.cup[0]) ** 2 + (b.y - c.cup[1]) ** 2
-  if (d2 < cupRadius(p) ** 2) {
-    if (speed <= 6.55 + 0.43 * p.edge - 0.51 * p.impairment) {
+  const dx = b.x - c.cup[0],
+    dy = b.y - c.cup[1],
+    radius = cupRadius(p)
+  const d2 = dx * dx + dy * dy
+  if (d2 >= radius ** 2) {
+    if (b.rim) delete b.rim
+  } else if (!b.rim) {
+    // A ball clipping the edge spends less time above the hole. Evaluate
+    // entry once per crossing so a fast putt cannot sink at the back lip.
+    const miss = (dx * b.vy - dy * b.vx) / Math.max(0.001, speed * radius)
+    const capture = (6.55 + 0.43 * p.edge - 0.51 * p.impairment) * (1 - 0.375 * miss * miss)
+    if (speed <= capture) {
       b.x = c.cup[0]
       b.y = c.cup[1]
       b.vx = b.vy = 0
       return 'cup'
     }
+    bend(b, 0.23 * miss, 0.92)
+    b.rim = true
     contact = 'lip'
   }
   if (
@@ -516,12 +562,22 @@ function roll(c: Course, b: Roll, t: number, p: Advantage): Contact | undefined 
     const dx = b.x - a.x,
       dy = b.y - a.y
     const h = clamp((dx * a.dx + dy * a.dy) / a.sq, 0, 1)
-    if (repel(b, dx - h * a.dx, dy - h * a.dy, ballRadius, 0.8)) contact = 'rail'
+    if (repel(b, dx - h * a.dx, dy - h * a.dy, ballRadius, 0.8)) {
+      if (contact !== 'rail') b.banks = (b.banks ?? 0) + 1
+      contact = 'rail'
+    }
   }
   return moving(b) ? contact : 'rest'
 }
 
-export type Preview = { path: Point[]; end: Point; result: Contact; hit?: Contact }
+export type Preview = {
+  path: Point[]
+  end: Point
+  result: Contact
+  hit?: Contact
+  banks: number
+  firstBank?: Point
+}
 // The UI can plot a complete result. Bots ask only for the final position,
 // avoiding all the polyline allocations in the server's path search.
 export function preview(
@@ -532,39 +588,44 @@ export function preview(
   t: number,
   p: Advantage,
   plot = true,
+  spin: Spin = 0,
 ): Preview {
   const b: Roll = { x: o[0], y: o[1], vx: 0, vy: 0 }
-  velocity(b, angle, power)
+  velocity(b, angle, power, spin)
   const path: Point[] = [o]
   let hit: Contact | undefined
+  let firstBank: Point | undefined
   for (let n = slice; n <= flight; n += slice) {
     const ev = roll(c, b, t + n * 0.001, p)
     const end = ev === 'splash' || ev === 'rest' || ev === 'cup'
     if (plot) {
       const last = path[path.length - 1]
-      if (end || ev === 'tunnel' || (last[0] - b.x) ** 2 + (last[1] - b.y) ** 2 > 0.39 ** 2)
+      if (ev === 'rail') firstBank ??= [b.x, b.y]
+      if (end || ev === 'tunnel' || ev === 'rail' || (last[0] - b.x) ** 2 + (last[1] - b.y) ** 2 > 0.39 ** 2)
         path.push([b.x, b.y])
     }
-    if (end) return { path, result: ev, end: [b.x, b.y], hit }
+    if (end) return { path, result: ev, end: [b.x, b.y], hit, banks: b.banks ?? 0, firstBank }
     if (ev && (!hit || ev !== 'rail')) hit = ev
   }
-  return { path, end: [b.x, b.y], result: 'rest', hit }
+  return { path, end: [b.x, b.y], result: 'rest', hit, banks: b.banks ?? 0, firstBank }
 }
 
-function shoot(b: GolfBall, m: Match, angle: number, power: number) {
+function shoot(b: GolfBall, m: Match, angle: number, power: number, spin: Spin = 0) {
   b.from = [b.x, b.y]
   b.at = m.elapsed
   b.shots++
   delete b.hit
   delete b.hitAt
   delete b.spray
-  velocity(b, angle, power)
+  velocity(b, angle, power, spin)
 }
 
-function finish(d: GolfState, b: GolfBall, m: Match, sunk: boolean) {
+function finish(d: GolfState, b: GolfBall, m: Match, sunk: boolean, at = m.elapsed) {
   b.vx = b.vy = 0
   delete b.from
-  b.ms += sunk ? Math.round(m.elapsed - d.start) : holeLimit + grace
+  delete b.rim
+  delete b.spin
+  b.ms += sunk ? Math.round(at - d.start) : holeLimit + grace
   b.card.push(sunk ? b.shots : strokeLimit + 1)
 }
 function stepBall(d: GolfState, b: GolfBall, p: Entrant, m: Match, dt: number) {
@@ -573,13 +634,15 @@ function stepBall(d: GolfState, b: GolfBall, p: Entrant, m: Match, dt: number) {
   const first = Math.max(1, 1 + Math.floor((since - dt * 1000 + 0.0001) / slice))
   const last = Math.floor((since + 0.0001) / slice)
   for (let i = first; i <= last; i++) {
-    const result = roll(c, b, clock(d, b.at + i * slice), p)
+    const at = b.at + i * slice
+    if (at > d.start + holeLimit + grace) break
+    const result = roll(c, b, clock(d, at), p)
     if (result && result !== 'rest' && b.hit !== result) {
       b.hit = result
-      b.hitAt = Math.round(m.elapsed)
+      b.hitAt = Math.round(at)
     }
     if (result === 'cup') {
-      finish(d, b, m, true)
+      finish(d, b, m, true, at)
       return
     }
     if (result === 'splash' || result === 'rest' || i * slice >= flight) {
@@ -589,8 +652,10 @@ function stepBall(d: GolfState, b: GolfBall, p: Entrant, m: Match, dt: number) {
         b.y = b.from[1]
       }
       delete b.from
+      delete b.spin
+      delete b.rim
       b.vx = b.vy = 0
-      b.ready = m.elapsed + (result === 'splash' ? 575 : 165)
+      b.ready = at + (result === 'splash' ? 575 : 165)
       if (b.shots >= strokeLimit) finish(d, b, m, false)
       return
     }
@@ -675,7 +740,7 @@ export function canPutt(d: GolfState, b: GolfBall, ms: number) {
   )
 }
 
-export function putt(d: GolfState, i: number, angle: number, power: number) {
+export function putt(d: GolfState, i: number, angle: number, power: number, spin: Spin = 0) {
   const a = Math.atan2(Math.sin(angle), Math.cos(angle))
   return [
     'putt',
@@ -683,6 +748,7 @@ export function putt(d: GolfState, i: number, angle: number, power: number) {
     d.balls[i].shots,
     Math.round(a * 10000),
     Math.round(clamp(power, 0.01, 1) * 1000),
+    ...(spin ? [spin] : []),
   ].join(' ')
 }
 
@@ -698,7 +764,7 @@ const golf: Competition<GolfState> = {
       b = d.balls[i]
     if (!p?.active || p.bot || p.locked || !b || !canPutt(d, b, m.elapsed)) return
     // Include hole and shot number to reject duplicates and delayed packets.
-    const parsed = /^putt ([0-8]) ([0-5]) (-?\d{1,5}) (\d{1,4})$/.exec(command)
+    const parsed = /^putt ([0-8]) ([0-5]) (-?\d{1,5}) (\d{1,4})(?: (-?1))?$/.exec(command)
     if (
       !parsed ||
       +parsed[1] !== d.hole ||
@@ -708,9 +774,10 @@ const golf: Competition<GolfState> = {
       +parsed[4] > 1000
     )
       return
-    shoot(b, m, +parsed[3] / 10000, +parsed[4] / 1000)
+    shoot(b, m, +parsed[3] / 10000, +parsed[4] / 1000, parsed[5] === '1' ? 1 : parsed[5] === '-1' ? -1 : 0)
   },
   tick(d, m, dt) {
+    if (!Number.isFinite(dt) || dt <= 0 || !Number.isFinite(m.elapsed) || m.elapsed < 0) return
     if (d.next) {
       if (m.elapsed >= d.next) {
         if (d.hole === courses.length - 1) return true
@@ -776,6 +843,10 @@ const golf: Competition<GolfState> = {
         at: Math.round(b.at),
         ready: Math.ceil(b.ready),
         from: undefined,
+        spin: b.spin ? mm(b.spin) : undefined,
+        rim: undefined,
+        card: [...b.card],
+        spray: b.spray && [...b.spray],
       })),
     }
   },

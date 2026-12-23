@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import * as T from 'three'
 import { ballRadius, courses, height, type GolfBall, type Point } from '../shared/festival/golf.ts'
 import { golfCamera, PuttingEyes, rollOut, signed } from '../src/festival/golf-stance.ts'
+import createGolf, { pinLabel } from '../src/festival/golf'
 
 const sizes = [
   [1360, 772, 695],
@@ -40,6 +41,106 @@ function stance(b: GolfBall, angle = 0) {
 }
 
 describe('Golf third-person view', () => {
+  it.each([
+    [568, 272, 222, 112, 228, 91],
+    [390, 796, 103, 424, 104, 398],
+    [1360, 762, 530, 319, 510, 295],
+    [320, 520, -200, 290, 52, 218],
+  ])('keeps the cup distance and tap target off the golfer at %i × %i', (w, h, x, y, hx, hy) => {
+    const p = pinLabel(w, h, x, y, [hx, hy])
+    expect(p.x - p.width / 2).toBeGreaterThan(0)
+    expect(p.x + p.width / 2).toBeLessThan(w)
+    expect(p.y).toBeGreaterThan(20)
+    expect(p.y).toBeLessThan(h * 0.59)
+    const clearance = Math.hypot(
+      Math.max(0, Math.abs(p.x - hx) - p.width / 2),
+      Math.max(0, Math.abs(p.y - hy) - 12),
+    )
+    expect(clearance).toBeGreaterThan(Math.min(35, h * 0.04))
+    expect(p.left).toBe(x < 0)
+  })
+  it.each([-3.19, 3.19])('shows the strike off centre even when the player switches hands at %i', (x) => {
+    const eyes = new PuttingEyes(courses[0])
+    const o = stance(lie(x, 3))
+    for (const spin of [-1, 1, 0] as const) {
+      eyes.place({ ...o, spin })
+      const grip = eyes.pivot.getWorldPosition(new T.Vector3())
+      expect(grip.x - x).toBeCloseTo(-0.085 * spin, 5)
+      expect(eyes.origin.x).toBe(x)
+      expect(eyes.shadow.position.x).toBeCloseTo(grip.x, 5)
+    }
+  })
+
+  it('toggles sidespin, cancels a stored drag under an overlay and keeps the neutral shot intact', () => {
+    const commands: string[] = []
+    const game = createGolf()
+    const b = lie(0, 1.13)
+    const f = {
+      s: {},
+      me: 0,
+      time: 500,
+      event: { data: { hole: 0, start: 0, next: 0, balls: [b] } },
+      send: (command: string) => commands.push(command),
+      sound: () => {},
+    } as unknown as Parameters<typeof game.draw>[0]
+    Object.assign(game, { aimReady: true, gesture: { id: 2, kind: 'pull', active: true } })
+    f.interrupted = true
+    game.cancelInputs?.(f)
+    expect((game as { gesture?: unknown }).gesture).toBeUndefined()
+    game.key!(f, 'Space', true)
+    expect(commands).toHaveLength(0)
+    f.interrupted = false
+    for (const code of ['KeyZ', 'KeyX', 'KeyX']) {
+      game.key!(f, code, true)
+      game.key!(f, code, false)
+      game.key!(f, 'Space', true)
+      game.key!(f, 'Space', false)
+      f.time += 500
+    }
+    expect(commands).toEqual(['putt 0 0 0 400 -1', 'putt 0 0 0 400 1', 'putt 0 0 0 400'])
+    game.dispose?.()
+  })
+
+  it.each(sizes)('uses the expanded course map as a real aiming surface at %i by %i', async (w, h) => {
+    const { golfLayout, golfMap } = await import('../src/festival/golf')
+    const b = lie(-0.55, 1.13)
+    const commands: string[] = []
+    const game = createGolf()
+    const f = {
+      s: {},
+      me: 0,
+      time: 500,
+      w,
+      h,
+      touch: true,
+      event: { data: { hole: 0, start: 0, next: 0, balls: [b] } },
+      send: (command: string) => commands.push(command),
+      sound: () => {},
+    } as unknown as Parameters<typeof game.draw>[0]
+    const layout = golfLayout(f)
+    expect(layout.spin.w).toBeGreaterThanOrEqual(88)
+    expect(layout.spin.h).toBeGreaterThanOrEqual(44)
+    const chart = golfMap(layout, true, courses[0])
+    const target = [2.1, 7.2] as const
+    const [x, y] = chart.point(...target)
+    Object.assign(game, {
+      aimReady: true,
+      map: true,
+      scene: { eyes: { club: { scale: { x: 1 } } }, c: courses[0], dispose() {} },
+    })
+    const tap = (x: number, y: number) => {
+      game.pointer!(f, { type: 'down', id: 1, x, y })
+      game.pointer!(f, { type: 'up', id: 1, x, y })
+    }
+    tap(x, y)
+    tap(layout.spin.x + 10, layout.spin.y + 21)
+    tap(layout.fire.x + 10, layout.fire.y + 15)
+    expect(commands).toEqual([
+      'putt 0 0 ' + Math.round(1e4 * Math.atan2(target[0] - b.x, target[1] - b.y)) + ' 400 -1',
+    ])
+    game.dispose?.()
+  })
+
   it('does not mistake a negative countdown timestamp for a swing', () => {
     const eyes = new PuttingEyes(courses[0])
     const o = stance(lie(0.13, 1.15))

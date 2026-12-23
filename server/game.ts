@@ -1,3 +1,4 @@
+import { betweenEvents, openCrew } from '../shared/lateJoin.ts'
 import {credit} from './rewards.ts'
 import {prizeTip} from '../shared/gear.ts'
 import {resumeNight,type Bookmark} from './bookmark.ts'
@@ -272,6 +273,11 @@ export class Game {
       if (this.s.phase === 'LOBBY') {
         Object.assign(p, fresh(p.id))
         this.tokens.delete(key)
+      } else if (this.s.night && this.s.phase === 'WORLD') {
+        // A deliberate Leave is different from a network drop.
+        p.nick = ''
+        this.tokens.delete(key)
+        this.disconnected.delete(key)
       }
     }
   }
@@ -304,6 +310,19 @@ export class Game {
       this.join(key, this.waiting.get(key)!)
     const p = this.seat(key),
       s = this.s
+    if (!p && m?.type === 'standin' && m.epoch === s.epoch &&
+      this.street && this.waiting.has(key) && betweenEvents(s)) {
+      const npc = openCrew(s).find(a => a.id === m.value)
+      if (!npc) return
+      npc.nick = this.waiting.get(key)!.slice(0,18) || 'Guest'
+      this.waiting.delete(key)
+      this.tokens.set(key,npc.id)
+      this.join(key,npc.nick)
+      s.fast = []
+      s.fastMode = false
+      this.street.say(npc.nick + ' joined as ' + npc.id)
+      return
+    }
     if (!p?.online || !m || typeof m.type !== 'string') return
     const v = m.value,
       host = p.id === s.host
@@ -1060,15 +1079,15 @@ export class Game {
     this.phase('RECAP', 0)
     s.awards = []
     if (s.first) s.awards.push('First One Caught — ' + s.first)
-    if (s.world?.people[5].escapes) s.awards.push('Vince escaped ' + s.world.people[5].escapes + ' times')
+    if (s.world?.people[5].escapes) s.awards.push('Vince escaped ' + (s.world.people[5].escapes === 1 ? 'once' : s.world.people[5].escapes + ' times'))
     if (s.world && s.interrupts) s.awards.push('SWAT raids · ' + s.interrupts)
     if (s.bonus) s.awards.push('Overtime Legend — ' + s.bonus)
     const dressed = s.players
       .filter((p) => p.gear.length)
       .sort((a, b) => standout(b.gear) - standout(a.gear))[0]
     if (dressed) s.awards.push('Best Dressed, Technically — ' + dressed.id)
-    const high = s.players.slice().sort((a, b) => b.total - a.total)[0]
-    if (high.total > 0) s.awards.push('High Score — ' + high.id)
+    const high = Math.max(...s.players.map(p => p.total))
+    if (high > 0) s.awards.push('High Score — ' + s.players.filter(p => p.total === high).map(p => p.id).join(' & '))
   }
   advance(now: number) {
     const step = Math.max(0, Math.min(100, now - this.now)) / 1000

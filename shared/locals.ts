@@ -1,3 +1,5 @@
+import { regular, sceneFor, storyCode, walkPaces as dailyPaces } from './stories.ts'
+import { place, places, shops } from './city.ts'
 import type { World } from './sim.ts'
 import type { Crossing } from './incident.ts'
 import { intox } from './buzz.ts'
@@ -81,11 +83,11 @@ export const locals = [
 ] as const
 
 export const profession = (w: World, id: number) =>
-  artist(id)?.id ?? Math.abs(id * 31 + (w.voiceSeed ?? 0)) % (locals.length - acts.length)
+  artist(id)?.id ?? regular(w,id)
 export const citizen = (w: World, a: Pick<Crossing, 'id'>) => locals[profession(w, a.id)]
 // Keep the same faces and habits after leaving a block and coming back.
-export const walkPaces = [0.83, 1.19, 1.55, 1.28, 1.15, 0.97, 1.49, 1.39, ...acts.map(() => 1)]
-const onEdge = [
+export const walkPaces = [...dailyPaces, ...acts.map(() => 1)]
+export const onEdge = [
   'That is the third siren in ten minutes. What did you do?',
   'Kitchen’s open. Keep your heads down.',
   'Please tell me you took out wedding insurance.',
@@ -95,7 +97,7 @@ const onEdge = [
   'I know a back exit. Straighten that collar first.',
   'Need help disappearing? That’s my specialty.',
 ]
-const unsteady = [
+export const unsteady = [
   'You are in no fit state to be anyone’s alibi.',
   'Sit down. The fries are holding still. You’re not.',
   'Congratulations, you’re leaning harder than the cake.',
@@ -105,7 +107,7 @@ const unsteady = [
   'I’ve seen steadier walks down the aisle.',
   'I count five fingers. How many have you got?',
 ]
-const repeat = [
+export const repeat = [
   'You behave yourself tonight.',
   'The gulls got the last fries.',
   'Somebody just moved the reception again.',
@@ -118,6 +120,11 @@ const repeat = [
 export function conversation(s: RoomState, i: number, a: Crossing) {
   const w = s.world!,
     n = profession(w, a.id)
+  const connection=w.city?.contacts?.[i]?.[n]
+  if(connection){
+    const story=sceneFor(n*3)
+    if (story) return connection===1 ? story.thanks : story.miss
+  }
   if (w.city && metLocal(w.city, i, a.id)) return repeat[n] ?? 'Thanks for stopping by. Enjoy the night!'
   const guest = artist(a.id)
   if (guest) return guest.line
@@ -151,4 +158,18 @@ export function localOffer(s: RoomState, i: number, target: Crossing) {
   else if (id === 2) why = !p.phone ? 'No partner' : p.gift ? 'Gift packed' : ''
   else if (id === 6) why = !visibility(s, i) ? 'All clear' : p.buzz?.heroUntil ? 'Wait for trip' : ''
   return { id, title, detail, price, icon, why }
+}
+
+/** A street request has a real shop on the map. Choose the closest suitable
+ * counter outside the immediate block. Keep the origin clear of job kiosks. */
+export function storyFor(w:World,person:Crossing){
+  if(!w.city||artist(person.id))return
+  const code=storyCode(w,person.id), story=sceneFor(code)
+  const distance=(id:number)=>Math.hypot(place(id).x-person.x,place(id).z-person.z)
+  const destinations=shops.filter((_,i)=>i%6===story.shop)
+  const order=(a:number,b:number)=>distance(a)-distance(b)
+  const sorted=destinations.sort(order)
+  const to=sorted.find(k=>distance(k)>72)??sorted[0]
+  const origin=places.filter(q=>q.kind==='event'||q.kind==='break').map(q=>q.id).sort(order)[0]
+  return {story,code,to,origin,offer:{from:origin,to,kind:6,code,source:person.id}}
 }

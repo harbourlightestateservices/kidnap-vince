@@ -3,6 +3,7 @@ import { box, ball, group, line, ring, shade, tube } from '../art'
 import {
   choices,
   drop,
+  gain,
   type Stack,
   type Lane,
   type Pairs,
@@ -105,7 +106,7 @@ export function stack(table: Table, b: Stack): BoardView {
   })
   table.kit.pack(frame)
   const rims = Array.from({ length: 6 }, () => table.kit.hoop(table.deck, 0.426, 0.287, 0.039, gold))
-  const flashes = Array.from({ length: 8 }, () =>
+  const flashes = Array.from({ length: 17 }, () =>
     table.kit.hoop(table.deck, 0.45, 0.472, 0.047, 0xffea9c, 0.9),
   )
   return {
@@ -135,11 +136,13 @@ export function stack(table: Table, b: Stack): BoardView {
         if (k >= 0) rim.position.set(x(k), 0.284, z(k))
         rim.material.color.setHex(col === focus ? 0xfffae8 : gold)
       })
+      const preview =
+        focus >= 0 && positions.includes(focus) && d.turn === f.me ? gain(board, focus, f.me) : undefined
       flashes.forEach((flash, j) => {
-        const k = last?.cells[j]
-        flash.visible = k !== undefined && !!last?.points && age > 330 && age < 1060
+        const k = (preview ?? last)?.cells[j]
+        flash.visible = k !== undefined && (preview ? true : !!last?.points && age > 330 && age < 1060)
         if (k !== undefined) flash.position.set(x(k), 0.492, z(k))
-        flash.material.opacity = 1 - ease(age, 611, 1060)
+        flash.material.opacity = preview ? 0.92 : 1 - ease(age, 611, 1060)
       })
       return positions.map((k) => table.spot(k, x(k), 0, 0.94, 5.58, 0.322))
     },

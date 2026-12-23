@@ -4,17 +4,17 @@ import { swatches } from './stylist-colors'
 import { hasCap, sculpts } from './stylist-mesh'
 import { box, tube } from './art'
 
-type XYZ = [number, number, number]
+export type XYZ = [number, number, number]
 type Add = (bone: string, x: number, y: number, z: number) => T.Group
 const { sin, cos, abs, PI, sqrt } = Math
 const tau = PI * 2
 const finish = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.7 })
-const shade = (c: number, n: number) => new T.Color(c).multiplyScalar(n).getHex()
+export const shade = (c: number, n: number) => new T.Color(c).multiplyScalar(n).getHex()
 const signs = [-1, 1]
 
 // Millimetres in the same local space as the original face sculpts. Stitch
 // head attachments into one indexed mesh so they cost just one extra draw.
-class Pieces {
+export class Pieces {
   xyz: number[] = []
   colors: number[] = []
   tris: number[] = []
@@ -57,15 +57,19 @@ class Pieces {
       36,
     )
   }
-  attach(add: Add, width: number) {
-    if (!this.tris.length) return
-    const g = add('head', 0, -0.127, -0.007)
-    g.scale.set(width * 0.001, 0.001, 0.001)
+  geometry() {
     const shape = new T.BufferGeometry()
     shape.setAttribute('position', new T.Float32BufferAttribute(this.xyz, 3))
     shape.setAttribute('color', new T.Float32BufferAttribute(this.colors, 3))
     shape.setIndex(this.tris)
     shape.computeVertexNormals()
+    return shape
+  }
+  attach(add: Add, width: number) {
+    if (!this.tris.length) return
+    const g = add('head', 0, -0.127, -0.007)
+    g.scale.set(width * 0.001, 0.001, 0.001)
+    const shape = this.geometry()
     g.add(new T.Mesh(shape, finish))
     // This reference belongs to the original group. Object3D.copy serializes
     // enumerable user data, which would duplicate all of the custom vertices.
@@ -186,6 +190,81 @@ function headwear(g: Pieces, choice: number, c: number, metal: number) {
   if (choice < 2) return
   const seam = shade(c, 1.36),
     dark = shade(c, 0.47)
+  if (choice === 7) {
+    // Pilot cap with a braided cord and a raised anchor badge.
+    const crown = (a: number, t: number): XYZ => {
+      const r = 1 + 0.22 * sin(PI * t) - 0.23 * t ** 8
+      return [96 * r * sin(a), 207 + 94 * t + 12 * cos(a) * t, 9 + 112 * r * cos(a)]
+    }
+    g.grid(c, 40, 10, (u, v) => crown(tau * u, v))
+    g.grid(c, 40, 4, (u, v) => {
+      const [x, y, z] = crown(tau * u, 1)
+      return [x * v, y + 5 * (1 - v), 9 + (z - 9) * v]
+    })
+    g.grid(0x1a2132, 40, 3, (u, v) => crown(tau * u, -0.12 + v * 0.245))
+    const peak = (t: number, v: number): XYZ => [
+      t * 91,
+      201 - 12 * v - 6 * t * t,
+      106 - 54 * t * t + v * (72 - 56 * t ** 4),
+    ]
+    g.grid(0x1a2132, 24, 4, (u, v) => peak(u * 2 - 1, v))
+    g.stroke(
+      metal,
+      Array.from({ length: 15 }, (_, i) => peak((i - 7) / 7, 0.93)),
+      1.8,
+      18,
+    )
+    for (const h of [0.16, 0.22]) g.hoop(metal, (a) => crown(a, h), 2.6)
+    g.oval(dark, 0, 260, 144, 22, 26, 5)
+    g.hoop(metal, (a) => [5 * sin(a), 273 + 5 * cos(a), 149], 1.8)
+    g.stroke(
+      metal,
+      [
+        [0, 246, 149],
+        [0, 270, 149],
+      ],
+      2,
+      2,
+    )
+    g.stroke(
+      metal,
+      [
+        [-13, 257, 149],
+        [0, 246, 149],
+        [13, 257, 149],
+      ],
+      2,
+    )
+    return
+  }
+  if (choice === 8) {
+    // Curled brim and a pinched crown, with a leather band and conchos.
+    const crown = (a: number, t: number): XYZ => {
+      const r = 1 - (0.16 + 0.13 * Math.max(0, cos(a)) ** 2) * t
+      return [100 * r * sin(a), 215 + 107 * t - 13 * cos(2 * a) * t, 9 + 117 * r * cos(a)]
+    }
+    g.grid(c, 48, 8, (u, v) => crown(u * tau, v))
+    g.grid(c, 48, 6, (u, v) => {
+      const [x, y, z] = crown(u * tau, 1)
+      return [x * v, y - 32 * (1 - v), z * v]
+    })
+    const brim = (a: number, t: number): XYZ => [
+      (100 + t * 66) * sin(a),
+      215 + t * (64 * sin(a) ** 4 - 14 * cos(a)) * (0.47 + 0.53 * t),
+      9 + (117 + t * 77) * cos(a),
+    ]
+    g.grid(c, 56, 8, (u, v) => brim(u * tau, v))
+    g.hoop(dark, (a) => brim(a, 1), 3)
+    g.grid(0x482e25, 48, 3, (u, v) => {
+      const [x, y, z] = crown(u * tau, 0.23 * v)
+      return [x * 1.03, y, z * 1.03]
+    })
+    for (let i = -3; i <= 3; i++) {
+      const [x, y, z] = crown(i * 0.39, 0.115)
+      g.oval(metal, x * 1.04, y, z * 1.04, 6, 7, 5)
+    }
+    return
+  }
   const backwards = choice === 3,
     knit = choice === 4,
     bucket = choice === 5,

@@ -5,10 +5,14 @@ import type { Street } from './street.ts'
 import { intox } from '../shared/buzz.ts'
 import { names, active } from '../shared/data.ts'
 import { openBedrooms, sneak, useBedroom } from './bedrooms.ts'
+import { releaseTarget, rivalTag } from './tag.ts'
+import { plantAxe, rivalThrow } from './axe.ts'
+import { fightFish, rivalCast } from './fishing.ts'
+import { rideBull } from './bull.ts'
+import { onSchool } from '../shared/charter.ts'
 import {
   arrestAge,
   local,
-  angle,
   dist,
   toward,
   clamp,
@@ -16,7 +20,6 @@ import {
   stopX,
   stops,
   rel,
-  visible,
   pi,
   action,
   type Input,
@@ -25,25 +28,19 @@ import {
 
 import {
   axeCount,
+  axeCorrection,
+  facingBoard,
   axePitch,
   axePreview,
   throwZ,
   castDistance,
   dockZ,
-  fallLimit,
-  bullPush,
-  remountMs,
   laserCountdown,
   laserCooldown,
   laserTrace,
-  laserSolo,
-  tagDrone,
   laserSpawn,
   recipeLength,
-  reelLength,
   snackMargin,
-  species,
-  targetHeight,
   voyage,
 } from '../shared/activities.ts'
 
@@ -95,6 +92,8 @@ export class Outing {
         beam: undefined,
         saddle: undefined,
         throws: undefined,
+        axeStep: undefined,
+        line: undefined,
         pose: 'idle',
       })
   }
@@ -179,6 +178,7 @@ export class Outing {
         // the same distance and keep people clear of the neighbour's shot.
         p.x = station(w, i).x
         p.z = throwZ
+        p.axeStep = undefined
         p.yaw = pi
         p.pitch = axePitch(1.65) - 0.035
       }
@@ -194,21 +194,28 @@ export class Outing {
       p.firedAt = this.now
       p.until = this.now + laserCooldown(p)
       p.tries++
-      const beam = p.beam = laserTrace(w,this.s,i,this.now)
-      if (beam.kind==='hit'||beam.kind==='drone'){
+      const beam = (p.beam = laserTrace(w, this.s, i, this.now))
+      if (beam.kind === 'hit' || beam.kind === 'drone') {
         me.score++
         p.work++
-        if(beam.kind==='hit'){
-          const other=w.people[beam.target]
-          other.extra=this.now+1400
-          other.tag='Tagged by '+names[i]
-          other.until=Math.max(other.until,this.now+650)
-          p.tag='Tagged '+names[beam.target]+'  +1'
-        }else p.tag='Drone tagged  +1'
-      } else p.tag=beam.kind==='cover'?'Blocked by cover':beam.kind==='shield'?names[beam.target]+' is shielded':'Miss'
+        p.progress++ // Consecutive hits change the readout only.
+        if (beam.kind === 'hit') {
+          const other = w.people[beam.target]
+          other.extra = this.now + 1400
+          other.angle = toward(other, p) // Bearing at impact, never live opponent tracking.
+          other.tag = 'Tagged by ' + names[i]
+          other.until = Math.max(other.until, this.now + 650)
+          p.tag = 'Tagged ' + names[beam.target] + '  +1'
+        } else p.tag = 'Drone tagged  +1'
+      } else {
+        p.progress = 0
+        p.tag = beam.kind === 'cover' ? 'Blocked by cover' : beam.kind === 'shield'
+          ? names[beam.target] + ' is shielded' : beam.correction ? 'Aim ' + beam.correction : 'Miss'
+      }
       me.secondary = -p.tries
     }
     if (id === 'throw' && w.stop === 4 && p.tries < axeCount) {
+      if (!facingBoard(p.yaw)) return
       const shot = axePreview(p, station(w, i).x, (this.now - w.goal) / 1000)
       p.throws ??= []
       p.throws.push(shot)
@@ -217,7 +224,7 @@ export class Outing {
       p.until = this.now + (p.tries < 3 ? 1240 : 2900) + 1450 * intox(p)
       p.tag = ''
     }
-    if (id === 'cast' && w.stop === 6 && !p.work && voyage(w, this.now).fishing) {
+    if (id === 'cast' && w.stop === 6 && !p.work && voyage(w, this.now).casting) {
       if (-Math.cos(p.yaw) < 0.52) {
         p.tag = 'Face open water'
         return
@@ -225,7 +232,9 @@ export class Outing {
       p.tries++
       p.work = 1
       p.firedAt = this.now
-      p.until = this.now + 1900 + this.game.pick(2200) + (me.status === 'Brain Freeze' ? 1400 : 0)
+      p.line = { school: onSchool(p, (this.now - w.goal) / 1000), rod: 0 }
+      const wait = 1900 + this.game.pick(2200)
+      p.until = this.now + (p.line.school ? Math.max(1340, wait - 910) : wait) + (me.status === 'Brain Freeze' ? 1400 : 0)
       p.angle = p.yaw
       p.extra = castDistance(p.pitch)
       p.progress = (p.extra < 7 ? 2 : p.extra < 12 ? 4 : 7) + this.game.pick(3)
@@ -340,141 +349,46 @@ export class Outing {
       boosted = (p.boostUntil || 0) > this.now
     if (w.stop === 2) {
       if (!bot) {
+        releaseTarget(p)
         move()
         if(u.hold&&this.now>=p.until&&this.now>=(p.stumble||0))this.use(i,'fire')
-      } else if(laserSolo(w,this.s)){
-        const drone=tagDrone(w,i,this.now)
-        p.yaw=toward(p,drone)+Math.sin(i+t*2.1)*(.123-skill*.031)
-        p.pitch=Math.atan2(drone.y-1.85,dist(p,drone))
-        if(t>1.1&&this.now-p.until>760-skill*137)this.use(i,'fire')
-      } else {
-        const target = w.people
-          .filter(
-            (q, j) =>
-              j !== i &&
-              active(this.s.players[j]) &&
-              q.inside &&
-              this.now >= q.extra &&
-              visible(p, q, this.x),
-          )
-          .sort((a, b) => dist(p, a) - dist(p, b))[0]
-        if (target) {
-          const range = dist(target, p)
-          const error=Math.sin(i+t*2.38)+.34*Math.sin(i*2.9+t*4.85)
-          p.yaw = toward(p, target) + error * (0.235 - 0.054 * skill)
-          p.pitch = Math.atan2(-0.48, range)
-          this.street.walk(p, range > 6 ? 0.57 : -0.2, 0.68 * Math.sin(t + i), dt)
-          const recover = 1080 - skill*221 + 162*Math.sin(i*1.42+t*2.71)
-          if (t > 1.5 && this.now - p.until > recover) this.use(i, 'fire')
-        } else {
-          // Sweep the open aisles when opponents break line of sight.
-          const side = p.x < this.x ? -1 : 1
-          const flank = Math.abs(p.x - this.x) > 13 && Math.abs(p.z + 6.5) < 10
-          this.street.approach(
-            p,
-            {
-              x: this.x + (flank ? side * 15 : Math.sin(i + t * 0.5) * 6),
-              z: flank ? (i % 2 ? 7 : -20) : -6.5 + 13 * Math.cos(t * 0.4 + i),
-            },
-            dt,
-          )
-        }
-      }
+      } else if (rivalTag(this.street, i, dt)) this.use(i, 'fire')
     }
     if (w.stop === 4) {
       const hit = p.throws?.[p.work]
       if (hit && t >= hit.landing) {
         p.work++
         me.score += hit.points
-        me.secondary -= Math.min(3, Math.hypot(hit.dx, hit.dy))
-        p.tag = hit.points
-          ? (Math.hypot(hit.dx, hit.dy) < 0.208 ? 'Bullseye +' : 'Ring +') + hit.points
-          : 'Wide • follow the impact dot'
+        const radius = Math.hypot(hit.dx, hit.dy)
+        me.secondary -= Math.min(3, radius)
+        p.tag = radius < 0.208 && hit.points
+          ? 'Bullseye +' + hit.points + ' · ' + Math.round(radius * 100) + ' cm'
+          : (hit.points ? 'Ring +' + hit.points : 'Wide') + ' · aim ' + axeCorrection(hit)
       }
-    }
-    if (w.stop === 4 && bot && p.tries < axeCount) {
-      const release = 2.7 + p.tries * 4.45 + i * 0.2
-      const error = (0.094 - skill * 0.023) * (1 + 0.35 * intox(p))
-      const landing = Math.max(release, t) + 0.74
-      p.yaw = pi + error * Math.cos(i * 3.8 + p.tries * 2.2)
-      p.pitch = axePitch(targetHeight(p.tries, landing)) + error * Math.sin(i + landing)
-      if (t >= release) this.use(i, 'throw')
+      if (p.tries >= axeCount) {
+        p.axeStep = undefined
+        p.speed = 0
+      } else if (bot) {
+        if (rivalThrow(p, q.x, i, skill, t, dt)) this.use(i, 'throw')
+      } else if (t >= 0.4) plantAxe(p, q.x, u.go, u.steer, dt)
     }
     if (w.stop === 6) {
       const boat = voyage(w, this.now)
       p.z = boat.z
-      p.carry = boat.fishing ? 6 : -1
+      p.carry = boat.casting || (boat.fishing && p.work) ? 6 : -1
       if (!boat.fishing) {
         p.work = p.energy = 0
+        p.line = undefined
         p.tag = ''
         return
       }
-      if (!p.work && bot && this.now > p.until + 740 - 215*skill) {
-        p.yaw = pi
-        // Experienced anglers go long more often, but face a stronger pull.
-        const depth = (i*3+p.tries+skill)%5
-        p.pitch=[[-.42,-.31,-.19,-.32,.12],[-.36,-.22,-.01,.12,.2],[-.18,.18,.25,.08,.27]][skill][depth]
+      if (!p.work && boat.casting && bot && this.now > p.until + 740 - 215 * skill) {
+        rivalCast(p, i, skill, t)
         this.use(i, 'cast')
       }
-      if (p.work && this.now > p.until) {
-        const reaction=815-264*skill+173*Math.sin(i+p.tries)
-        const reel = bot ? this.now-p.until>=reaction &&
-          p.energy < 0.53 + Math.sin(t * 2 + i) * (0.405 - 0.091 * skill) : !!u.hold
-        const pull = (0.39 + p.extra * 0.022 + 0.23 * Math.sin(t * 4)) * (1 + 0.64 * intox(p))
-        p.energy = clamp(p.energy + dt * (reel ? pull * (boosted ? 0.75 : 1) : -0.64), 0, 1)
-        if (reel) p.work += dt * (p.energy >= 0.3 && p.energy <= 0.78 ? 1 : 0.55)
-        if (p.tag === 'Watch the float') p.tag = 'Bite • ' + species(p.extra)
-        if (p.energy >= 1 || (!reel && this.now > p.until + 1900 && p.energy === 0)) {
-          p.work = p.energy = 0
-          p.tag = 'Slipped away • cast again'
-          p.until = this.now + 410
-        } else if (p.work >= 1 + reelLength(p.extra)) {
-          me.score += p.progress
-          me.secondary++
-          p.tag = 'Landed ' + species(p.extra) + ' • +' + p.progress + ' kg'
-          p.work = p.energy = 0
-          p.until = this.now + 820
-        }
-      }
+      if (p.work && this.now > p.until) fightFish(this.street, i, dt, bot, u, boosted)
     }
-    if (w.stop === 8) {
-      const seat=p.saddle??={since:0,longest:0,gripping:false,locked:false,side:1}
-      if (p.finish) {
-        if (this.now < p.until) return
-        p.finish = 0
-        p.extra = 1
-        p.tag = 'Back on!'
-        seat.since=t
-        seat.locked=false
-      }
-      const force=bullPush(t,seat.since)
-      // A bot commits to each lean until its next reaction.
-      if (bot && this.now >= p.until) {
-        p.work = clamp(-force*.81 - p.energy * 1.41 + Math.sin(t * 1.27 + i) * (0.58 - skill * 0.093), -1, 1)
-        p.until = this.now + 595 - 119 * skill + 6.1 * t + 136 * Math.sin(i * 3.51 + t * 0.84)
-      }
-      if(!bot)p.work=u.steer
-      const hold=bot?Math.abs(p.energy)>.69&&Math.sin(t*.8+i)>.73-.077*skill:!!u.hold
-      seat.gripping=hold&&!seat.locked&&p.extra>0
-      p.extra = clamp(p.extra + dt * (seat.gripping ? -0.42 : hold ? 0 : 0.15), 0, 1)
-      if(p.extra<=0)seat.locked=true
-      else if(p.extra>=.25)seat.locked=false
-      p.angle = force * (seat.gripping ? 0.35 : boosted ? 0.8 : 1) * (1 + 0.38 * intox(p))
-      p.energy += dt * (p.angle + p.work * 1.88 + p.energy * (seat.gripping ? -1.65 : 0.16))
-      p.progress += dt
-      me.score = Math.floor(p.progress * 10+1e-6)
-      me.secondary -= dt * Math.abs(p.energy)
-      seat.longest=Math.max(seat.longest,t-seat.since)
-      if (Math.abs(p.energy) > fallLimit) {
-        seat.side=p.energy>0?-1:1
-        seat.gripping=false
-        p.finish = 1
-        p.tries++
-        p.until = this.now + remountMs
-        p.tag = 'Off the bull!'
-        p.energy = p.angle = p.work = 0
-      }
-    }
+    if (w.stop === 8) rideBull(this.street, i, dt, bot, u)
   }
   after() {
     const w = this.w,

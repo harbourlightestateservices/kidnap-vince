@@ -2,8 +2,11 @@ import type { Competition, Entrant, Match } from './index.ts'
 import {
   goals,
   catchBand,
+  catchPhase,
   climbingRoute,
   clamp,
+  perfectTime,
+  perfectWidth,
   reachTime,
   summit,
   raw,
@@ -27,11 +30,17 @@ function reach(p: Climber, column: number, t: number, a: Entrant, seed: number) 
   const row = climbingRoute(seed, p.height)
   const fast = row.fast === column && catchBand(row, t, a.edge, a.impairment)
   if (!fast && column !== row.steady) {
+    p.feedback = column !== row.fast ? 'loose' : catchPhase(row, t) < 0.5 ? 'early' : 'late'
     p.miss = t
     p.wait = t + 846
     p.misses++
     return
   }
+  const doubled = fast && p.height + 2 <= summit
+  const perfect = doubled && Math.abs(catchPhase(row, t) - 0.5) <= perfectWidth
+  p.feedback = perfect ? 'perfect' : doubled ? 'double' : 'steady'
+  if (doubled) p.doubles = (p.doubles ?? 0) + 1
+  p.prevHand = p.hand
   p.hand = column === 1 ? 1 - p.hand : Number(column === 2)
   p.above = p.hand ? p.right : p.left
   if (p.hand) p.right = column
@@ -40,7 +49,7 @@ function reach(p: Climber, column: number, t: number, a: Entrant, seed: number) 
   p.column = column
   p.from = p.height
   p.height = min(summit, p.height + (fast ? 2 : 1))
-  p.wait = t + reachTime
+  p.wait = t + (perfect ? perfectTime : reachTime)
 }
 
 function play(p: Round, cmd: string, a: Entrant, m: Match, seed: number) {
@@ -59,7 +68,14 @@ function advance(p: Round, dt: number, a: Entrant, m: Match, seed: number) {
   }
   return p.height >= summit && t - p.held > 1560
 }
-const detail = (p: Round) => p.height / 2 + ' m · ' + p.misses + ' slips'
+const detail = (p: Round) => {
+  const n = p.doubles ?? 0
+  return (
+    p.height / 2 +
+    ' m · ' +
+    (n ? n + (n === 1 ? ' double' : ' doubles') : p.misses + (p.misses === 1 ? ' slip' : ' slips'))
+  )
+}
 const mask = (m: Match) => m.people.reduce((bits, a) => (a.active ? bits | (1 << a.i) : bits), 0)
 const sports: Competition<SportsState> = {
   duration: 54000,
@@ -100,7 +116,17 @@ const sports: Competition<SportsState> = {
           goal: 'Climb ' + goals[p.game] / 2 + ' m',
         }
       })
-      .sort((a, b) => b.score - a.score || raw(d.players[b.i]) - raw(d.players[a.i]) || a.i - b.i)
+      .sort((a, b) => {
+        const pa = d.players[a.i],
+          pb = d.players[b.i]
+        return (
+          b.score - a.score ||
+          raw(pb) - raw(pa) ||
+          pa.held - pb.held ||
+          pa.misses - pb.misses ||
+          sample(d.seed, a.i, 83) - sample(d.seed, b.i, 83)
+        )
+      })
   },
 }
 export default sports

@@ -1,11 +1,11 @@
 import { nearestCross, streets } from '../shared/blocks.ts'
-import { roadZ } from '../shared/road.ts'
-import type { Body, Motorist, World } from '../shared/sim.ts'
+import { rideHandling, roadZ, trafficBuffer } from '../shared/road.ts'
+import { clamp, type Body, type Motorist, type Point, type World } from '../shared/sim.ts'
 
 // Give a vehicle that already entered the intersection time to clear it.
 // At the stop line, player traffic has priority, then the avenue, then
 // cars entering from a side street. Following traffic brakes in its lane.
-export function yieldAt(w: World, a: Motorist, speed: number, cars: Motorist[]) {
+export function yieldAt(w: World, a: Motorist, speed: number, cars: Motorist[], fleet = w.fleet ?? [w.van]) {
   const vertical = (a.street ?? 0) > streets.length
   const x = nearestCross(a.x),
     coast = roadZ(x)
@@ -21,6 +21,16 @@ export function yieldAt(w: World, a: Motorist, speed: number, cars: Motorist[]) 
     const dx = x - b.x,
       dz = z - b.z
     if (Math.abs(dx) > 29 || Math.abs(dz) > 29) return false
+    // Even the priority street needs a clear exit. A queue on the far
+    // side would leave us stopped broadside in the crossing.
+    const exit = -(vertical ? dz : dx) * a.dir
+    if (
+      Math.abs(b.speed) < 0.65 &&
+      exit > 0 &&
+      exit < 13 &&
+      Math.abs(vertical ? b.x - a.x : b.z - a.z) < 2.25
+    )
+      return true
     const f = dx * Math.sin(b.yaw) - dz * Math.cos(b.yaw)
     const side = dx * Math.cos(b.yaw) + dz * Math.sin(b.yaw)
     if (Math.abs(side) > 7.5 || f < -5) return false
@@ -44,8 +54,66 @@ export function yieldAt(w: World, a: Motorist, speed: number, cars: Motorist[]) 
     if (vertical) return other.speed > 0.32 && f < 5 + other.speed * 2.24
     return false
   }
-  if (w.fleet?.some((v) => conflicts(v)) || cars.some((v) => conflicts(v, v))) {
+  if (fleet.some((v) => conflicts(v)) || cars.some((v) => conflicts(v, v))) {
     return Math.min(speed, Math.max(0, (along - 10.1) * 1.4))
   }
   return speed
+}
+
+// Both road networks use the same stopping distance and brake lights.
+// Check feet on the actual driving line and anticipate a player stepping
+// across it. Someone standing on the pavement should not block a lane.
+export function driveTraffic(
+  w: World,
+  a: Motorist,
+  speed: number,
+  now: number,
+  dt: number,
+  power: number,
+  onFoot: World['people'],
+) {
+  const s = Math.sin(a.yaw),
+    c = Math.cos(a.yaw)
+  const avoid = (p: Point & { yaw: number }, pace: number) => {
+    const dx = p.x - a.x,
+      dz = p.z - a.z
+    if (Math.abs(dx) > 18 || Math.abs(dz) > 18) return
+    const gap = dx * s - dz * c
+    if (gap <= 0 || gap > 16) return
+    const across = dx * c + dz * s
+    if (Math.abs(across) > 1.48) {
+      if (!pace) return
+      const crossing = Math.sin(p.yaw - a.yaw) * pace
+      const time = clamp((gap - 2.2) / Math.max(3, a.speed), 0, 1.4)
+      if (Math.abs(across + crossing * time) > 1.48) return
+    }
+    speed = Math.min(speed, Math.max(0, gap - 3.9) * 1.27)
+  }
+  // A driver at the line may have stopped just short of a passing van.
+  // Wait for the back corner, even after its centre has left the junction.
+  if (speed > 0 && a.speed < 2.5) {
+    for (const v of w.fleet ?? [w.van]) {
+      const dx = v.x - a.x,
+        dz = v.z - a.z
+      if (Math.abs(dx) > 8 || Math.abs(dz) > 8) continue
+      const gap = dx * s - dz * c
+      const align = Math.abs(Math.cos(v.yaw - a.yaw))
+      if (gap <= 0 || align > 0.8) continue
+      const side = Math.sqrt(1 - align * align)
+      const hull = rideHandling[w.ride ?? 0]
+      const length = hull.halfLength * align + hull.halfWidth * side
+      const width = hull.halfWidth * align + hull.halfLength * side
+      if (
+        gap < length + trafficBuffer.halfLength + 0.45 &&
+        Math.abs(dx * c + dz * s) < width + trafficBuffer.halfWidth + 0.1
+      )
+        speed = 0
+    }
+  }
+  for (const p of onFoot) avoid(p, p.speed)
+  if (w.crossings) for (const p of w.crossings) avoid(p, 0)
+  if ((a.yieldUntil ?? 0) > now || speed < 0.14) speed = 0
+  if (speed < a.speed - 0.32 || speed === 0) a.braking = true
+  else if (a.braking) delete a.braking
+  a.speed += clamp(speed - a.speed, -12 * dt, power * dt)
 }

@@ -1,3 +1,4 @@
+import { betweenEvents, openCrew } from '../shared/lateJoin'
 import { active, type RoomState } from '../shared/data'
 import { phonePaused, concern, wifeOf } from '../shared/phone'
 import { dialogue } from '../shared/dialogue'
@@ -84,7 +85,7 @@ export function updateCheck(s: RoomState, me: number, touch: boolean) {
     $('checkFace').classList.remove('listening')
     $('checkVerb').textContent = touch ? 'TAP' : 'E'
     $('checkDots').textContent = '●'.repeat(r.hits) + '○'.repeat(r.need - r.hits)
-    $('missLabel').textContent = r.misses ? 'Last chance' : 'One free miss'
+    $('missLabel').textContent = r.last === 'retry' ? 'Retry · Same score' : r.misses ? 'Last chance' : 'One free miss'
     if (!call) sound(r.last === 'hit' ? 'hit' : r.last === 'miss' ? 'clatter' : 'watch')
   }
   const arc = (360 * r.half) / r.period
@@ -106,16 +107,28 @@ export function tickCheck(r: Ring, now: number) {
   const listening = r.kind === 'talk' && now < r.start
   if ($('checkFace').classList.contains('listening') !== listening)
     $('checkFace').classList.toggle('listening', listening)
-  hand.setAttribute('transform', 'rotate(' + pointerAngle(r, Math.max(now, r.start)) + ' 100 100)')
+  // Hold just beyond the arc until the next sweep arrives, so a delayed
+  // update cannot draw a second pass that the server would never accept.
+  const dialTime = Math.min(Math.max(now, r.start), r.center + r.half + 100)
+  hand.setAttribute('transform', 'rotate(' + pointerAngle(r, dialTime) + ' 100 100)')
   $('checkFace').classList.toggle('timely', inArc(r, now))
 }
 export function standins(s: RoomState, me: number, portraits: Record<string, string>) {
   const box = $('standins')
-  box.hidden = !s.players[me]?.caught || s.world?.step === 'morning'
+  const guest = me < 0 && !s.solo && !!s.night
+  const choices = openCrew(s)
+  box.hidden = (guest ? !choices.length : !s.players[me]?.caught) ||
+    s.world?.step === 'morning' || s.world?.step === 'house'
   if (box.hidden) return
-  const choices = s.players.filter((a) => !a.nick && !a.online && active(a))
+  if (guest && !betweenEvents(s)) {
+    if (box.dataset.key !== 'waiting') {
+      box.dataset.key = 'waiting'
+      box.innerHTML = '<span class="awaitCrew">Watching · Join on the next safe street</span>'
+    }
+    return
+  }
   const allOut = !s.players.some((a) => a.nick && active(a))
-  const key = choices.map((a) => a.id).join('/') + allOut + s.fastMode + s.fast.includes(s.players[me].id)
+  const key = (guest ? 'guest' : 'player') + choices.map((a) => a.id).join('/') + allOut + s.fastMode + (!guest && s.fast.includes(s.players[me].id))
   if (key === box.dataset.key) return
   box.dataset.key = key
   if (document.pointerLockElement) document.exitPointerLock()
@@ -123,7 +136,7 @@ export function standins(s: RoomState, me: number, portraits: Record<string, str
   if (choices.length) {
     const drawer = document.createElement('details')
     const label = document.createElement('summary')
-    label.textContent = 'Play as an NPC'
+    label.textContent = guest ? 'Join the crew' : 'Play as an NPC'
     drawer.append(label)
     const list = document.createElement('div')
     for (const p of choices) {
@@ -141,7 +154,7 @@ export function standins(s: RoomState, me: number, portraits: Record<string, str
     drawer.append(list)
     box.append(drawer)
   }
-  if (choices.length && allOut && !s.fastMode) {
+  if (!guest && choices.length && allOut && !s.fastMode) {
     const btn = document.createElement('button')
     btn.dataset.act = 'fast'
     btn.textContent = s.fast.includes(s.players[me].id) ? 'Vote sent' : 'Fast-forward'

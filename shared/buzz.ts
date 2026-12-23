@@ -57,7 +57,8 @@ export const phoneTaps = (p: Driver,now=Infinity) =>
   Math.max(1, 1 + Math.ceil(intox(p) * 4) - ((p.focusUntil??0)>now?1:0))
 export function perceivedProp(p: Driver, id: number) {
   const b = p.buzz
-  return id >= 0 && b?.vision === 'props' && b.shift ? (id + b.shift) % 35 : id
+  // A found recovery pill is the one dependable item during a prop illusion.
+  return id >= 0 && id < 35 && b?.vision === 'props' && b.shift ? (id + b.shift) % 35 : id
 }
 
 export function canImagine(w: World, p: Driver) {

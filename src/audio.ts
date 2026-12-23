@@ -1,7 +1,22 @@
+import {speechLevel} from './dialogue'
+import {HarbourMix} from './mixer'
+import type {RoomState} from '../shared/data'
 import {asset} from './assets'
-import { dialogue, voicePitch, type Line } from '../shared/dialogue'
+import { streetScripts, phoneTrack } from '../shared/voiceClips'
+import { phoneRate, type Line } from '../shared/dialogue'
 let context: AudioContext | undefined
-export function effectsContext(){return context}
+let mixer:HarbourMix|undefined
+let current:RoomState|null=null, listener=-1
+let interval:number|undefined
+let paused=false
+export function effectsContext(){return prefs.muted?undefined:context}
+// Vehicle and activity engines already scale with the effects preference.
+export function effectsOutput(ctx:AudioContext){return mixer?.ctx===ctx?mixer.scaledEffects:ctx.destination}
+export function listen(s:RoomState|null,i:number){
+  if(current?.phase==='WORLD'&&s?.phase!=='WORLD')stopLine()
+  if(s?.world?.raid && channel==='street') stopStreetLine()
+  current=s;listener=i
+}
 function savedSettings(){
   try{return JSON.parse(globalThis.localStorage?.getItem('kvs.settings')||'{}')}
   catch{return {}}
@@ -9,6 +24,8 @@ function savedSettings(){
 export const prefs = Object.assign(
   {
     music: 24,
+    ambience: 48,
+    muted: false,
     effects: 60,
     voices: 40,
     steering: 1,
@@ -20,6 +37,8 @@ export const prefs = Object.assign(
   savedSettings(),
 ) as {
   music: number
+  ambience: number
+  muted: boolean
   effects: number
   voices: number
   low: boolean
@@ -36,7 +55,7 @@ function tone(
   end = n,
   volume = 1,
 ) {
-  if (!context || !prefs[channel]) return
+  if (!context || !mixer || prefs.muted || document.hidden || !prefs[channel]) return
   const ctx = context,
     osc = ctx.createOscillator(),
     env = ctx.createGain(),
@@ -45,10 +64,10 @@ function tone(
   osc.frequency.setValueAtTime(n, t)
   osc.frequency.exponentialRampToValueAtTime(end, t + sec)
   env.gain.setValueAtTime(0.0001, t)
-  env.gain.linearRampToValueAtTime(volume * prefs[channel] * 0.00142, t + 0.012)
+  env.gain.linearRampToValueAtTime(volume * 0.142, t + 0.012)
   env.gain.exponentialRampToValueAtTime(0.0001, t + sec)
   osc.connect(env)
-  env.connect(ctx.destination)
+  env.connect(mixer.bus[channel])
   osc.start(t)
   osc.stop(t + sec + 0.003)
 }
@@ -62,22 +81,51 @@ export function pluck(note:number,volume=1,street=false){
  tone(hz*2,.191,channel,.006,hz*1.996,volume*.49)
  tone(hz*3,.112,channel,.014,hz*3,volume*.22)
 }
-let bar = 0
+function fill(){
+  if (!context || !mixer || document.hidden || paused || context.state!=='running') return
+  const panel=!!document.querySelector('.settings,#streetDesk,#atlas,[aria-modal="true"]')
+  mixer.tick(current,listener,panel)
+}
+export function refreshVolume(){
+  mixer?.refresh(document.hidden || paused)
+  if(!prefs.voices || prefs.muted)stopLine()
+}
+function rest(){
+  paused=true
+  stopLine()
+  refreshVolume()
+  if(interval!==undefined){window.clearInterval(interval);interval=undefined}
+  if(context?.state==='running')void context.suspend().catch(()=>{})
+}
+function activate(){
+  if(document.hidden||!context)return
+  paused=false
+  refreshVolume()
+  if(context.state!=='running')void context.resume().catch(()=>{})
+  if(interval===undefined)interval=window.setInterval(fill,58)
+}
 export function audio() {
   if (!context && window.AudioContext) {
-    context = new AudioContext()
-    setInterval(() => {
-      if (document.hidden) return
-      const n = [146, 220, 293, 220, 130, 196, 261, 196, 123, 185, 246, 185, 110, 165, 220, 165][bar % 16]
-      tone(n, 0.35, 'music')
-      if (bar % 4 === 0) tone(n / 2, 0.63, 'music')
-      bar++
-    }, 435)
+    try{
+      const ctx=new AudioContext()
+      mixer=new HarbourMix(ctx,prefs)
+      context=ctx
+    }catch{return}
+    document.addEventListener('visibilitychange',()=>document.hidden?rest():activate())
+    window.addEventListener('pagehide',rest)
+    window.addEventListener('pageshow',activate)
   }
-  if (context?.state === 'suspended') context.resume().catch(() => {})
+  if(context&&(interval===undefined||context.state!=='running'))activate()
 }
 export function sound(type: string) {
-  if (type==='tag-fire'||type==='tag-hit') {
+  if(type==='podium'){
+    for(const [i,hz] of [293.66,369.99,440,587.33,739.99,880].entries()){
+      const start=.05+i*.103
+      tone(hz,i<3?.34:1.03,'effects',start,hz,.52)
+      tone(hz*2,.3,'effects',start,hz*2,.14)
+    }
+    tone(146.83,1.24,'effects',.566,146.83,.61)
+  }else if (type==='tag-fire'||type==='tag-hit') {
     tone(793,.127,'effects',0,132,.53)
     tone(1010,.079,'effects',.017,250,.34)
     if(type==='tag-hit') {
@@ -147,10 +195,10 @@ export function phoneSound(ringing: boolean, volume: number) {
   }
 }
 
-const recordings = new Map<Line, Promise<AudioBuffer>>()
+const recordings = new Map<string, Promise<AudioBuffer>>()
 let playing: AudioBufferSourceNode | undefined
 let cue = 0
-function recording(ctx: AudioContext, line: Line) {
+function recording(ctx: AudioContext, line: string) {
   let clip = recordings.get(line)
   if (!clip) {
     clip = fetch(asset('/voices/' + line + '.mp3'))
@@ -159,42 +207,120 @@ function recording(ctx: AudioContext, line: Line) {
         return r.arrayBuffer()
       })
       .then((data) => ctx.decodeAudioData(data))
+    // Keep only the immediately useful voices decoded on memory-limited phones.
+    if(recordings.size>=18)recordings.delete(recordings.keys().next().value!)
     recordings.set(line, clip)
-    clip.catch(() => recordings.delete(line))
+    clip.catch(() => { if(recordings.get(line)===clip)recordings.delete(line) })
   }
   return clip
 }
-export function warmCalls() {
-  if (context && prefs.voices)
-    for (const line of Object.keys(dialogue) as Line[]) void recording(context, line)
+let channel:'street'|'phone'|undefined
+let browserLine:SpeechSynthesisUtterance|undefined
+let speakingId:number|undefined, onset=0
+export function streetSpeech(id:number){
+  if(channel!=='street' || speakingId!==id || !context || prefs.muted || !prefs.voices || context.state!=='running')return 0
+  if(browserLine) return .32+.23*Math.sin(context.currentTime*34)
+  const b=playing?.buffer
+  if(!b || !playing)return 0
+  return speechLevel(b.getChannelData(0),b.sampleRate,(context.currentTime-onset)*playing.playbackRate.value)
+}
+export function warmCalls(i:number,seed:number) {
+  if (context && prefs.voices && !prefs.muted)
+    for (const line of ['okay','friends','safe','whisper','fine','good'] as const)
+      void recording(context, phoneTrack(line,i,seed))
 }
 export function stopLine() {
+  speakingId=undefined
   cue++
+  if (browserLine)window.speechSynthesis?.cancel()
+  browserLine=undefined
   playing?.stop()
   playing = undefined
+  channel = undefined
+  mixer?.unduck()
+}
+export function stopStreetLine(){ if(channel==='street')stopLine() }
+function ended(turn:number){
+  if(cue!==turn)return
+  channel=undefined
+  playing=browserLine=undefined
+  mixer?.unduck()
+}
+// Fixed dialogue travels with the download. Only dynamic phrases (a driver's
+// name in a warning, for example) need an installed, local speech voice.
+export async function streetLine(text:string,name:string,seed=0,personId?:number){
+  const ctx=context
+  if(!ctx || !mixer || !prefs.voices || prefs.muted || document.hidden || channel==='phone')return
+  stopLine()
+  channel='street'
+  speakingId=personId
+  const turn=cue, key=streetScripts.get(text)
+  const signature=Array.from(name).reduce((a,ch)=>a+ch.charCodeAt(0),Math.abs(seed))
+  if(key){
+    try{
+      const sample=await recording(ctx,key)
+      if(cue!==turn || !prefs.voices || prefs.muted || document.hidden)return
+      const node=ctx.createBufferSource(), eq=ctx.createBiquadFilter(), gain=ctx.createGain()
+      node.buffer=sample
+      node.playbackRate.value=.944+(signature%7)*.018
+      eq.type='peaking'
+      eq.frequency.value=190+(signature%5)*63
+      eq.gain.value=2.5
+      gain.gain.value=1.62
+      node.connect(eq).connect(gain).connect(mixer.bus.voices)
+      node.onended=()=>ended(turn)
+      mixer.duck(sample.duration/node.playbackRate.value+.1)
+      playing=node
+      onset=ctx.currentTime
+      node.start()
+      return
+    }catch{ /* Retain captions and try a local speech voice. */ }
+  }
+  if(turn!==cue)return
+  try{
+    const synth=window.speechSynthesis
+    const local=synth?.getVoices().filter(v=>v.localService && v.lang.startsWith('en'))
+    if(local?.length && !synth.speaking && typeof SpeechSynthesisUtterance!=='undefined'){
+      const speech=new SpeechSynthesisUtterance(text)
+      speech.voice=local[signature%local.length]
+      speech.pitch=.85+(signature%7)*.05
+      speech.volume=prefs.voices/100
+      speech.rate=1.1
+      browserLine=speech
+      speech.onend=speech.onerror=()=>ended(turn)
+      mixer.duck(3)
+      synth.speak(speech)
+      return
+    }
+  }catch{ /* Some browsers disable synthesis when a web view is embedded. */ }
+  ended(turn)
 }
 export async function playLine(line: Line, i: number, seed: number, female: boolean, soft = false) {
   stopLine()
   const ctx = context,
     turn = cue
-  if (!ctx || !prefs.voices) return
+  if (!ctx || !prefs.voices || prefs.muted || document.hidden) return
   try {
-    const buffer = await recording(ctx, line)
-    if (turn !== cue || !prefs.voices) return
+    channel='phone'
+    const key=phoneTrack(line,i,seed)
+    const buffer = await recording(ctx,key).catch(()=>recording(ctx,line))
+    if (turn !== cue || !prefs.voices || prefs.muted || !mixer || document.hidden) return
     const source = ctx.createBufferSource(),
       gain = ctx.createGain(),
       filter = ctx.createBiquadFilter()
     playing = source
+    source.onended=()=>ended(turn)
     source.buffer = buffer
-    const worried = line === 'worried' || line === 'scared' || line === 'looking'
-    source.playbackRate.value = voicePitch(i, seed, female) * (worried ? 1.055 : soft ? 0.965 : 1)
+    source.playbackRate.value = phoneRate(line,i,seed,female,soft)
     filter.type = soft ? 'highpass' : female ? 'bandpass' : 'lowpass'
     filter.frequency.value = soft ? 700 : female ? 1550 : 4800
     filter.Q.value = female ? 0.48 : 0.65
-    gain.gain.value = (soft ? 0.012 : female ? 0.025 : 0.019) * prefs.voices
-    source.connect(filter).connect(gain).connect(ctx.destination)
+    gain.gain.value = soft ? 1.2 : female ? 2.5 : 1.9
+    mixer.duck(buffer.duration / source.playbackRate.value+.15)
+    source.connect(filter).connect(gain).connect(mixer.bus.voices)
     source.start()
   } catch {
+    ended(turn)
     /* Captions and timing still work if audio can't be decoded. */
   }
 }

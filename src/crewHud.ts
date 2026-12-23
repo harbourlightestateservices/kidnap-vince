@@ -2,14 +2,14 @@ import {pickupIcon} from './propIcon'
 import {props,names as cast} from '../shared/data'
 import {effectText} from '../shared/party'
 import {perceivedProp} from '../shared/buzz'
-import {usableBag,limitUse,canSendCash} from '../shared/commerce'
+import {usableBag,limitUse,canSendCash,pizzaRound,slicePrice,counter,pillHint} from '../shared/commerce'
 import { kitIcon } from './propIcon'
 import type { RoomState } from '../shared/data'
 import type { World } from '../shared/sim'
 import { kartHUD } from './kart-hud'
 import { detectionFactor, visibility, visibilityMax, outfitStats, kits } from '../shared/loadout'
 import { susRate, lostCount, beers, blackoutUnits } from '../shared/buzz'
-import { prefs } from './audio'
+import { streetLine } from './audio'
 import './crewHud.css'
 
 const $ = (id: string) => document.getElementById(id)!
@@ -91,7 +91,7 @@ function build() {
     template('suspicion', 'Group Sus', 100) + template('personal', 'Visibility', visibilityMax)
   $('fp').insertAdjacentHTML(
     'beforeend',
-    '<button id="pack" aria-expanded="false" aria-controls="contents"></button><div id="contents" hidden><strong>SUPPLIES · ONE USE EACH</strong><button data-role="kit"><b id="kitName"></b><span id="kitText"></span></button><button data-role="outfit"><b id="perkName"></b><span id="perkText"></span></button><div id="satchel"></div><div id="packRates"><b id="clockHelp"></b><div id="drinkHelp"></div><div id="riskHelp"></div></div></div><div id="lights" hidden><span></span><span></span><span></span><b id="startCount"></b></div><div id="lap" hidden></div>',
+    '<button id="pack" aria-expanded="false" aria-controls="contents"></button><div id="contents" hidden><strong>SUPPLIES · ONE USE EACH</strong><div id="inHand" hidden></div><button data-role="local:shop" id="curbside" hidden></button><button data-role="kit"><b id="kitName"></b><span id="kitText"></span></button><button data-role="outfit"><b id="perkName"></b><span id="perkText"></span></button><div id="satchel"></div><div id="packRates"><b id="clockHelp"></b><div id="drinkHelp"></div><div id="riskHelp"></div></div></div><div id="lights" hidden><span></span><span></span><span></span><b id="startCount"></b></div><div id="lap" hidden></div>',
   )
   $('pack').onclick = () => togglePack()
 }
@@ -102,29 +102,14 @@ export function togglePack(show?: boolean) {
   if(!el.hidden&&document.pointerLockElement)document.exitPointerLock()
   $('pack').setAttribute('aria-expanded', String(!el.hidden))
 }
-function talk(w: World, now: number) {
+function talk(w: World, now: number, i: number) {
   const msg = w.voice
   if (!msg || msg.until <= now || w.raid) return ''
   const el = $('fp')
   if (el.dataset.spoken !== String(msg.id)) {
     el.dataset.spoken = String(msg.id)
-    if (
-      !w.people.some((p) => p.phone?.talk) &&
-      prefs.voices &&
-      'speechSynthesis' in window &&
-      typeof SpeechSynthesisUtterance !== 'undefined'
-    ) {
-      const local = speechSynthesis.getVoices().filter((v) => v.localService && v.lang.startsWith('en'))
-      if (local.length && !speechSynthesis.speaking) {
-        const speech = new SpeechSynthesisUtterance(msg.line)
-        const slot = Array.from(msg.name).reduce((a, ch) => a + ch.charCodeAt(0), w.voiceSeed || 0)
-        speech.voice = local[slot % local.length]
-        speech.pitch = 0.85 + (slot % 7) * 0.05
-        speech.volume = prefs.voices / 100
-        speech.rate = 1.1
-        speechSynthesis.speak(speech)
-      }
-    }
+    if(!w.people[i]?.phone?.talk && !$('streetDesk'))
+      void streetLine(msg.line,msg.name,w.voiceSeed)
   }
   return msg.name + '  ·  ' + msg.line
 }
@@ -180,21 +165,44 @@ export function crewHUD(s: RoomState, w: World, i: number, now: number, touch: b
   label('pack', 'Pack ' + (2 - Number(!!me.kitUsed) - Number(!!me.outfitUsed)+(me.bag?.length??0)))
   const slot=$('satchel')
   const friends=cast.map((_,n)=>n).filter(n=>canSendCash(s,i,n))
-  const signature=[touch,me.cash,me.bag,p.held,me.safetyPass,me.slippers,me.silent,p.gift,usableBag(w,i),w.city?.target,limitUse(w,i,10),p.buzz?.doses,p.buzz?.shift,friends].join('/')
+  const slice=pizzaRound(s,i)
+  const run=w.city?.driving?.[i]
+  const curb = p.seat>=0 && !p.ring && !w.city?.guests?.[i] && counter(w,i)
+  const stock = $('curbside')
+  stock.hidden = !curb || curb.kind!=='shop'
+  if (curb && curb.kind==='shop') label('curbside','Shop from vehicle · '+curb.name)
+  const hand=$('inHand')
+  const description=pillHint(s,i)
+  const signature=[description,run?.reward,slice?.id,slice?.count,slice?.bought,touch,me.cash,me.bag,p.held,me.safetyPass,me.slippers,me.silent,p.gift,usableBag(w,i),w.city?.target,limitUse(w,i,10),p.buzz?.doses,p.buzz?.shift,friends].join('/')
   if(slot.dataset.key!==signature){
     slot.dataset.key=signature
     const passive=[me.safetyPass?'Escape ready':'',me.slippers?'Quiet soles':'',me.silent?'Silent mode':'',p.gift].filter(Boolean)
     const full=(me.bag?.length??0)>=4
+    hand.hidden = p.held < 0 || !usableBag(w,i)
+    if (hand.hidden) hand.replaceChildren()
+    else {
+      const id=perceivedProp(p,p.held),restricted=limitUse(w,i,p.held)
+      const why=restricted?'Use on foot outside':id===35?description:''
+      hand.innerHTML='<strong>IN HAND</strong><button data-role="item" '+(restricted?'disabled':'')+'><b>'+
+        (touch?'':'G · ')+pickupIcon(id)+' Use '+props[id]+'</b><span>'+(why||effectText(id,p.buzz?.doses))+'</span></button>'+
+        (w.city?'<button data-role="stow:'+p.held+'" '+(full?'disabled':'')+'><b>'+(full?'Bag full':'Pack '+props[id]+' for later')+'</b></button>':'')
+    }
     slot.innerHTML=w.city?'<strong>$'+me.cash+' · BAG '+(me.bag?.length??0)+'/4</strong>'+
       (passive.length?'<span>'+passive.join(' · ')+'</span>':'')+
       (me.bag??[]).map((n,j)=>{
         const id=perceivedProp(p,n),restricted=limitUse(w,i,n)
         return '<button data-role="bag:'+j+':'+n+'" '+(usableBag(w,i)&&!restricted?'':'disabled')+'><b>'+
-          (touch?'':j+1+' · ')+pickupIcon(id)+' Use '+props[id]+'</b><span>'+(restricted?'Use on foot outside':effectText(id,p.buzz?.doses))+'</span></button>'
+          (touch?'':j+1+' · ')+pickupIcon(id)+' Use '+props[id]+'</b><span>'+(restricted?'Use on foot outside':(id===35&&description)||effectText(id,p.buzz?.doses))+'</span></button>'
       }).join('')+
-      (p.held<0||!usableBag(w,i)?'':'<button data-role="stow:'+p.held+'" '+(full?'disabled':'')+'><b>'+(full?'Bag full':'Pack '+props[perceivedProp(p,p.held)]+' for later')+'</b></button>')+
+      (slice?'<span id="cleanLeg"></span>':'')+
+      (slice?'<button data-role="'+slice.id+'" '+((me.cash??0)<slicePrice||slice.bought?'disabled':'')+'><b>'+
+        (slice.bought?'Pizza shared':(slice.count?'Join the pizza round':'Order a slice')+' · $'+slicePrice)+'</b><span>'+
+        (slice.bought?'Next round after the event':('−'+slice.relief+' Group Sus · −1 visibility · once per leg'))+'</span></button>':'')+
       (friends.length?'<div class="donate">'+friends.map(j=>'<button data-role="share:'+j+'" '+((me.cash??0)<5?'disabled':'')+'>Give '+cast[j]+' $5</button>').join('')+'</div>':''):''
   }
+  const leg=$('cleanLeg')
+  if(leg)label('cleanLeg',run?.reward?'Clean drive · +$'+run.reward+' earned':
+    'Clean drive · '+Math.floor(run?.metres??0)+'/150 m · earn $2–4 and lower Group Sus')
   const title = $('kitName')
   const key = String(s.kit ?? 0) + touch
   if (title.dataset.kit !== key) {
@@ -204,8 +212,8 @@ export function crewHUD(s: RoomState, w: World, i: number, now: number, touch: b
   label('kitText', me.kitUsed ? 'Used' : kit.detail)
   label('perkName', (touch ? '' : 'O  ·  ') + perk.ability)
   label('perkText', me.outfitUsed ? 'Used' : perk.detail)
-  ;($('contents').children[1] as HTMLButtonElement).disabled = !!me.kitUsed
-  ;($('contents').children[2] as HTMLButtonElement).disabled = !!me.outfitUsed
+  $('contents').querySelector<HTMLButtonElement>('[data-role="kit"]')!.disabled = !!me.kitUsed
+  $('contents').querySelector<HTMLButtonElement>('[data-role="outfit"]')!.disabled = !!me.outfitUsed
   kartHUD(w, p, now, touch)
-  return talk(w, now)
+  return talk(w, now,i)
 }

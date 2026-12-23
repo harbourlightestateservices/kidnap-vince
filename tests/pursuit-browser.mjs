@@ -33,6 +33,7 @@ try {
             id: rig.mode,
             step: w.step,
             height: cam.position.y,
+            patrol: k?.police?.[0] && Math.hypot(cam.position.x - k.police[0].x, cam.position.z - k.police[0].z),
             r: Math.hypot(cam.position.x - v.x, cam.position.z - v.z),
             on: !!rig.people[0].visible,
             mirror: !!cam.getObjectByName('Cabin mirror')?.visible,
@@ -65,13 +66,19 @@ try {
         t.raid.begin()
       })
       await p.waitForFunction(() => document.querySelector('#fp.chaseFilm'))
-      await p.waitForTimeout(1810)
+      // The local clock caps long startup frames. Wait for the actual
+      // cinematic cut, not wall time spent compiling the first city frame.
+      await p.waitForFunction(() => {
+        const t = window.practiceRoom.game.street
+        const age = t.now - t.w.raid.started
+        return age > 1650 && age < 4400 && document.querySelector('#fp.chaseFilm')
+      })
       const film = await state()
       console.log('SWAT arrival', size, film)
-      assert.ok(film.r > 4 && !film.mirror)
+      assert.ok(film.r > 4 && film.patrol < 16 && !film.mirror)
       await snap('arrival')
       await p.waitForFunction(() => document.querySelector('#fp.carChase:not(.chaseFilm)'))
-      await p.waitForTimeout(410)
+      await p.waitForFunction(() => window.realWorld.cam.getObjectByName('Cabin mirror')?.visible)
       const cockpit = await state()
       console.log('Road', size, cockpit)
       await snap('road')

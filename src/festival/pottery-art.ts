@@ -1,6 +1,13 @@
 import * as T from 'three'
 import { ball, batch, box, group, line, pools, ring, shade, tube } from '../art'
-import { currentPiece, showTime, stampAt, type Potter, type Profile } from '../../shared/festival/pottery'
+import {
+  centres,
+  currentPiece,
+  showTime,
+  stampAt,
+  type Potter,
+  type Profile,
+} from '../../shared/festival/pottery'
 import { bands, Clay, sculpt, widthAt, type Recipe } from './pottery-models'
 
 const { cos, sin, PI, max, abs } = Math
@@ -342,6 +349,8 @@ export class Studio {
   private backing = new T.Mesh(new T.CircleGeometry(1.921, 48), new T.MeshBasicMaterial({ color: 0xffe2ac }))
   private order?: Sculpture
   private pressure = 0
+  private force = 0
+  private angle = 0
   private ribsY = bands[0]
   private previous = -1
   private coat = 0
@@ -407,7 +416,13 @@ export class Studio {
       this.shape[i] = reduced || abs(q - t) < 0.14 ? t : damp(q, t, 32, dt)
       dirty = true
     }
-    if (dirty) this.clay.update(item, this.shape, this.coat, p.band)
+    const force = reduced || finishing ? 0 : T.MathUtils.clamp(p.velocity / 76, -1, 1)
+    if (this.force !== force) {
+      this.force =
+        Math.abs(force - this.force) < 0.017 || reduced || finishing ? force : damp(this.force, force, 25, dt)
+      dirty = true
+    }
+    if (dirty) this.clay.update(item, this.shape, this.coat, p.band, this.force)
     const { body, stamp } = this.order!.decorations
     body.visible = finishing
     stamp.visible = show
@@ -422,9 +437,14 @@ export class Studio {
       stamp.scale.setScalar(scale)
       stamp.position.y = item.height * 0.67 * (1 - scale)
     }
-    const turning = reduced ? 0 : time * 0.0027
     const angle = show ? sin(age * 0.006) * 0.225 - 0.123 : stampAt(p, time) * 1.182
-    this.wheel.rotation.y = finishing ? (reduced ? 0 : angle) : turning
+    if (reduced) this.angle = 0
+    else if (!finishing) this.angle += dt * (2.42 + 0.47 * centres(p) + 0.71 * abs(this.force))
+    else {
+      const turn = angle - this.angle
+      this.angle += Math.atan2(sin(turn), cos(turn)) * smoothstep(age, 0, 182)
+    }
+    this.wheel.rotation.y = this.angle
     this.piece.rotation.y = this.wheel.rotation.y
     this.mount.rotation.y = reduced ? -0.21 : -0.236 + 0.186 * sin(time * 0.00187)
     const exit = show && !reduced ? smoothstep(age / showTime, 0.74, 1) : 0
@@ -437,15 +457,15 @@ export class Studio {
     const pos = bands[p.band] ?? bands[2]
     this.ribsY = reduced ? pos : damp(this.ribsY, pos, 18, dt)
     const parked = finishing ? (reduced ? 1 : smoothstep(age, 0, 200)) : 0
-    const pressure = finishing || reduced ? 0 : p.hold > 0 ? 1 : p.aim >= 0 ? 0.58 : 0
+    const pressure = finishing || reduced ? 0 : p.hold > 0 ? 1 : abs(this.force) * 0.71
     this.pressure = damp(this.pressure, pressure, 13, dt)
     this.ribs.forEach((g, index) => {
       const sign = index ? 1 : -1
       g.visible = parked < 1
       g.position.set(sign * (widthAt(this.shape, this.ribsY) + parked * 0.6), this.ribsY * item.height, 0.019)
       g.scale.setScalar((1 - parked) * arrival)
-      g.rotation.x = 0.07 * this.pressure
-      g.rotation.y = 0.062 * sign * this.pressure
+      g.rotation.x = 0.07 * this.pressure - this.force * 0.066
+      g.rotation.y = sign * (0.062 * this.pressure - this.force * 0.096)
       g.rotation.z =
         sign *
         (0.28 - 0.12 * this.pressure - this.ribsY * 0.32 + (reduced ? 0 : 0.052 * cos(time * 0.006 + index)))

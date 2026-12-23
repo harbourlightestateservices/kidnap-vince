@@ -5,7 +5,8 @@
 #activity[data-mode='tag'] .track,
 #fp[data-activity] :is(#action, #gauge, #map),
 #fp[data-activity]:not([data-activity='2'], [data-activity='4'], [data-activity='6']) .cross,
-#fp.touch:is([data-activity='1'], [data-activity='3'], [data-activity='4'], [data-activity='6']) #joystick {
+#fp.touch:is([data-activity='1'], [data-activity='3']) #joystick,
+#fp.touch[data-activity='6']:not(:has(#activity[data-mode='reel'])) #joystick {
   display: none !important;
 }
 #tagStart {
@@ -27,6 +28,27 @@
 }
 #fp[data-activity='2'].counting #use {
   display: none !important;
+}
+/* Offer the same centre control as Q, with the other on-foot actions hidden. */
+#fp.touch[data-activity='4']:not(.watch) #partyActions,
+#fp.touch[data-activity='6']:has(#activity[data-mode='cast']):not(.watch, :has(#aux.power)) #partyActions {
+  display: flex;
+  position: absolute;
+  bottom: calc(var(--base) + var(--primary) + 8px);
+  right: var(--right, var(--gap));
+  width: min(86px, 23vw);
+  z-index: 5;
+}
+#fp.touch:is([data-activity='4'], [data-activity='6']) #partyActions > :not([data-role='centre']) {
+  display: none !important;
+}
+#fp.touch:is([data-activity='4'], [data-activity='6']) #partyActions button[data-role='centre'] {
+  color: #fff9e7;
+}
+@media (min-height: 501px), (orientation: portrait) {
+  #fp.touch[data-activity='6'] #activity[data-mode='cast'] {
+    bottom: calc(var(--base) + max(var(--circle), var(--primary) + var(--tile) + 8px) + 12px);
+  }
 }
 #fp #activity {
   left: 50%;
@@ -206,22 +228,27 @@
     bottom: auto;
   }
 }
-@media (max-width: 829px) and (min-height: 476px) and (max-height: 700px) {
+@media (max-width: 829px) and (min-height: 476px) {
   #fp.touch[data-activity='4'] #activity[data-mode='axes'] {
     left: var(--gap);
-    top: calc(var(--top) + 89px);
+    top: calc(var(--top) + 94px);
     bottom: auto;
     transform: none;
-    width: min(81vw, 290px);
+    width: min(296px, calc(100vw - 98px));
   }
 }
-@media (max-height: 475px) {
+@media (max-height: 500px) and (orientation: landscape) {
   #fp.touch[data-activity='4'] #activity[data-mode='axes'] {
-    top: auto;
-    bottom: var(--base);
-    left: var(--gap);
-    transform: none;
-    width: min(265px, 34vw);
+    top: var(--top);
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    width: clamp(176px, 100vw - 400px, 285px);
+    padding: 6px 8px;
+  }
+  #fp.touch[data-activity='4'] #roundMarks {
+    gap: 2px;
+    margin: 5px 0;
   }
 }
 #fp:not([data-activity='2']) #tagAim,
@@ -393,7 +420,7 @@
   background: #ff997b;
 }
 @media (min-height: 476px) {
-  #fp.touch[data-activity='8'].rail {
+  #fp.touch[data-activity='6'].rail {
     --rail: min(43vw, 180px);
     --cluster: min(43vw, 180px);
   }
@@ -435,17 +462,18 @@
   }
 }
 
-@media (max-width: 369px) and (min-height: 476px) {
+@media (max-width: 389px) and (min-height: 476px) {
   #fp.touch[data-activity='8'] #activity[data-mode] {
-    top: calc(var(--top) + 136px);
+    top: calc(var(--top) + 148px);
     width: calc(100vw - 86px);
   }
   #fp.touch[data-activity='4'] #activity[data-mode='axes'] {
-    top: calc(var(--top) + 114px);
+    top: calc(var(--top) + 134px);
     width: calc(100vw - 86px);
   }
 }
-@media (min-width: 601px) and (max-width: 829px) and (min-height: 476px) {
+@media (min-width: 601px) and (max-width: 829px) and (min-height: 501px) {
+  #fp.touch[data-activity='4'] #activity[data-mode='axes'],
   #fp.touch[data-activity='8'] #activity[data-mode] {
     top: calc(var(--top) + 136px);
   }

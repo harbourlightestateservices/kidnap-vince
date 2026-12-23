@@ -1,4 +1,5 @@
-import {prefs} from './audio'
+import { StreetPose } from './stylist-contact'
+import { prefs } from './audio'
 import { PropEffects } from './propEffects'
 import { Visions } from './buzz'
 import { perceivedProp } from '../shared/buzz'
@@ -7,84 +8,21 @@ import { box, ball, line, tube, group, ring } from './art'
 import { prop } from './venues'
 import { clamp, pi, type World, type Driver } from '../shared/sim'
 import type { Actor } from './actors'
-import { decodeStyle } from '../shared/style'
-import { skinColors } from './stylist-colors'
+import { handColor, partyGrip } from './stylist-grip'
 
 const cycle = (q: Driver, now: number) => Math.sin(pi * clamp((now - (q.punchAt ?? -999)) / 440, 0, 1))
+const poses = new WeakMap<Actor, StreetPose>()
+const palms = new WeakMap<T.Group, T.Object3D>()
+const handsBusy = (p: Driver) =>
+  p.stance === 'prone' || p.ring?.kind === 'phantom' || (p.phone?.state === 'talking' && !p.phone.paused)
 export function posture(a: Actor, g: T.Group, q: Driver, i: number, w: World, now: number) {
-  const b = a.j,
-    c = w.step === 'meet' ? w.chase : undefined,
-    hold = c && c.holder >= 0
   g.rotation.order = 'YXZ'
   g.rotation.x = 0
-  if (!b.head || q.seat >= 0 || q.kart >= 0 || (q.inside && w.stop !== 2)) return
-  const crawl = Math.sin(now * 0.009) * Math.min(1, q.speed)
-  const punch = cycle(q, now)
-  const revive = q.ring?.kind === 'phantom'
-  if (revive) {
-    a.model.position.y -= 0.54
-    b.chest.rotation.x = 0.81 + 0.09 * Math.sin(now * 0.011)
-    b.head.rotation.x = 0.23
-  } else if ((q.dance??0)>now&&!q.stance&&!w.incident&&!hold&&!q.ring&&q.phone?.state!=='talking'){
-    // Alternate the weight-bearing leg, with the shoulders a beat behind.
-    const left=(q.dance??0)-now
-    const amount=prefs.motion?.28:Math.min(1,left/320)
-    const beat=prefs.motion?1:left*.0096,rock=Math.sin(beat),kick=Math.cos(beat)
-    b.chest.rotation.y=amount*.32*rock
-    b.chest.rotation.z=amount*.16*kick
-    b.head.rotation.x=amount*.125*Math.sin(beat*2)
-    a.model.position.y-=amount*(1-Math.cos(beat*2))*.048
-    for(const [d,side] of [[1,'L'],[-1,'R']] as const){
-      const lift=Math.max(0,d*rock)*amount
-      b['upper_arm'+side].rotation.set(-.75*amount-lift*.9,0,d*amount*(1.03+kick*d*.54))
-      b['forearm'+side].rotation.x=-.55*amount-.52*lift
-      b['thigh'+side].rotation.set(-.39*lift,0,d*(.066+.16*lift))
-      b['shin'+side].rotation.x=.62*lift+.11*amount
-    }
-    return
-  } else if (q.stance === 'prone') {
-    g.rotation.x = pi / 2
-    g.position.y += 0.255
-    g.translateY(-0.75)
-    b.head.rotation.x = -0.76
-  } else if (q.stance === 'crouch') {
-    a.model.position.y -= 0.54
-    b.chest.rotation.x = 0.52
-    b.head.rotation.x = -0.31
-  }
-  for (const [side, d] of [
-    ['L', 1],
-    ['R', -1],
-  ] as const) {
-    const arm = b['upper_arm' + side],
-      fore = b['forearm' + side]
-    if (revive) {
-      b['thigh' + side].rotation.x = -1.18
-      b['shin' + side].rotation.x = 1.62
-      arm.rotation.set(-0.52 + 0.12 * Math.sin(now * 0.011), 0, -d * 0.19)
-      fore.rotation.x = -0.21
-    } else if (q.stance === 'prone') {
-      arm.rotation.set(-2.28 + 0.34 * crawl * d, 0, 0.35 * d)
-      fore.rotation.x = -1.13
-      b['thigh' + side].rotation.x = 0.29 * d * crawl
-      b['shin' + side].rotation.x = 0.32 - 0.26 * d * crawl
-    } else if (q.stance === 'crouch') {
-      b['thigh' + side].rotation.x = -1.3 + 0.17 * d * crawl
-      b['shin' + side].rotation.x = 2.21 - 0.3 * d * crawl
-      arm.rotation.x = 0.25
-      fore.rotation.x = -1.14
-    }
-    if (hold && (i === 5 || i === c.holder)) {
-      const s = Math.sin(now * 0.019 + d)
-      arm.rotation.set(i === 5 ? -0.45 + 0.48 * s : -1.35 + s * 0.06, 0, d * (i === 5 ? 0.72 : 0.19))
-      fore.rotation.x = i === 5 ? -1.18 : -0.37
-      b.chest.rotation.y = 0.18 * s
-    } else if (side === 'R' && punch > 0) {
-      arm.rotation.x = -1.49 * punch
-      fore.rotation.x = -1.2 * (1 - punch)
-      b.chest.rotation.y = -punch * 0.36
-    }
-  }
+  if (!a.j.head || q.seat >= 0 || q.kart >= 0 || (q.inside && w.stop !== 2)) return
+  palms.set(g, a.j.handL)
+  let pose = poses.get(a)
+  if (!pose) poses.set(a, (pose = new StreetPose(a)))
+  pose.apply(g, q, i, w, now, prefs.motion, cycle(q, now))
 }
 
 export class PartyView {
@@ -93,6 +31,7 @@ export class PartyView {
   fists: T.Group[] = []
   private skin = new T.MeshStandardMaterial({ color: 0xc48760, roughness: 0.83 })
   private appearance = ''
+  private subject = -1
   cache = new Map<number, T.Group[]>()
   pool: T.Group[] = []
   constructor(
@@ -125,9 +64,10 @@ export class PartyView {
     own: boolean,
     style = '',
   ) {
-    if (this.appearance !== style) {
+    if (this.appearance !== style || this.subject !== subject) {
+      this.subject = subject
       this.appearance = style
-      this.skin.color.setHex(skinColors[decodeStyle(style).skin] || 0xc48760)
+      this.skin.color.setHex(handColor(subject, style))
     }
     this.visions.update(w, own && !arrest ? subject : -1, now)
     this.effects.update(this.scene, w, now, this.camera)
@@ -179,23 +119,32 @@ export class PartyView {
       g.scale.setScalar(1)
       g.rotation.set(0, 0, 0)
       if (item.who === subject) {
-        if (grab || p.inside || p.kart >= 0 || p.seat >= 0 || punch > 0 || w.step === 'squad')
+        if (grab || handsBusy(p) || p.inside || p.kart >= 0 || p.seat >= 0 || punch > 0 || w.step === 'squad')
           g.visible = false
         g.position.set(0.26, -0.207, -0.55).applyQuaternion(this.camera.quaternion).add(this.camera.position)
         g.quaternion.copy(this.camera.quaternion)
         g.scale.setScalar(0.47)
       } else if (owner) {
+        const body = people[item.who],
+          hand = palms.get(body)
         g.visible =
           !w.raid?.hiding?.[item.who]?.inside &&
-          people[item.who].visible &&
+          body.visible &&
+          !handsBusy(owner) &&
+          !(
+            w.step === 'meet' &&
+            w.chase &&
+            w.chase.holder >= 0 &&
+            (item.who === 5 || item.who === w.chase.holder)
+          ) &&
           owner.seat < 0 &&
           owner.kart < 0 &&
           !owner.inside
-        g.position
-          .set(0.33, 0.914, 0.18)
-          .applyQuaternion(people[item.who].quaternion)
-          .add(people[item.who].position)
+        if (!g.visible) continue
         g.scale.setScalar(0.79)
+        g.quaternion.copy(body.quaternion)
+        if (hand) partyGrip(g, hand, id)
+        else g.position.set(0.33, 0.914, 0.18).applyQuaternion(body.quaternion).add(body.position)
       } else {
         g.position.set(item.x, item.ground ? 0.62 + 0.037 * Math.sin(now * 0.003 + id) : 1.093, item.z)
         g.rotation.y = item.ground ? now * 0.00083 : -pi / 2

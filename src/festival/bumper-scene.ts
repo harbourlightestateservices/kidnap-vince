@@ -3,9 +3,12 @@ import * as T from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { ball, box, group, line, ring, shade, tube } from '../art'
 import { CrewMotion } from '../stylist-motion'
+import { freeSleeves } from '../stylist-mesh'
+import { TwoBoneIK } from '../two-bone-ik'
 import { active } from '../../shared/data'
 import {
   boosting,
+  bracing,
   protectedAt,
   radius,
   shieldMs,
@@ -47,7 +50,9 @@ export function controls(f: BasinFrame) {
   trigger.x = pedal.x + bw + 3
   trigger.r = flat ? 32 : phone ? 41 : 45
   trigger.y = pedal.y - trigger.r - 9
-  return { flat, phone, small, gap, stick, trigger, pedal }
+  const guardRadius = flat ? 25 : phone ? 29 : 34
+  const brace = { x: trigger.x - trigger.r - guardRadius - 11, y: trigger.y, r: guardRadius }
+  return { flat, phone, small, gap, stick, trigger, pedal, brace }
 }
 export type Layout = ReturnType<typeof controls>
 
@@ -111,10 +116,17 @@ export function drivingRig(source: T.BufferGeometry, low: boolean) {
 // Clone each rig so that steering and victory poses never reparent or rotate
 // the actor used by the street, arrest and raid cameras. The cloned skeleton
 // owns its bone texture but shares the crew's fitted meshes and materials.
-class Driver {
+export class BumperDriver {
   private motion = new CrewMotion()
   private bones: Record<string, T.Object3D> = {}
   private skeletons = new Set<T.Skeleton>()
+  private sleeves: T.SkinnedMesh[] = []
+  private arms: TwoBoneIK[] = []
+  private wheel: T.Group
+  private readonly grip = new T.Vector3()
+  private readonly pole = new T.Vector3()
+  private readonly palm = new T.Vector3()
+  private readonly wrist = new T.Quaternion()
   private detail: { mesh: T.SkinnedMesh; near: T.BufferGeometry; far: T.BufferGeometry }[] = []
   private model: T.Object3D
   pivot: T.Group
@@ -124,6 +136,13 @@ class Driver {
     f: BasinFrame,
     private i: number,
   ) {
+    this.wheel = group(seat, 0, 0.921, -0.344)
+    this.wheel.rotation.x = -0.568
+    ring(this.wheel, rubber, 0, 0, 0, 0.197, 0.026)
+    box(this.wheel, steel, 0, 0, 0, 0.371, 0.05, 0.042)
+    ball(this.wheel, midnight, 0, 0, 0.011, 0.071, 0.071, 0.036)
+    box(this.wheel, amber, 0, 0.197, 0, 0.037, 0.053, 0.055)
+    kit.pack(this.wheel)
     this.pivot = group(seat, 0, -0.11, 0.172)
     this.pivot.rotation.y = Math.PI
     const source = f.actors?.[i]
@@ -136,6 +155,11 @@ class Driver {
         if (o instanceof T.Bone) this.bones[o.name.replaceAll('.', '')] = o
         if (o instanceof T.SkinnedMesh) {
           this.skeletons.add(o.skeleton)
+          if (o.name !== 'Wardrobe') {
+            const weights = o.geometry.getAttribute('skinWeight')
+            freeSleeves(o, true)
+            if (weights !== o.geometry.getAttribute('skinWeight')) this.sleeves.push(o)
+          }
           const near = o.geometry,
             far = drivingRig(o.geometry, f.low)
           if (far !== near) this.detail.push({ mesh: o, near, far: kit.keep(far) })
@@ -144,6 +168,10 @@ class Driver {
       })
       this.pivot.add(this.model)
       this.pivot.scale.setScalar(1.118)
+      const b = this.bones
+      this.arms = ['L', 'R'].map(
+        (side) => new TwoBoneIK(b['upper_arm' + side], b['forearm' + side], b['hand' + side]),
+      )
     } else {
       // Loading stand-in for the short interval before a cast model is available.
       const a = group(this.pivot)
@@ -159,7 +187,8 @@ class Driver {
       this.model = kit.pack(a)
     }
   }
-  draw(time: number, turn: number, lean: number, won: number, close = false) {
+  draw(time: number, turn: number, lean: number, won: number, close = false, steering = turn) {
+    this.wheel.rotation.z = -steering * 0.851
     for (const part of this.detail) part.mesh.geometry = won > 0.38 || close ? part.near : part.far
     if (this.bones.head) {
       this.motion.pose(this.bones, this.model, this.i, time, 'sit', turn, 0, 0)
@@ -179,11 +208,29 @@ class Driver {
           arm.rotation.z = mix(arm.rotation.z, s * 1.877, won)
           elbow.rotation.z = mix(elbow.rotation.z, s * (0.965 + Math.sin(time * 8) * 0.166), won)
         }
+        if (won < 1) {
+          // Keep the palm on the rotating spoke through full steering
+          // lock. Approach from outside so the knuckles wrap the rubber.
+          const point = this.wheel.localToWorld(this.grip.set(-s * 0.197, 0, 0))
+          arm.parent!.worldToLocal(point)
+          this.pole.subVectors(point, arm.position).normalize()
+          this.pole.x -= s * 0.24
+          this.palm.set(-s * 0.01, -0.08, 0.009)
+          this.wrist.setFromUnitVectors(this.palm.normalize(), this.pole.normalize())
+          point.addScaledVector(this.pole, -0.081)
+          this.pole.set(s * 0.76, -0.74, -0.64)
+          this.arms[side === 'L' ? 0 : 1].solve(point, this.pole, 1 - won, this.wrist)
+        }
       }
     }
   }
   dispose() {
+    // A driver can still be on the low-detail mesh when a raid begins.
+    // Restore the actual shared model before releasing its seated sleeves.
+    for (const part of this.detail) part.mesh.geometry = part.near
+    for (const o of this.sleeves) freeSleeves(o, false)
     for (const s of this.skeletons) s.dispose()
+    this.wheel.removeFromParent()
     this.pivot.removeFromParent()
   }
 }
@@ -216,8 +263,6 @@ function shellOf(g: T.Group, color: number, i: number) {
   box(base, midnight, 0, 0.777, 0.716, 1.132, 0.1, 0.21, 1)
   box(base, steel, 0, 0.848, 0.732, 1.172, 0.062, 0.235)
   line(base, steel, [0, 0.553, -0.512], [0, 0.91, -0.299], 0.034)
-  ring(base, rubber, 0, 0.921, -0.344, 0.197, 0.026).rotation.x = -0.568
-  box(base, steel, 0, 0.931, -0.347, 0.352, 0.05, 0.064)
   // The spring antenna and colored marker help identify the car from the back.
   const s = i % 2 ? -1 : 1
   line(base, steel, [s * 0.565, 0.691, 0.456], [s * 0.655, 1.792, 0.613], 0.024)
@@ -236,7 +281,7 @@ class Kart {
   root: T.Group
   shadow: T.Mesh
   private body: T.Group
-  private driver: Driver
+  private driver: BumperDriver
   private bubbles: T.Mesh<T.SphereGeometry, T.MeshBasicMaterial>
   private ribbon: T.Group
   private jets: T.Group
@@ -258,7 +303,7 @@ class Kart {
     shellOf(metal, color, seat)
     kit.pack(metal)
     this.shadow = shade(this.root, 0.075, 0.07, 1.164, 1.09, 0.024)
-    this.driver = new Driver(this.body, kit, f, seat)
+    this.driver = new BumperDriver(this.body, kit, f, seat)
     this.jets = group(this.body, 0, 0.374, 0.787)
     sparks(this.jets)
     kit.pack(this.jets)
@@ -295,6 +340,7 @@ class Kart {
       active(f.s.players[this.seat]) && (alive || (!reduced && age < 1 && q.outAt !== undefined))
     if (!this.root.visible) return
     const turbo = boosting(q, t),
+      guard = bracing(q, t),
       own = this.seat === target
     const a = 1 - Math.exp(-dt * 35)
     const predict = clamp((t - f.event.elapsed) / 1000, 0, 0.061)
@@ -323,7 +369,9 @@ class Kart {
     const velocity = Math.hypot(q.vx, q.vz)
     const sway = Math.sin(t * 0.018 + this.seat * 5.18) * clamp(velocity / 7.5)
     this.body.position.y = 0.029 + (reduced ? 0 : sway * 0.013 + Math.abs(spin) * 0.116)
-    this.body.rotation.x = reduced ? 0 : (turbo ? -0.084 : 0.012 * sway) + spin * 0.117 + age * 0.566
+    this.body.rotation.x = reduced
+      ? 0
+      : (turbo ? -0.084 : guard ? -0.061 : 0.012 * sway) + spin * 0.117 + age * 0.566
     this.body.rotation.z = reduced
       ? 0
       : clamp(this.turn * 0.074 + spin * 0.188 + Math.sin(Math.PI * age) * 0.62, -0.75, 0.75)
@@ -336,9 +384,10 @@ class Kart {
       this.driver.draw(
         reduced ? 0 : t * 0.001,
         reduced ? 0 : this.turn,
-        turbo ? 1 : spin,
+        turbo ? 1 : guard ? -0.76 : spin,
         cheer,
         dx * dx + dz * dz < (f.low ? 12 : 49),
+        q.wheel ?? this.turn,
       )
     this.jets.visible = turbo && alive
     if (turbo) this.jets.scale.z = reduced ? 1 : 1.35 + 0.27 * Math.cos(t * 0.03)
@@ -351,8 +400,8 @@ class Kart {
     }
     for (let j = 0; j < 3; j++) this.hp[j].visible = j < q.hp
     this.discs[0].visible = alive && !own
-    this.discs[1].visible = false
-    this.discs[0].material.color.setHex(shield ? cyan : own ? amber : paintOf(this.seat))
+    this.discs[1].visible = guard && alive && !own
+    this.discs[0].material.color.setHex(shield ? cyan : guard ? amber : paintOf(this.seat))
   }
   dispose() {
     this.driver.dispose()

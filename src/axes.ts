@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { axeCount, axePreview, axeViewOffset, boardHeight, targetZ } from '../shared/activities'
+import { axeCount, axePreview, axeViewOffset, boardHeight, targetZ, throwZ } from '../shared/activities'
 import { clamp, pi, type Driver } from '../shared/sim'
 import { box, ball, group, tube, ring, batch } from './art'
 
@@ -113,7 +113,6 @@ export function axeModel(a: T.Group) {
 }
 
 let blade: T.Group | undefined
-const origin = new T.Vector3()
 
 // Put the cutting edge at the pivot. A thrown axe and the one in the board
 // are the same object, attached to the moving target in its local space.
@@ -133,16 +132,30 @@ export function showAxes(target: T.Group, p: Driver, seconds: number) {
     }
     const a = axes[j],
       shot = shots[j]
-    a.visible = !!shot && seconds >= 0 && (seconds < shot.landing || shot.points > 0)
+    const after = shot ? seconds - shot.landing : 0
+    const dropped = shot && after >= 0 && !shot.points
+    const fallingY = shot ? shot.height - after * (0.94 + 4.9 * after) : 0
+    a.visible = !!shot && seconds >= 0 && (!dropped || (after < 0.86 && fallingY > 0.26))
     if (!a.visible) continue
-    const f = clamp(1 + (seconds - shot.landing) / shot.flight, 0, 1)
+    if (dropped) {
+      // A miss bounces off the backstop, then drops in world space.
+      // It cannot move with the next target or turn into a planted blade.
+      a.position.set(shot.dx, fallingY - target.position.y, -0.75 * after)
+      a.rotation.set(-5.1 * after, -pi / 2, (shot.dx < 0 ? -1 : 1) * after, 'ZXY')
+      continue
+    }
+    const f = clamp(1 + after / shot.flight, 0, 1)
     a.rotation.set(2 * pi * f, -pi / 2, ((j % 3) - 1) * 0.17 * f, 'ZXY')
     if (f === 1) {
       a.position.set(shot.dx, shot.dy, 0.004)
     } else {
-      const start = p.x - target.getWorldPosition(origin).x
       const height = 1.68 + (shot.height - 1.68) * f + 4.9 * shot.flight ** 2 * f * (1 - f)
-      a.position.set(start + (shot.dx - start) * f, height - target.position.y, (p.z - targetZ) * (1 - f))
+      const start = shot.startX ?? 0
+      a.position.set(
+        start + (shot.dx - start) * f,
+        height - target.position.y,
+        ((shot.startZ ?? throwZ) - targetZ) * (1 - f),
+      )
     }
   }
 }
@@ -216,6 +229,7 @@ export class AxeGuide {
       x: p.x,
       z: p.z,
       tries: p.tries,
+      axeStep: p.axeStep,
       yaw: -camera.rotation.y,
       pitch: camera.rotation.x + axeViewOffset,
     }
@@ -224,7 +238,11 @@ export class AxeGuide {
     this.root.visible = Math.abs(dx) < 2.12
     if (!this.root.visible) return
     this.mint.color.setHex(points ? (Math.hypot(dx, dy) < 0.208 ? 0x86ff76 : 0x55ffdc) : 0xff7157)
-    this.dot.position.set(lane + dx, ready ? height : boardHeight(p, seconds) + dy, targetZ - 0.018)
+    this.dot.position.set(
+      lane + dx,
+      ready || !points ? height : boardHeight(p, seconds) + dy,
+      targetZ - 0.018,
+    )
     this.dot.scale.setScalar(ready ? 1 : 1 + 1.6 * (seconds - shot.landing))
     this.lead.visible = ready && p.tries >= 3
     this.lead.position.set(lane, height - dy, targetZ - 0.015)

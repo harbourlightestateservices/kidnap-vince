@@ -1,7 +1,7 @@
 import { landmarks, type Spot } from './hiding.ts'
 import { dist, type Action, type Point, type World } from './sim.ts'
 
-export type Crossing = Point & { id: number; style: number; yaw: number; pause?:number }
+export type Crossing = Point & { id: number; style: number; yaw: number; pause?:number; routine?:import('./stories.ts').Routine }
 export type Incident = Point & {
   style: number
   start: number

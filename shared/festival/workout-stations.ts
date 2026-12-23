@@ -192,11 +192,20 @@ export function toss(s: Wall, t: number, x: number, y: number) {
   s.throws++
   s.last = -1
 }
+// Use the release stamp for both contact and the miss marker. Comparing
+// with the live target would misreport the direction of a returning ball.
+export function wallResult(s: Wall, seed: number, set: number) {
+  const aim = target(seed, set, s.at + flight)
+  const dx = s.x - aim.x,
+    dy = s.y - aim.y
+  const error = Math.hypot(dx, dy)
+  const side =
+    error === 0 ? 'centre' : abs(dx) > abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'high' : 'low'
+  return { aim, side, cm: round(error / 10), points: error <= bull ? 5 : error <= rim ? 3 : 0 }
+}
 export function impact(p: Athlete, s: Wall, seed: number, set: number, t: number) {
   if (s.last !== -1 || t < s.at + flight) return
-  const aim = target(seed, set, s.at + flight)
-  const error = Math.hypot(aim.x - s.x, aim.y - s.y)
-  s.last = error <= bull ? 5 : error <= rim ? 3 : 0
+  s.last = wallResult(s, seed, set).points
   if (!s.last) p.misses++
   else {
     s.count++

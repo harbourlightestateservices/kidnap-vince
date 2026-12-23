@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { practice } from '../shared/festival'
-import workout, { activeTime, bell, flight, target, throwCycle, type Plan } from '../shared/festival/workout'
+import workout, {
+  activeTime,
+  bell,
+  flight,
+  target,
+  throwCycle,
+  wallResult,
+  type Plan,
+} from '../shared/festival/workout'
 
 function session(n = 1, seed = 229) {
   const m = practice(52, workout.duration, seed)
@@ -32,6 +40,28 @@ function choose(plan: Plan) {
 }
 
 describe('Iron Gull Gym', () => {
+  it.each([
+    [0, 0, 5, 'centre'],
+    [-198, 0, 5, 'left'],
+    [0, 199, 3, 'high'],
+    [346, 0, 3, 'right'],
+    [0, -347, 0, 'low'],
+    [-333, 118, 0, 'left'],
+  ] as const)(
+    'reports the same impact error and points for a wall throw offset %i,%i',
+    (dx, dy, last, side) => {
+      const { act, p, d, step, m, rank } = choose('wall')
+      const s = p.station!
+      if (s.type !== 'wall') throw Error('Expected wall ball')
+      const point = target(d.seed, d.set, m.elapsed - bell(d) + flight)
+      act('wall:0:' + (point.x + dx) + ':' + (point.y + dy))
+      const result = wallResult(s, d.seed, d.set)
+      expect(result).toMatchObject({ points: last, side, aim: point })
+      expect(result.cm).toBe(Math.round(Math.hypot(dx, dy) / 10))
+      step(flight + 80)
+      expect(rank()[0].score).toBe(last)
+    },
+  )
   it('starts the selected station straight away for a solo visitor', () => {
     const { d, step, act } = session()
     act('pick:row')

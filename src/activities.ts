@@ -1,12 +1,16 @@
 import { castFrame } from './activityMotion'
+import { fishRun, onSchool } from '../shared/charter'
 import { active, names, type RoomState } from '../shared/data'
 import { angle, clamp, station, type Driver, type World } from '../shared/sim'
 import {
   axeCount,
+  axeCorrection,
   axePreview,
+  facingBoard,
   baskets,
   castDistance,
   bullPush,
+  bullShift,
   remountMs,
   fallLimit,
   laserCooldown,
@@ -17,8 +21,10 @@ import {
   recipes,
   reelLength,
   sailingMs,
+  stowMs,
   snackMargin,
   species,
+  targetZ,
   voyage,
 } from '../shared/activities'
 import './activities.css'
@@ -81,6 +87,7 @@ export function activityHUD(
     fp.append(panel, start, aimMark)
   }
   const k = w.stop,
+    boat = k === 6 ? voyage(w, now) : undefined,
     t = Math.max(0, (now - w.goal) / 1000),
     seconds = Math.max(0, Math.ceil((w.limit - Math.max(now, w.goal)) / 1000))
   const wait = Math.max(0, (p.until - now) / 1000),
@@ -146,22 +153,22 @@ export function activityHUD(
     zip.classList.toggle('immune', trace.kind === 'shield')
     zip.style.setProperty('--charge', percent((p.until - now) / laserCooldown(p)))
     const direction = zip.querySelector('em')!
-    const attacker = shield > 0.42 ? w.people.find((_, j) => p.tag === 'Tagged by ' + names[j]) : undefined
-    direction.hidden = !attacker
-    if (attacker) {
-      const bearing = Math.atan2(attacker.x - p.x, p.z - attacker.z) - aim.yaw
-      direction.style.transform = 'rotate(' + bearing + 'rad)'
-    }
+    direction.hidden = shield <= 0.42
+    if (!direction.hidden) direction.style.transform = 'rotate(' + (p.angle - aim.yaw) + 'rad)'
     const badge = zip.querySelector('strong')!
     const text = hit
-      ? '+1'
+      ? p.progress > 1
+        ? '+1 · ' + p.progress + ' in a row'
+        : '+1'
       : trace.kind === 'shield'
         ? 'SHIELD'
         : canTag
           ? trace.target < 0
             ? 'DRONE'
             : names[trace.target]
-          : ''
+          : shot >= 0 && shot < 480 && p.beam?.correction
+            ? 'Aim ' + p.beam.correction
+            : ''
     if (badge.textContent !== text) badge.textContent = text
     title =
       countdown > 0
@@ -179,16 +186,20 @@ export function activityHUD(
     objective = alone
       ? 'Hit the moving drone'
       : p.tries
-        ? 'On target · ' + percent(p.work / p.tries)
+        ? 'Hit rate ' + percent(p.work / p.tries)
         : 'Score one point per tag'
     hint = touch ? 'Drag to aim · tap or hold Tag' : 'WASD · click or hold E to tag'
+    if (!hit && trace.kind === 'shield') hint = 'Blue shield · wait to tag'
+    else if (shot < 650 && p.beam?.kind === 'cover') hint = 'Step around cover to line up a shot'
     if (alone && !canTag) {
       const drone = tagDrone(w, i, now)
       const turn = angle(Math.atan2(drone.x - p.x, p.z - drone.z) - aim.yaw)
       if (Math.abs(turn) > 0.38)
         hint = turn < 0 ? '◀ Turn left to find the drone' : 'Turn right to find the drone ▶'
     }
-    guide = 'Aim at a rival until the sight turns mint. Blue shields absorb tags.'
+    guide = alone
+      ? 'The drone gets quicker every three tags.'
+      : 'Mint sights mean a clear shot. Blue shields absorb tags. Fewer shots break ties.'
   } else if (k === 4) {
     const complete = p.tries >= axeCount
     const last = p.throws?.at(-1)
@@ -196,10 +207,14 @@ export function activityHUD(
     const seen = last && !airborne && t - last.landing < 1.35
     const current = airborne ? p.tries : Math.min(axeCount, p.tries + 1)
     const lane = station(w, i).x
-    const guideShot = axePreview({ x: p.x, z: p.z, tries: p.tries, yaw: aim.yaw, pitch: aim.pitch }, lane, t)
+    const guideShot = axePreview(
+      { x: p.x, z: p.z, tries: p.tries, axeStep: p.axeStep, yaw: aim.yaw, pitch: aim.pitch },
+      lane,
+      t,
+    )
     const leading = p.tries >= 3
     const { dx, dy, points } = guideShot
-    const adjust = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'lower' : 'higher'
+    const adjust = axeCorrection(guideShot)
     const aimVerb = touch ? 'Drag' : 'Aim'
     const release = touch ? 'Tap Throw axe' : 'Click or press E'
     title = complete && !airborne ? 'Lane complete' : 'Axe ' + current + ' / ' + axeCount
@@ -227,11 +242,17 @@ export function activityHUD(
                 : leading
                   ? 'Match the dot to the gold ring'
                   : aimVerb + ' ' + adjust + ' toward the star'
+    if (ready && !complete && !facingBoard(aim.yaw)) {
+      hint = touch ? 'Tap Aim to face your board' : 'Q to face your board'
+    } else if (ready && p.axeStep && !complete) {
+      const range = Math.hypot(lane - p.x, targetZ - p.z)
+      hint = range.toFixed(1) + ' m · Plant feet to steady'
+    }
     guide = complete
-      ? ''
+      ? 'Closest throws break ties.'
       : leading
         ? 'Gold predicts the moving target · Mint marks impact'
-        : 'The dots trace your throw · Land on the star for 10'
+        : (touch ? 'Stick' : 'WASD') + ' to step · Stand still to aim at the star'
     const rounds = byId('roundMarks')
     for (let n = 0; n < axeCount; n++) {
       const shot = p.throws?.[n]
@@ -242,18 +263,19 @@ export function activityHUD(
       if (mark.textContent !== value) mark.textContent = value
       if (mark.className !== state) mark.className = state
     }
-  } else if (k === 6) {
-    const boat = voyage(w, now)
+  } else if (boat) {
     const range = p.work ? p.extra : castDistance(aim.pitch)
     const kind = species(range)
+    const shoal = !p.work && ready && onSchool(aim, t)
     const aimAway = -Math.cos(aim.yaw) < 0.52
-    const turning = angle((p.work ? p.angle : Math.PI) - aim.yaw)
+    const fish = fishRun(p, now)
+    const turning = angle((p.work ? fish.yaw : Math.PI) - aim.yaw)
     const alert = aimAway || (!!p.work && Math.abs(turning) > 0.44)
     const turn = (turning < 0 ? 'Turn left' : 'Turn right') + (p.work ? ' to your float' : ' to open water')
     score = me.score + ' kg · ' + me.secondary + ' fish'
     title = kind + ' · ' + Math.round(range) + ' m'
     objective = me.status === 'Brain Freeze' ? 'Slower bites' : 'Most weight wins'
-    guide = 'Aim up for heavier fish · Q to face the water · Click or E to cast'
+    guide = 'Aim higher for heavier fish · Cast into ripples for faster bites'
     if (!boat.fishing) {
       const due = boat.returning ? w.limit : w.goal + sailingMs
       title = boat.returning ? 'Back to the pier' : 'Heading offshore'
@@ -263,6 +285,12 @@ export function activityHUD(
       mode = 'steps'
       cursor = 1 - (due - now) / sailingMs
       hint = Math.round(boat.distance) + ' m offshore · ' + (boat.returning ? 'Lines in' : 'Cast at anchor')
+    } else if (!p.work && !boat.casting) {
+      mode = 'steps'
+      title = 'Lines in'
+      hint = ready ? 'Heading back to the pier' : p.tag
+      guide = ''
+      cursor = 1 - boat.lineMs / stowMs
     } else if (!p.work) {
       mode = 'cast'
       lo = 7 / 15
@@ -272,9 +300,11 @@ export function activityHUD(
         ? touch
           ? 'Tap to face open water'
           : turn + ' · Q'
-        : touch
-          ? 'Aim higher for big fish · Tap Cast line'
-          : 'Aim up to cast farther · Click or E'
+        : shoal
+          ? 'Shoal lined up · ' + (touch ? 'Tap Cast line' : 'Click or E')
+          : touch
+            ? 'Cast into ripples for faster bites'
+            : 'Aim up to cast farther · Click or E'
       if (!ready) {
         hint = p.tag
         title = p.tag.startsWith('Landed') ? 'Landed!' : 'Line lost'
@@ -289,7 +319,9 @@ export function activityHUD(
           ? 'Casting…'
           : cast.flight < 1
             ? 'Line out…'
-            : 'Watch your red float for a bite'
+            : p.line?.school
+              ? 'On the shoal · Watch the float'
+              : 'Watch your red float for a bite'
       guide = 'Listen for the bite · Hold E to reel once the fish takes the hook'
     } else {
       lo = 0.3
@@ -309,8 +341,12 @@ export function activityHUD(
               ? 'Reel in!'
               : 'Tension ' + percent(p.energy)
       objective = kind + ' · ' + p.progress + ' kg'
-      hint = cmd + ' · ' + percent(reserve) + ' in'
-      guide = alert ? turn + ' · Q to face it' : 'Hold E to reel · Release to ease tension · Stay in green'
+      const off = Math.abs(fish.error) > 0.095
+      const follow = fish.error > 0 ? 'Follow right ▶' : '◀ Follow left'
+      hint = (off && !high && !low && !bit ? follow : cmd) + ' · ' + percent(reserve) + ' in'
+      guide = alert
+        ? turn + ' · Q to face it'
+        : 'Reel in green · Release to ease tension · A / D to follow fish'
     }
   } else {
     score = (me.score / 10).toFixed(1) + ' s'
@@ -333,14 +369,35 @@ export function activityHUD(
       hi = 0.59
       reserve = p.extra
       const ahead = bullPush(t + 0.21, seat?.since)
+      const shift = bullShift(t + 0.18, seat?.since)
+      const supported = (seat?.posture ?? 0) * shift > 0.23
       const drift = p.energy + 0.131 * p.angle + 0.137 * ahead * (gripping ? 0.35 : 1)
       panel.style.setProperty('--drift', percent(0.5 + drift / (2 * fallLimit)))
       title = drift > 0.21 ? '◀ Lean left' : drift < -0.21 ? 'Lean right ▶' : 'Balanced'
+      const centred = seat?.centred ?? 0
+      if (Math.abs(drift) <= 0.21) {
+        if (Math.abs(shift) > 0.44 && !supported)
+          title =
+            shift > 0
+              ? touch
+                ? '↑ Lean forward'
+                : 'W · Lean forward'
+              : touch
+                ? '↓ Lean back'
+                : 'S · Lean back'
+        else if (supported) title = 'Braced'
+        else if (centred > 1.5) title = 'Steady · ' + centred.toFixed(1) + ' s'
+      }
       const grip = gripping ? 'Gripping' : touch ? 'Grip' : 'Hold E'
       hint = locked
-        ? 'Release to recover grip · ' + percent(p.extra)
-        : instruction + ' · ' + grip + ' ' + percent(p.extra)
-      guide = 'A / D to counter the tilt · Gold marks the next kick · Hold E to grip, release to recover'
+        ? seat?.recovering
+          ? 'Grip refilling · ' + percent(p.extra) + ' / 25%'
+          : 'Release to recover grip · ' + percent(p.extra)
+        : (supported ? 'Saving grip' : instruction) + ' · ' + grip + ' ' + percent(p.extra)
+      guide =
+        t < 4
+          ? 'A / D to counter the tilt · Gold marks the next kick · Hold E to grip'
+          : 'A / D for balance · W / S to meet the pitch · Release E to recover grip'
     }
   }
   if (k % 2 === 0) {
@@ -355,9 +412,11 @@ export function activityHUD(
   }
   if (fp.dataset.activity !== String(k)) fp.dataset.activity = String(k)
   fp.classList.toggle('counting', k === 2 && now < w.goal)
-  fp.classList.toggle('sailing', k === 6 && !voyage(w, now).fishing)
+  fp.classList.toggle('sailing', !!boat && !boat.fishing)
   fp.classList.toggle('shielded', k === 2 && p.extra > now)
-  set('goal', objective + ' · ' + seconds + ' s')
+  const lines = boat?.fishing ? Math.ceil(boat.lineMs / 1000) : 0
+  if (lines && lines <= 8) objective = 'Lines in'
+  set('goal', objective + ' · ' + (lines || seconds) + '\u00a0s')
   set('guide', guide)
   if (!(w.watch && w.watch.until > now)) set('notice', feedback)
   set('playTitle', title)

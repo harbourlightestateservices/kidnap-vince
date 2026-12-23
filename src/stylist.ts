@@ -14,7 +14,8 @@ const tabs = {
   Face: ['skin', 'eyes', 'glasses', 'ears'],
   Hair: ['cut', 'hair', 'beard', 'whiskers'],
   Gear: ['hat', 'hatColor', 'wrist', 'metal'],
-  Clothes: ['shirt', 'print', 'pants', 'shoes'],
+  Clothes: ['shirt', 'print', 'pants', 'legs', 'shoes', 'footwear'],
+  Layers: ['jacket', 'jacketColor', 'neck'],
   Saved: [],
 } as const
 type Tab = keyof typeof tabs
@@ -35,12 +36,77 @@ const labels: Record<StyleField, string> = {
   print: 'Print',
   pants: 'Pants',
   shoes: 'Shoes',
+  jacket: 'Outerwear',
+  jacketColor: 'Jacket colour',
+  legs: 'Trouser style',
+  footwear: 'Footwear',
+  neck: 'Neckwear',
 }
+// Outfit shortcuts leave the player's face, hair, headwear and jewellery alone.
+const sets = [
+  {
+    label: 'Home team',
+    look: {
+      shirt: 2,
+      print: 0,
+      jacket: 1,
+      jacketColor: 11,
+      pants: 1,
+      legs: 1,
+      shoes: 3,
+      footwear: 1,
+      neck: 1,
+    },
+  },
+  {
+    label: 'Summit',
+    look: {
+      shirt: 1,
+      print: 8,
+      jacket: 2,
+      jacketColor: 4,
+      pants: 6,
+      legs: 2,
+      shoes: 12,
+      footwear: 2,
+      neck: 3,
+    },
+  },
+  {
+    label: 'Wharf',
+    look: {
+      shirt: 2,
+      print: 1,
+      jacket: 3,
+      jacketColor: 7,
+      pants: 8,
+      legs: 3,
+      shoes: 1,
+      footwear: 3,
+      neck: 0,
+    },
+  },
+  {
+    label: 'Black tie',
+    look: {
+      shirt: 2,
+      print: 0,
+      jacket: 4,
+      jacketColor: 1,
+      pants: 1,
+      legs: 0,
+      shoes: 1,
+      footwear: 0,
+      neck: 2,
+    },
+  },
+]
 const icons: Record<string, string> = {
   Face: 'M5 11V9a7 7 0 0 1 14 0v2m-14 0q-4 0-1 4l1 1q7 12 14 0l1-1q3-4-1-4M9 11v1m6-1v1m-5 4q2 2 4 0',
   Hair: 'M4 18Q1 6 7 6L6 3q4 0 6 2l3-3 1 3q7 1 4 13l-3-7q-5 2-10 0z',
   Gear: 'M4 14v-3a8 8 0 1 1 16 0v3M3 13h18l-4 5H2zM12 5v4',
   Clothes: 'M8 3q4 6 8 0l6 4-3 5-3-2v11H8V10l-3 2-3-5z',
+  Layers: 'M7 5l3-2 2 4 2-4 3 2 3 3 2 11-4 1-2-9v10H8V11L6 20l-4-1 2-11zM12 7v14m-2-6-1 1m5-1 1 1',
   Saved: 'M5 3h14v18l-7-5-7 5z',
   reset: 'M5 5v6h6M5 11a8 8 0 1 1 1 6',
   random: 'M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3',
@@ -96,7 +162,8 @@ function shuffled() {
   const pick = (...values: number[]) => values[Math.floor(Math.random() * values.length)]
   const roll = (field: StyleField) => Math.floor(Math.random() * styleOptions[field].length)
   const hair = roll('hair'),
-    hat = pick(1, 1, 1, 2, 3, 4, 5, 6),
+    hat = pick(1, 1, 1, 2, 3, 4, 5, 6, 7, 8),
+    jacket = roll('jacket'),
     shirt = pick(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
   return encodeStyle({
     skin: roll('skin'),
@@ -115,6 +182,11 @@ function shuffled() {
     print: roll('print'),
     pants: pick(1, 1, 6, 8, 11, 12),
     shoes: pick(1, 2, shirt),
+    jacket,
+    jacketColor: jacket ? pick(0, 1, 1, 2, 6, 8, 11, 12) : 0,
+    legs: roll('legs'),
+    footwear: roll('footwear'),
+    neck: pick(0, 0, 1, 2, 3),
   })
 }
 
@@ -257,7 +329,7 @@ class Editor {
         <div class="stylist-view">
           <label>${icon('zoom')}<select aria-label="Zoom" id="stylist-zoom"><option>Face</option><option>Full body</option><option>Shirt</option><option>Shoes</option></select></label>
           <small>Drag to turn</small>
-          <label>${icon('move')}<select id="stylist-pose" aria-label="Pose"><option value="idle">Idle</option><option value="wave">Wave</option><option value="walk">Walk</option><option value="run">Sprint</option><option value="jump">Jump</option><option value="cheer">Cheer</option></select></label>
+          <label>${icon('move')}<select id="stylist-pose" aria-label="Pose"><option value="idle">Idle</option><option value="wave">Wave</option><option value="walk">Walk</option><option value="run">Sprint</option><option value="jump">Jump</option><option value="cheer">Cheer</option><option value="phone">Phone</option><option value="sit">Sit</option></select></label>
         </div>
       </section>
       <section class="stylist-tools" aria-label="Appearance">
@@ -339,11 +411,24 @@ class Editor {
         tabs[this.tab].map((key) => options(key, style[key])).join('') +
         (this.tab === 'Clothes'
           ? '<p>The crew vote sets your shirt for the night. Your personal shirt stays saved.</p>'
-          : this.tab === 'Gear'
-            ? '<p>Hats cover your haircut. Party gear can take its place during the game.</p>'
-            : '')
+          : this.tab === 'Layers'
+            ? this.outfits()
+            : this.tab === 'Gear'
+              ? '<p>Hats cover your haircut. Party gear can take its place during the game.</p>'
+              : '')
     }
     this.dirty = true
+  }
+  outfits() {
+    return `<fieldset class="stylist-field" data-outfits>
+    <legend>Complete outfits<span>Clothes only</span></legend>
+    <div class="stylist-sets">${sets
+      .map(({ label, look }, index) => {
+        const colors = [look.jacketColor, look.shirt, look.pants].map((i) => hex(swatches.shirt[i]))
+        return `<button type="button" data-set="${index}"><i style="--coat:${colors[0]};--tee:${colors[1]};--pants:${colors[2]}"></i>${label}</button>`
+      })
+      .join('')}</div>
+    </fieldset><p>Your jacket stays on over the crew shirt. Prizes take priority over matching accessories.</p>`
   }
   saved() {
     const current = looks()
@@ -411,13 +496,20 @@ class Editor {
       this.dialog
         .querySelectorAll<HTMLButtonElement>('[data-tab]')
         .forEach((b) => b.setAttribute('aria-pressed', String(b === button)))
-      this.zoom(this.tab === 'Clothes' || this.tab === 'Saved' ? 'Full body' : 'Face')
+      this.zoom(['Clothes', 'Layers', 'Saved'].includes(this.tab) ? 'Full body' : 'Face')
       this.body.scrollTop = 0
       this.fill()
+    } else if (button.dataset.set !== undefined) {
+      const index = Number(button.dataset.set)
+      this.draft = encodeStyle({ ...decodeStyle(this.draft), ...sets[index].look })
+      this.zoom('Full body')
+      this.fill()
+      this.body.querySelector<HTMLButtonElement>('[data-set="' + index + '"]')!.focus({ preventScroll: true })
     } else if (option !== undefined) {
       const field = button.closest<HTMLElement>('[data-field]')!.dataset.field as StyleField
       const style = decodeStyle(this.draft)
       style[field] = Number(option)
+      if (field === 'jacketColor' && style.jacketColor && !style.jacket) style.jacket = 1
       if (field === 'cut' && style.cut > 0) style.hat = 1
       if (
         field === 'hatColor' &&
@@ -427,9 +519,10 @@ class Editor {
       if (field === 'metal' && !style.wrist && !style.ears && style.glasses < 2 && style.hat < 2)
         style.wrist = 1
       this.draft = encodeStyle(style)
-      if (field === 'wrist' || field === 'pants' || (field === 'metal' && style.wrist)) this.zoom('Full body')
-      else if (field === 'shirt' || field === 'print') this.zoom('Shirt')
-      else if (field === 'shoes') this.zoom('Shoes')
+      if (['wrist', 'pants', 'legs'].includes(field) || (field === 'metal' && style.wrist))
+        this.zoom('Full body')
+      else if (['shirt', 'print', 'jacket', 'jacketColor', 'neck'].includes(field)) this.zoom('Shirt')
+      else if (field === 'shoes' || field === 'footwear') this.zoom('Shoes')
       else if (field !== 'metal') this.zoom('Face')
       const scroll = this.body.scrollTop
       this.fill()
@@ -472,7 +565,7 @@ class Editor {
       this.view === 'Face'
         ? [head, 0.535]
         : this.view === 'Shirt'
-          ? [actor.height * 0.676, 0.97]
+          ? [actor.height * 0.739, 1.246]
           : this.view === 'Shoes'
             ? [0.218, 0.548]
             : this.pose === 'jump'
@@ -496,7 +589,7 @@ class Editor {
     actor.root.position.set(0, lift, 0)
     actor.fit([], -1, this.draft)
     actor.animate(
-      stage.software && this.pose === 'idle' ? 0 : t,
+      stage.reduced || (stage.software && this.pose === 'idle') ? 0 : t,
       walking || running ? 'jog' : jump ? 'idle' : this.pose,
       0,
       walking ? 1.7 : running ? 5.6 : 0,

@@ -159,6 +159,15 @@
 #fp.kartRun #lap[data-stage='turbo'] {
   --hot: #55f5ff;
 }
+#fp.kartRun #lap[data-stage='draft'] {
+  --hot: #8fd8ff;
+}
+#fp.kartRun #lap[data-pace='faster'] small {
+  color: #78ffbe;
+}
+#fp.kartRun #lap[data-pace='slower'] small {
+  color: #ffac8c;
+}
 #fp.kartRun #lap:is([data-stage='ready'], [data-stage='line'], [data-stage='turbo']) {
   border-color: var(--hot);
   box-shadow:
@@ -219,12 +228,19 @@
   }
 }
 @media (max-width: 360px) and (orientation: portrait) {
+  #fp.touch.kartRun:has([data-role='camera'][aria-pressed='true']) #pocket:not(:has(button)) {
+    left: auto;
+    right: var(--right);
+  }
+  #fp.touch.kartRun:not(.driving) #aux {
+    bottom: var(--base);
+  }
   #fp:is(.kartGrid, .kartRun, .kartPlaces) #where {
-    font-size: 9px;
+    display: block;
+    font-size: 10px;
+    line-height: 1.1;
     letter-spacing: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
   }
   #fp.kartRun #lap {
     width: calc(100% - 180px);
@@ -236,6 +252,12 @@
   #fp.kartRun #kartCue {
     font-size: 12px;
     letter-spacing: 0.018em;
+  }
+}
+/* Give the launch lights priority for their first 930 ms on short screens. */
+@media (max-height: 735px) and (orientation: portrait), (max-height: 400px) and (orientation: landscape) {
+  #fp.kartRun:has(#lights:not([hidden])) #notice {
+    display: none;
   }
 }
 @media (max-height: 500px) and (orientation: landscape) {

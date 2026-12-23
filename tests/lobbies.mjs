@@ -75,7 +75,7 @@ try {
   await until(() => pub.s.players.filter((player) => player.ready).length === 2)
   pub.send('start')
   await until(() => b.s.phase === 'WORLD')
-  assert.deepEqual(await row(), { code: pub.code, host: 'Harbour', online: 2, open: 0, playing: true })
+  assert.deepEqual(await row(), { code: pub.code, host: 'Harbour', online: 2, open: 4, playing: true })
   await pub.r.leave()
   await until(async () => (await row())?.host === 'Buoy')
   await b.r.leave()

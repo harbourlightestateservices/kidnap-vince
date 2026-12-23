@@ -1,7 +1,11 @@
 import { JobClerks, weddingStand } from './job-kiosks'
 import { frontage } from './frontages-new'
 import { masonry, curb, shopfront, harbourStart } from './frontages'
+import { fishHouse, mountainCabin, regatta, warehouse } from './frontages-harbour'
+import { breakEmblem, shopPavement, stormDrain } from './frontages-sidewalk'
+import { essentialStore } from './frontages-essential'
 import { districtLights } from './lighting'
+import { festoon, finishes } from './ambience-surfaces'
 import * as T from 'three'
 import { group } from './art'
 import { plate, asphalt, cream, metal, red, amber, glass } from './town'
@@ -48,11 +52,32 @@ const unit = new T.Object3D()
 /** Stream each block when the player can first see past the fog. Static
  * props, street markings, roof details and lit windows share four draws. */
 export class Block {
+  private panels: { first: number; x: number; z: number; side: number; rest: number[]; offset: number }[] = []
+  private boxes?: T.InstancedMesh
   parts: { pose: T.Matrix4; tint: number }[][] = shapes.map(() => [])
   root: T.Group
   signs: T.Object3D[] = []
   constructor(scene: T.Group) {
     this.root = group(scene)
+  }
+  panel(first: number, x: number, z: number, side: number) {
+    const rest = this.parts[0].slice(first).map((m) => m.pose.elements[12])
+    this.panels.push({ first, x, z, side, rest, offset: 0 })
+  }
+  approach(p: Point, reduced: boolean) {
+    if (!this.boxes) return
+    const buffer = this.boxes.instanceMatrix
+    for (const panel of this.panels) {
+      const { first, x, z, side, rest } = panel
+      const amount = reduced ? 1 : 1 - T.MathUtils.smoothstep(Math.hypot(x - p.x, z - p.z), 4.42, 9.26)
+      const offset = side * 0.979 * amount
+      if (Math.abs(panel.offset - offset) < 0.001) continue
+      panel.offset = offset
+      for (let i = 0; i < rest.length; i++) buffer.array[(first + i) * 16 + 12] = rest[i] + offset
+      if (!buffer.updateRanges.some((range) => range.start === first * 16))
+        buffer.addUpdateRange(first * 16, rest.length * 16)
+      buffer.needsUpdate = true
+    }
   }
   shape(
     id: number,
@@ -98,14 +123,17 @@ export class Block {
     bg: string,
     fg = '#fff1cc',
   ) {
-    const mesh = plate(this.root, text, x, y + rise(z), z, w, h, yaw, bg, fg, text.length < 4 ? 112 : 480)
+    const pixels = text.length < 4 ? 112 : w < 3 ? 224 : 480
+    const mesh = plate(this.root, text, x, y + rise(z), z, w, h, yaw, bg, fg, pixels)
     this.signs.push(mesh)
     return mesh
   }
   release() {
     for (const m of this.root.children) {
-      if (m instanceof T.InstancedMesh) m.dispose()
-      else if (m instanceof T.Mesh) {
+      if (m instanceof T.InstancedMesh) {
+        m.dispose()
+        m.geometry.dispose()
+      } else if (m instanceof T.Mesh) {
         m.material.map?.dispose()
         m.geometry.dispose()
         m.material.dispose()
@@ -117,7 +145,13 @@ export class Block {
     const color = new T.Color()
     this.parts.forEach((parts, id) => {
       if (!parts.length) return
-      const m = new T.InstancedMesh(shapes[id], paint, parts.length)
+      const geometry = shapes[id].clone()
+      geometry.setAttribute('surface', finishes(id, parts))
+      const m = new T.InstancedMesh(geometry, paint, parts.length)
+      if (id === 0 && this.panels.length) {
+        this.boxes = m
+        m.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      }
       parts.forEach((p, i) => {
         m.setMatrixAt(i, p.pose)
         m.setColorAt(i, color.setHex(p.tint))
@@ -208,18 +242,33 @@ function venue(b: Block, q: Place) {
   const shop = q.kind === 'shop'
   const w = shop ? 13 : 22
   const h = shop ? 7.1 : 10.8
-  const tint = frontages[(q.id * 7) % frontages.length]
+  const shopType = (q.id - 22) % 6
+  const tint = shop
+    ? [0x85beae, 0x875341, 0x46607c, 0xf0b090, 0xb2755d, 0x6e9970][shopType]
+    : frontages[(q.id * 7) % frontages.length]
   const yaw = d > 0 ? PI : 0,
-    accent = shop ? 0xdf624a : q.kind === 'event' ? 0xffc547 : 0x48ccba
-  const bg = shop ? '#ac413a' : q.kind === 'event' ? '#12304a' : '#185951'
+    accent = shop
+      ? [0x338373, 0xd0513e, 0x26a5b2, 0xdd6788, 0x763542, 0x769c49][shopType]
+      : q.kind === 'event'
+        ? 0xffc547
+        : 0x48ccba
+  const bg = shop
+    ? ['#186651', '#a53733', '#1d4667', '#9d385f', '#5a2d2f', '#335938'][shopType]
+    : q.kind === 'event'
+      ? '#12304a'
+      : '#185951'
   const text = shop ? '#fff1d2' : q.kind === 'event' ? '#ffcf41' : '#7bf5cb'
-  b.box(tint, x, h / 2, z + d * 6, w, h, 12)
+  const essential = shop && (shopType === 0 || shopType === 1)
+  if (essential) essentialStore(b, x, z, d, h, tint, accent, shopType === 0)
+  else b.box(tint, x, h / 2, z + d * 6, w, h, 12)
   b.box(metal, x, h + 0.07, z + d * 6, w + 0.55, 0.3, 12.65)
   b.box(accent, x, h - 0.17, z, w + 0.23, 0.14, 0.38)
-  b.box(0x26323a, x, 1.93, z, w - 0.22, 3.46, 0.16)
-  b.box(0x326070, x, 1.59, z - 0.26 * d, 2.71, 2.85, 0.17)
-  b.box(cream, x, 1.51, z - 0.37 * d, 0.098, 2.69, 0.13)
-  b.box(accent, x, 0.26, z - 0.89 * d, 3.12, 0.12, 1.36)
+  if (!essential) {
+    b.box(0x26323a, x, 1.93, z, w - 0.22, 3.46, 0.16)
+    b.box(0x326070, x, 1.59, z - 0.26 * d, 2.71, 2.85, 0.17)
+    b.box(cream, x, 1.51, z - 0.37 * d, 0.098, 2.69, 0.13)
+    b.box(accent, x, 0.26, z - 0.89 * d, 3.12, 0.12, 1.36)
+  }
   for (const s of [-1, 1]) {
     const dx = w * 0.278 * s
     b.box(0x426577, x + dx, 1.72, z - 0.17 * d, w * 0.31, 2.46, 0.21)
@@ -237,7 +286,7 @@ function venue(b: Block, q: Place) {
         )
       }
     b.box(accent, x + s * 1.47, 1.86, z - 0.32 * d, 0.19, 3.56, 0.32)
-    b.box(cream, x + s * 0.19, 1.47, z - 0.42 * d, 0.08, 0.58, 0.11)
+    if (!essential) b.box(cream, x + s * 0.19, 1.47, z - 0.42 * d, 0.08, 0.58, 0.11)
     b.box(0x424942, x + s * (w / 2 - 0.36), 2.3, z - 0.2 * d, 0.51, 4.48, 0.5)
     {
       b.box(0x2d3738, x + s * w * 0.28, 3.6, z - 0.95 * d, w * 0.37, 0.2, 1.88, 0, -d * 0.25)
@@ -262,12 +311,18 @@ function venue(b: Block, q: Place) {
   b.sign(q.name.toUpperCase(), x, 4.82, z - 0.701 * d, w * 0.89, 1.5, yaw, bg, text)
   // A projecting blade is readable from a moving car in either direction.
   const xx = x - w * 0.37
-  b.box(metal, xx, 4.44, z - d * 1.44, 0.22, 1.45, 2.78)
-  for (const side of [-1, 1])
-    b.sign(q.mark, xx + 0.121 * side, 4.44, z - 1.76 * d, 1.84, 1.31, side * PI * 0.5, bg, text)
-  for (let j = -4; j <= 4; j++) b.box(warm, x + j * w * 0.097, 5.82, z - 0.41 * d, 0.17, 0.16, 0.2)
-  if (shop) shopfront(b, q, z, d)
-  if (shop) return
+  const blade = z - 1.76 * d
+  for (const side of [-1, 1]) {
+    b.box(metal, xx, 4.44 + 0.69 * side, z - 1.42 * d, 0.154, 0.103, 2.748)
+    b.box(metal, xx, 4.44, blade + 0.979 * side, 0.154, 1.376, 0.13)
+  }
+  b.sign(shop && shopType === 1 ? 'LIQUOR' : q.mark, xx, 4.44, blade, 1.84, 1.31, PI * 0.5, bg, text)
+  for (let j = -4; j <= 4; j++) b.shape(2, festoon, x + j * w * 0.097, 5.82, z - 0.41 * d, 0.123, 0.142, 0.12)
+  if (shop) {
+    shopfront(b, q, z, d)
+    shopPavement(b, x, z, d, shopType, accent)
+    return
+  }
   const cy = h + 1.95,
     cz = z + d * 1.32
   if (q.id === 10) {
@@ -332,10 +387,7 @@ function venue(b: Block, q: Place) {
     b.box(cream, x, cy, cz, 10, 0.28, 1.42)
     b.box(red, x, cy + 0.45, cz, 1.24, 1.17, 4)
     b.box(glass, x, cy + 0.88, cz + 0.48, 1.02, 0.91, 1.7)
-  } else {
-    for (let j = -3; j <= 3; j++)
-      b.box(j % 2 ? cream : accent, x + j * 1.67, cy - 1.2, cz, 1.55, 1.43 + Math.sin(j * 22) * 0.93, 1.42)
-  }
+  } else breakEmblem(b, q.id, x, cy, cz, d)
 }
 // A real service yard with two openings, a workshop and a back lane.
 // All the markings fit into the same instanced draw as the road.
@@ -386,6 +438,7 @@ function avenue(root: T.Group, start: number, end: number, road: number) {
     x = (start + end) / 2,
     w = end - start
   b.box(asphalt, x, -0.067, road, w, 0.134, 13.96)
+  if (road === marketZ && crossDistance(x) > 17 && !atYard(x, road, 2)) regatta(b, x, road, 7.75)
   for (const yard of serviceYards)
     if (yard.road === road && yard.x >= start && yard.x < end) serviceYard(b, yard.x, road)
   for (let xx = start + 1.8; xx < end; xx += 3.75) {
@@ -412,11 +465,7 @@ function avenue(root: T.Group, start: number, end: number, road: number) {
       if (road <= passZ) {
         fir(b, xx - 2, road + 14.3 * d, j % 5)
         fir(b, xx + 3, road + 20 * d, (j + 3) % 5)
-        if (j % 3 === 0) {
-          b.box(0x664939, xx + 4, 1.45, road + 15.8 * d, 5.4, 2.9, 6)
-          b.box(warm, xx + 4, 1.6, road + 12.74 * d, 2.21, 1.24, 0.14)
-          b.shape(3, 0xeaf2f8, xx + 4, 3.7, road + 15.8 * d, 5.04, 2.08, 4.84)
-        }
+        if (j % 3 === 0) mountainCabin(b, xx + 4, road + 15.8 * d, d)
         continue
       }
       if (j % 5 !== 1) flats(b, xx, road + 12.04 * d, 13.57, d, j)
@@ -436,6 +485,7 @@ function avenue(root: T.Group, start: number, end: number, road: number) {
       )
         continue
       lamp(b, xx, road + 7.49 * d, d)
+      stormDrain(b, xx, road, d)
       curb(b, xx, road + 10.85 * d, d, Math.abs((xx + road * d) * 19) % 37)
     }
     for (let xx = start + 17; xx < end; xx += 32) {
@@ -450,7 +500,9 @@ function avenue(root: T.Group, start: number, end: number, road: number) {
   return b
 }
 function junction(b: Block, x: number, z: number, coast: boolean) {
-  const d = coast ? 1 : -1
+  // Cover both corners where the curved coastal pavement meets the
+  // straight connector. Keep this patch just below the road markings.
+  if (coast) b.box(asphalt, x, -0.174, z - 6.5, 19.61, 0.27, 9)
   for (let j = -4; j <= 4; j++) {
     b.box(cream, x + j * 1.32, 0.029, z - 9.4, 0.71, 0.018, 1.87)
     if (!coast) b.box(cream, x + j * 1.32, 0.029, z + 9.4, 0.71, 0.018, 1.87)
@@ -462,7 +514,8 @@ function junction(b: Block, x: number, z: number, coast: boolean) {
   for (const side of [-1, 1]) {
     const xx = x + side * 8.25,
       zz = (coast ? roadZ(xx) : z) - (coast ? 8.27 : side * 8.27)
-    b.shape(1, metal, xx, 2.84, zz, 0.111, 5.68, 0.111)
+    b.shape(1, metal, xx, 1.64, zz, 0.111, 3.28, 0.111)
+    b.shape(1, metal, xx, 4.8, zz, 0.111, 1.76, 0.111)
     b.box(metal, xx - side * 2, 5.52, zz, 4, 0.13, 0.13)
     b.box(navy, xx - side * 3.9, 4.86, zz, 0.69, 1.56, 0.37)
     for (const n of [-1, 0, 1])
@@ -478,22 +531,25 @@ function junction(b: Block, x: number, z: number, coast: boolean) {
         0,
         PI / 2,
       )
-    b.box(navy, xx, 3.61, zz, 3.91, 0.69, 0.15, PI / 2)
-    b.box(0x25725a, xx, 3.61, zz, 3.8, 0.59, 0.16, PI / 2)
+    const cross = crossNames[crossRoads.indexOf(x)]
+    const name = coast ? cross : roadNames[1 + streets.indexOf(z)]
+    b.sign(name, xx, 3.61, zz, 3.73, 0.56, (-side * PI) / 2, '#176344')
+    for (const s of [-1, 1]) {
+      b.box(navy, xx, 3.61 + 0.31 * s, zz, 0.16, 0.071, 3.91)
+      b.box(navy, xx, 3.61, zz + 1.91 * s, 0.16, 0.56, 0.101)
+    }
     if (!coast) {
-      const name = roadNames[1 + streets.indexOf(z)]
-      const cross = crossNames[crossRoads.indexOf(x)]
-      b.sign(name, xx - side * 0.091, 3.61, zz, 3.73, 0.56, (-side * PI) / 2, '#176344')
       b.box(metal, xx, 3.035, zz, 3.74, 0.535, 0.14)
       b.sign(cross, xx, 3.035, zz + side * 0.081, 3.65, 0.48, side > 0 ? 0 : PI, '#1b5272')
     }
   }
 }
-function connector(root: T.Group, x: number) {
+function connector(root: T.Group, x: number, centre: number, reach: number) {
   const b = new Block(root)
   const tip = roadZ(x)
   for (let zz = summitZ - 1.7; zz < tip + 1; zz += 3.35) {
     const end = Math.min(zz + 3.35, tip + 1)
+    if (Math.abs(zz - centre) > reach + 4) continue
     const mid = (zz + end) / 2,
       theta = -slope(mid),
       len = (end - zz) / Math.cos(theta)
@@ -511,8 +567,9 @@ function connector(root: T.Group, x: number) {
       }
     }
   }
-  for (const zz of [...streets, tip]) junction(b, x, zz, zz === tip)
+  for (const zz of [...streets, tip]) if (Math.abs(zz - centre) <= reach + 14) junction(b, x, zz, zz === tip)
   for (let zz = summitZ + 32; zz < tip - 22; zz += 14) {
+    if (Math.abs(zz - centre) > reach + 18) continue
     if (Math.abs(zz - nearestRow(zz)) < 26) continue
     for (const d of [-1, 1]) {
       const xx = x + d * 14.2
@@ -524,15 +581,17 @@ function connector(root: T.Group, x: number) {
       tree(b, xx, zz, Math.abs(Math.floor(x + zz)))
       if ((zz + x) % 3 !== 0) {
         const h = 5 + (Math.abs(zz * x) % 7)
-        b.box(frontages[Math.abs(zz + x) % frontages.length], xx + d * 9.4, h * 0.5, zz, 13, h, 12)
-        b.box(navy, xx + d * 9.4, h, zz, 14, 0.54, 12.43)
-        for (let j = -1; j <= 1; j++) b.box(glass, xx + d * 2.8, h * 0.62, zz + j * 2.5, 0.29, 1.87, 1.5)
+        const house = xx + d * 9.4
+        if (x === crossRoads[0] && d < 0 && zz === -61) fishHouse(b, house, zz)
+        else warehouse(b, house, zz, d, h, frontages[Math.abs(zz + x) % frontages.length])
       }
     }
   }
   // End markers keep the north edge readable, even in heavy fog.
-  b.box(0xa4a18f, x, 1.21, summitZ - 15.5, 23.4, 2.4, 1.02)
-  b.sign('←   SUMMIT     •     LOOKOUT   →', x, 2.58, summitZ - 14.96, 8.9, 0.99, 0, '#145047')
+  if (Math.abs(summitZ - centre) <= reach + 16) {
+    b.box(0xa4a18f, x, 1.21, summitZ - 15.5, 23.4, 2.4, 1.02)
+    b.sign('←   SUMMIT     •     LOOKOUT   →', x, 2.58, summitZ - 14.96, 8.9, 0.99, 0, '#145047')
+  }
   b.finish()
   return b
 }
@@ -581,7 +640,7 @@ export class Districts {
       this.marker.add(a)
     }
   }
-  update(w: World, p: Point, low: boolean, time: number) {
+  update(w: World, p: Point, low: boolean, time: number, framing = false) {
     this.root.visible = !!w.city && !w.jail && w.step !== 'house' && p.z < 30
     if (!this.root.visible) return
     if (Math.hypot(p.x - this.lastX, p.z - this.lastZ) > 5) {
@@ -613,9 +672,13 @@ export class Districts {
           b.finish()
           return b
         })
+      // A full connector runs from the quay to the summit. Reuse a
+      // moving section large enough to cover the fog radius even at
+      // the edge of the cell, with a little room for the movement gate.
+      const centre = Math.round(p.z / 128) * 128
       for (const x of crossRoads)
         if (Math.abs(x - p.x) < radius + 16 && p.z < roadZ(x) + radius)
-          maybe('C' + x, () => connector(this.root, x))
+          maybe('C' + x + '/' + centre + '/' + radius, () => connector(this.root, x, centre, radius + 76))
       for (const road of streets)
         if (Math.abs(road - p.z) < radius + 28)
           for (let left = west; left < east; left += 120) {
@@ -632,11 +695,12 @@ export class Districts {
           if (this.blocks.size <= (low ? 15 : 22)) break
         }
     }
+    for (const b of this.blocks.values()) if (b.root.visible) b.approach(p, time === 0)
     const q = place(w.city!.pin)
     this.clerks.update(p, time)
     const distance = dist(p, q)
     this.marker.visible =
-      w.step === 'road' && !w.raid && !w.incident && distance > 5.6 && distance < 118 && available(w, q.id)
+      w.step === 'road' && !w.raid && !w.incident && distance > (framing ? 23 : 5.6) && distance < 118 && available(w, q.id)
     if (this.marker.visible) {
       this.marker.position.set(
         q.x,

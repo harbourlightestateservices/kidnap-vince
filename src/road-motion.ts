@@ -5,10 +5,9 @@ import { clamp, rideHandling, type World, type Body } from '../shared/sim'
 // All vehicle effects live below the replayed transforms. Never feed
 // deformation, graphical smoothing or camera recoil back into physics.
 type Spring = { position: number; velocity: number }
-function spring(a: Spring, goal: number, dt: number) {
+function spring(a: Spring, goal: number, dt: number, damping: number) {
   // Analytic critically damped spring, independent of display frame time.
-  const damping = 14,
-    x = a.position - goal,
+  const x = a.position - goal,
     q = a.velocity + x * damping,
     e = Math.exp(-damping * dt)
   a.position = goal + (x + q * dt) * e
@@ -17,6 +16,10 @@ function spring(a: Spring, goal: number, dt: number) {
 function loadState(v: Body) {
   return {
     speed: v.speed,
+    slide: v.slide ?? 0,
+    bumpAt: v.bumpAt,
+    hitSide: 0,
+    hitFront: 0,
     x: v.x,
     z: v.z,
     turn: 0,
@@ -39,23 +42,34 @@ export function chassis(
   const h = rideHandling[id],
     bike = id === 2 || id === 7,
     load = clamp(Math.abs(v.speed) / h.speed, 0, 1.25)
-  const change = (v.speed - state.speed) / dt
-  state.acc += (clamp(change, -24, 17) - state.acc) * (1 - Math.exp(-dt * 9))
+  const change = v.speed - state.speed
+  // A renderer can see the same snapshot several times before one big
+  // delta arrives. Filter first so a high frame rate doesn't erase it.
+  state.acc = clamp(state.acc + (change / dt - state.acc) * (1 - Math.exp(-dt * 9)), -24, 17)
   state.turn += ((v.steering || 0) - state.turn) * (1 - Math.exp(-dt * 14))
+  if (state.bumpAt !== v.bumpAt) {
+    const lateral = (v.slide ?? 0) - state.slide
+    const impulse = Math.max(1, Math.hypot(change, lateral))
+    state.hitSide = lateral / impulse
+    state.hitFront = change / impulse
+    state.bumpAt = v.bumpAt
+  }
   state.x = v.x
   state.z = v.z
   state.speed = v.speed
+  state.slide = v.slide ?? 0
   const kick = age >= 0 && age < 350 ? (v.bump || 0) * Math.exp(-age * 0.011) * Math.sin(age * 0.046) : 0
   const roll = state.turn * Math.min(1, load * 1.65) * Math.min(load, 1)
-  spring(state.lean, roll * (bike ? -0.235 : 0.036) + 0.045 * kick, dt)
-  spring(state.pitch, clamp(state.acc * 0.00265, -0.042, 0.027) - 0.049 * kick, dt)
-  spring(state.heave, Math.abs(kick) * 0.062, dt)
+  const damping = 18 - 0.0017 * h.mass
+  const lean = bike ? -0.235 : 0.024 + 0.0000065 * h.mass
+  spring(state.lean, roll * lean + 0.055 * kick * state.hitSide, dt, damping)
+  spring(state.pitch, clamp(state.acc * 0.00265, -0.042, 0.027) + 0.049 * kick * state.hitFront, dt, damping)
+  spring(state.heave, Math.abs(kick) * 0.062, dt, damping)
   return state
 }
 export function slip(v: Body) {
-  return v.speed > 2
-    ? clamp((Math.abs(v.slide || 0) - 0.65) / 1.44 + (v.braking ? 0.06 * v.speed : 0), 0, 1)
-    : 0
+  const speed = Math.abs(v.speed)
+  return speed > 2 ? clamp((Math.abs(v.slide || 0) - 0.65) / 1.44 + (v.braking ? 0.06 * speed : 0), 0, 1) : 0
 }
 
 function batch(n: number, opacity: number, geometry: T.BufferGeometry) {

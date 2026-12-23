@@ -1,23 +1,33 @@
-import { yieldAt } from './junction.ts'
+import { driveTraffic, yieldAt } from './junction.ts'
 import { atYard, crossRoads, crossDistance, streets, west, east, summitZ } from '../shared/blocks.ts'
-import { roadZ } from '../shared/road.ts'
-import { clamp, dist, toward, type Point, type Motorist, type World } from '../shared/sim.ts'
+import { rideHandling, roadZ } from '../shared/road.ts'
+import {
+  angle,
+  clamp,
+  dist,
+  toward,
+  type Body,
+  type Point,
+  type Motorist,
+  type World,
+} from '../shared/sim.ts'
 import { localSpots } from '../shared/hiding.ts'
-import { citizen, profession, walkPaces } from '../shared/locals.ts'
+import { routine } from '../shared/stories.ts'
+import { citizen } from '../shared/locals.ts'
 import type { Crossing } from '../shared/incident.ts'
 
 const streetsNear = (p: Point, q: Point, radius: number) =>
   Math.abs(p.x - q.x) < radius && Math.abs(p.z - q.z) < radius
 import { acts, streetCorner } from '../shared/streetActs.ts'
-function sidewalk(w: World, now: number, old: Crossing[]) {
+function sidewalk(w: World, now: number, old: Crossing[], onFoot: World['people']) {
   const walkers = w.crossings!
-  const crew = [...(w.fleet ?? []), ...w.people.filter((p) => p.seat < 0)]
+  const crew = [...(w.fleet ?? []), ...onFoot]
   const seen = new Set<number>()
   const corners = acts.map((role, k) => {
     const a = streetCorner(w, k)
     if (!crew.some((p) => streetsNear(p, a, 67))) return a
     const before = old.find((b) => b.id === a.id)
-    const guest = w.people.find((p) => p.seat < 0 && dist(p, a) < 4.8)
+    const guest = onFoot.find((p) => dist(p, a) < 4.8)
     const pause = guest ? now + 1750 : before?.pause
     const yaw = guest ? toward(a, guest) : pause && pause > now ? before!.yaw : a.z % 1 < -0.5 ? 0 : Math.PI
     walkers.push({ id: a.id, x: a.x, z: a.z, yaw, style: role.style, pause })
@@ -31,24 +41,27 @@ function sidewalk(w: World, now: number, old: Crossing[]) {
       walkers.push(before)
       return
     }
-    const a = { id, x, z, yaw: 0, style: citizen(w, { id }).style }
-    const step = walkPaces[profession(w, id)]
-    const t = (now * 0.001 * step + id * 4.3) % 22
-    const delta = (t < 11 ? t : 22 - t) - 5.5
+    const schedule = routine(w, id, now)
+    const a: Crossing = { id, x, z, yaw: 0, style: citizen(w, { id }).style, routine: schedule.action }
+    const delta = schedule.offset
     if (turn) a.z += delta
     else a.x += delta
     if (localSpots(a).some((n) => dist(a, n) < 1.31)) {
       if (turn) a.x -= side * 0.98
       else a.z -= side * 0.98
     }
-    a.yaw = turn ? (t < 11 ? Math.PI : 0) : t < 11 ? Math.PI / 2 : -Math.PI / 2
+    a.yaw = turn ? (schedule.forward ? Math.PI : 0) : schedule.forward ? Math.PI / 2 : -Math.PI / 2
+    if (a.routine !== 'walk') a.yaw = turn ? (-side * Math.PI) / 2 : side === 1 ? 0 : Math.PI
+    const startled = crew.some((q) => 'speed' in q && Math.abs(q.speed) > 10 && dist(q, a) < 6.4)
+    if (startled) a.routine = 'flinch'
     if (corners.some((c) => dist(a, c) < 1.86)) {
       if (turn) a.x -= side * 1.9
       else a.z -= side * 1.9
     }
-    const p = w.people.find((p) => p.seat < 0 && dist(p, a) < 2.5)
+    const p = onFoot.find((p) => dist(p, a) < 2.5)
     if (p) {
       a.yaw = toward(a, p)
+      a.routine = 'wave'
       walkers.push({ ...a, pause: now + 1600 })
       return
     }
@@ -151,20 +164,78 @@ export function followLane(a: Motorist, delta: number) {
   }
 }
 
+// A brief stop at a light isn't an invitation to overtake. Once a ride
+// stays parked, look for room on either side on straight stretches only.
+const stopped = new WeakMap<Body, number>()
+function passingLine(
+  w: World,
+  a: Motorist,
+  vertical: boolean,
+  lane: number,
+  offset: number,
+  now: number,
+  onFoot: World['people'],
+) {
+  const d = a.dir
+  const gap = (p: Point) => (vertical ? p.z - a.z : p.x - a.x) * d
+  const side = (p: Point) => (vertical ? lane - p.x : p.z - lane) * d
+  const hull = rideHandling[w.ride ?? 0]
+  const fleet = w.fleet ?? [w.van]
+  for (const b of fleet) {
+    const ahead = gap(b)
+    if (ahead < -7 || ahead > 26 || Math.abs(side(b)) > 2.28) continue
+    const align = vertical ? -Math.cos(b.yaw) * d : Math.sin(b.yaw) * d
+    const alongside = Math.abs(offset) > 1.2 && ahead < 8
+    if (!alongside) {
+      if (Math.abs(align) < 0.96 || (align * b.speed >= 0 && now - (stopped.get(b) ?? now) < 880)) continue
+      if (vertical ? streets.some((z) => Math.abs(z - b.z) < 13) : crossDistance(b.x) < 13) continue
+    }
+    const width = hull.halfWidth * Math.abs(align) + hull.halfLength * Math.sqrt(1 - align * align)
+    for (const line of offset < -0.3 ? [-2.58, 2.58] : [2.58, -2.58]) {
+      if (Math.abs(side(b) - line) < width + 1.24) continue
+      // Stay on the chosen side until the rear bumper has cleared. The
+      // regular following and pedestrian checks still apply on that line.
+      if (alongside && offset * line < 0) continue
+      const blocks = (q: Point, room: number) =>
+        gap(q) > -5 && gap(q) < ahead + 8 && Math.abs(side(q) - line) < room
+      if (
+        !alongside &&
+        (fleet.some((q) => q !== b && blocks(q, hull.halfWidth + 1.54)) ||
+          w.traffic?.some((q) => q !== a && blocks(q, 2.4)) ||
+          onFoot.some((q) => blocks(q, 1.68)) ||
+          w.crossings?.some((q) => blocks(q, 1.68)))
+      )
+        continue
+      return { obstacle: b, line, width }
+    }
+  }
+}
+
 /** Motorists follow inland avenues. Cross-town shuttles give way
  * to through traffic before entering the market junction. */
-export function cityTraffic(w: World, now: number, dt: number, prev: Motorist[], old: Crossing[]) {
-  const fleet = w.fleet ?? [w.van],
-    near = [...fleet, ...w.people.filter((a) => a.seat < 0)]
+export function cityTraffic(
+  w: World,
+  now: number,
+  dt: number,
+  prev: Motorist[],
+  old: Crossing[],
+  onFoot = w.people.filter((p) => p.seat < 0 && !p.inside),
+  fleet = w.fleet ?? [w.van],
+) {
+  const near = [...fleet, ...onFoot]
   if (w.crossings && w.step === 'road') {
     for (let i = 0; i < w.crossings.length; i++) {
       w.crossings[i].style = citizen(w, w.crossings[i]).style
       const original = old.find((a) => a.id === w.crossings![i].id)
       if ((original?.pause ?? -1) > now) w.crossings[i] = original!
     }
-    sidewalk(w, now, old)
+    sidewalk(w, now, old, onFoot)
   }
   if (!w.traffic || w.step === 'hunt') return
+  for (const car of fleet) {
+    if (Math.abs(car.speed) > 0.18) stopped.delete(car)
+    else if (!stopped.has(car)) stopped.set(car, now)
+  }
   const list = w.traffic
   const lane = (id: number, d: number, t: number): Point =>
     id <= streets.length
@@ -212,28 +283,84 @@ export function cityTraffic(w: World, now: number, dt: number, prev: Motorist[],
       }
     }
   }
+  const obstacles = [...list, ...fleet]
   for (const a of drivers) {
     const vert = a.street! > streets.length,
       d = a.dir
     let speed = 7.4 + Math.sin(a.id * 7) * 1.04
     const turn = bends.get(a) ?? junction(a)
-    if (bends.has(a) || (turn.x - a.x) * turn.ux + (turn.z - a.z) * turn.uz < 12) speed = Math.min(speed, 5.4)
-    speed = yieldAt(w, a, speed, list)
-    for (const b of [...list, ...fleet]) {
+    const toTurn = (turn.x - a.x) * turn.ux + (turn.z - a.z) * turn.uz
+    const turning = bends.has(a)
+    const centre = vert
+      ? crossRoads[a.street! - streets.length - 1] - 2.71 * d
+      : streets[a.street! - 1] + 2.82 * d
+    const offset = (vert ? centre - a.x : a.z - centre) * d
+    const pass = !turning && toTurn > 15 ? passingLine(w, a, vert, centre, offset, now, onFoot) : undefined
+    const change = (pass?.line ?? 0) - offset
+    if (turning || toTurn < 14) a.steering = turn.ux * turn.vz - turn.uz * turn.vx
+    else if (Math.abs(change) > 0.24) a.steering = Math.sign(change)
+    else if (a.steering) delete a.steering
+    if (turning || toTurn < 12) speed = Math.min(speed, 5.4)
+    if (pass) speed = Math.min(speed, 6)
+    speed = yieldAt(w, a, speed, list, fleet)
+    // The current lane ends on a curve. Before entering, check the lane
+    // we are turning into as well as the one we are leaving.
+    if (toTurn < 20) {
+      for (const v of fleet) {
+        const x = v.x - turn.x,
+          z = v.z - turn.z
+        const ahead = x * turn.vx + z * turn.vz
+        if (ahead < 0 || ahead > radius + 8) continue
+        const heading = turn.vx * Math.sin(v.yaw) - turn.vz * Math.cos(v.yaw)
+        const side = Math.abs(x * turn.vz - z * turn.vx)
+        const body = rideHandling[w.ride ?? 0]
+        const reach =
+          Math.abs(heading) * body.halfWidth + Math.sqrt(Math.max(0, 1 - heading * heading)) * body.halfLength
+        if (side < reach + 1.2 && heading * v.speed < 1.4)
+          speed = Math.min(speed, Math.max(0, toTurn - radius - 2.8) * 1.35)
+      }
+    }
+    for (const b of obstacles) {
       if (a === b) continue
       const gap = (vert ? b.z - a.z : b.x - a.x) * d
       if (gap <= 0 || gap > 27) continue
-      const same = vert ? Math.abs(b.x - a.x) : Math.abs(b.z - a.z)
-      const waiting = !('id' in b) && Math.abs(b.speed) < 2
-      if (same > (waiting ? 3.65 : 2.48)) continue
+      const across = vert ? b.x - a.x : b.z - a.z
+      const same = Math.abs(across)
+      if (pass?.obstacle === b) {
+        if (same < pass.width + 1.19) speed = Math.min(speed, Math.max(0, gap - 5.8) * 1.4)
+        continue
+      }
+      const crew = !('id' in b)
+      const waiting = crew && Math.abs(b.speed) < 2
+      if (same > (waiting ? 3.65 : 2.48)) {
+        if (!crew || same > 5.5) continue
+        // A driver leaving a shop can start the merge just as the queue
+        // rolls again. Watch their lateral travel as well as the centre
+        // of the car so we can brake before it enters our lane.
+        const lateral = b.speed * (vert ? Math.sin(b.yaw) : -Math.cos(b.yaw))
+        if (across * lateral >= 0 || same - Math.abs(lateral) * 1.25 > 2.48) continue
+      }
       const along = vert ? -Math.cos(b.yaw) * d : Math.sin(b.yaw) * d
+      if (crew && along * b.speed < -1.2 && Math.abs(along) > 0.78) {
+        speed = Math.min(speed, Math.max(0, gap - 8) * 0.72)
+        continue
+      }
       if (along < 0.6 && (!waiting || gap > 14)) continue
       if (bends.has(a) && along < 0.6) continue
       const buffer = waiting ? 9.5 : 5.55
       speed = Math.min(speed, Math.max(0, (gap - buffer) * 1.22 + Math.max(0, b.speed * along) * 0.69))
     }
-    if ((a.yieldUntil ?? 0) > now) speed = 0
-    a.speed += clamp(speed - a.speed, -12 * dt, 5 * dt)
-    followLane(a, a.speed * dt)
+    driveTraffic(w, a, speed, now, dt, 5, onFoot)
+    const distance = a.speed * dt
+    if (!turning && distance > 0) {
+      // Spend part of the travel distance on the lane change. Stopped
+      // cars never shuffle sideways, and the tyres follow the visible arc.
+      const shift = clamp(change * dt * 4.8, -distance * 0.36, distance * 0.36)
+      if (vert) a.x -= shift * d
+      else a.z += shift * d
+      const yaw = (vert ? (d > 0 ? Math.PI : 0) : (d * Math.PI) / 2) + Math.asin(shift / distance)
+      a.yaw = angle(a.yaw + clamp(angle(yaw - a.yaw), -1.9 * dt, 1.9 * dt))
+      followLane(a, Math.sqrt(distance * distance - shift * shift))
+    } else followLane(a, distance)
   }
 }

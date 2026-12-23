@@ -43,6 +43,32 @@ function setup(n = 1, seed = 51) {
 }
 
 describe('Table for Six', () => {
+  it('defends repeated drops on hard without changing what an individual chip is worth', () => {
+    function play(seed: number, smart: boolean) {
+      const { m, d, start, tick, move } = setup(1, seed * 839129)
+      m.difficulty = 2
+      start(1)
+      const b = d.board!
+      if (b.kind !== 'Star Stack') throw Error('Wrong board')
+      while (m.elapsed < m.duration && !tick(80)) {
+        if (d.turn !== 0 || d.phase !== 'turn') continue
+        const options = choices(d)
+        const value = (k: number) => gain(b, k, 0).points - 0.015 * Math.abs(k - 2)
+        const k = smart ? options.sort((a, b) => value(b) - value(a))[0] : options[0]
+        const before = d.points[0],
+          points = gain(b, k, 0).points
+        move(k)
+        expect(d.points[0] - before).toBe(points)
+      }
+      expect(d.plays[0]).toBe(d.rounds)
+      return game.rank(d, m)[0].score
+    }
+    const blind = Array.from({ length: 24 }, (_, i) => play(i + 1, false))
+    const aiming = Array.from({ length: 24 }, (_, i) => play(i + 1, true))
+    expect(blind.filter((n) => n >= 90).length).toBeLessThan(12)
+    expect(aiming.filter((n) => n >= 60).length).toBeGreaterThan(12)
+    expect(aiming.reduce((a, b) => a + b)).toBeGreaterThan(blind.reduce((a, b) => a + b))
+  })
   it('counts one vote per active player, allows a change, and ignores leavers and invalid commands', () => {
     const { m, d, act, tick } = setup(4)
     m.elapsed = -1

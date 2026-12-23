@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { expression, walkerScale } from './dialogue'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { box, ball, tube, line, group, shade, ring } from './art'
 import { clamp, stopX, pi } from '../shared/sim'
@@ -17,7 +18,7 @@ const fabric = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 
 const metal = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.49, metalness: 0.26 })
 const partCache = new Map<string, T.Mesh>()
 type Build = (g: T.Group) => void
-export function part(parent: T.Object3D, key: string, build: Build, mat = fabric) {
+export function part(parent: T.Object3D, key: string, build: Build, mat: T.Material = fabric) {
   let sample = partCache.get(key)
   if (!sample) {
     const root = new T.Group(),
@@ -635,6 +636,8 @@ export class StreetPerson {
   arms: T.Group[] = []
   sleeves: T.Group[] = []
   hands: T.Group[] = []
+  private mouth?: T.Mesh
+  private lids?: T.Mesh
   rifle?: T.Mesh
   phone?: T.Group
   right = new T.Vector3()
@@ -653,7 +656,7 @@ export class StreetPerson {
       denim = armed ? darken(c, 0.78) : trousers[id],
       k = role + id+(neutral?" plain":"")
     this.root.name = armed ? 'SWAT officer' : 'Pedestrian'
-    const h = armed ? [1.006, 1.04, 0.981][id] : [1, 0.94, 1.034, 0.956, 0.984, 0.993, 0.92, 1.02][id]
+    const h = armed ? [1.006, 1.04, 0.981][id] : walkerScale[id]
     this.root.scale.set(armed ? [1.02, 1.05, 0.97][id] : [1.05, 0.89, 1.05, 0.91, 0.97, 1, 0.9, 1.02][id], h, h)
     shade(this.root, 0, 0.035, 0.35, 0.226, 0.012)
     part(this.torso, k + ' jacket', (g) => jacket(g, id, armed,neutral))
@@ -827,13 +830,45 @@ export class StreetPerson {
     }
     this.pose(0, 0)
   }
+  express(key: number, ms: number, speech: number) {
+    if (this.rifle) return
+    const {blink,mouth,nod,shape}=expression(key,ms,speech)
+    if(blink>.045){
+      const skinTone=skin[this.id]
+      const lids = this.lids ??= part(this.head,'walker'+this.id+' blink',g=>{
+        for(const d of sides){
+          const eye=group(g,d*.034,0,.092)
+          eye.rotation.y=d*.34
+          ball(eye,darken(skinTone,.87),0,0,.0058,.017,.0063,.004)
+          line(eye,darken(skinTone,.36),[-.014,-.003,.008],[.014,-.003,.008],.0014)
+        }
+      })
+      lids.visible=true
+      lids.scale.y=blink
+      lids.position.y=.0133-.0064*blink
+    }
+    this.head.rotation.x+=nod
+    if(mouth>.018){
+      const aperture=this.mouth ??= part(this.head,'talking mouth',g=>{
+        ball(g,0x512a2a,0,0,0,.022,.0106,.004)
+        ball(g,0x311e24,0,0,.001,.02,.0088,.0042)
+        ball(g,0x9a504e,0,-.0054,.003,.012,.002,.0017)
+        ball(g,0xe8d2b6,0,.0046,.003,.014,.0024,.0023)
+      })
+      aperture.visible=true
+      aperture.scale.set(shape,.22+.86*mouth,1)
+      aperture.position.set(0,-.062-.0041*mouth,.1058)
+    }
+  }
   private segment(a: T.Group, from: T.Vector3, to: T.Vector3) {
     a.position.copy(from)
     this.v.subVectors(to, from)
     a.scale.y = this.v.length()
     a.quaternion.setFromUnitVectors(this.axis, this.v.normalize())
   }
-  pose(phase: number, stride: number, calling = 0, look = 0, escort = 0, opening = 0, greeting=0, cheer=false, performer=0,gesture=-1) {
+  pose(phase: number, stride: number, calling = 0, look = 0, escort = 0, opening = 0, greeting=0, cheer=false, performer=0,gesture=-1,routine?:import('../shared/stories').Routine, talking = 0) {
+    if (this.mouth) this.mouth.visible=false
+    if (this.lids) this.lids.visible=false
     const wave = Math.sin(phase) * stride,
       armed = !!this.rifle
     this.hips.position.y = 1 - 0.046 * stride * (1 - Math.abs(wave))
@@ -889,9 +924,43 @@ export class StreetPerson {
         wrist.lerp(this.v.set((.42+.092*swing)*d,.612+.038*swing,.26),greeting)
         if(j===1)this.head.rotation.z+=swing*greeting*.096
       }
+      if (talking && !armed && !performer && !calling) {
+        const emphasis=.5+.5*Math.cos(phase*.527+this.id+2.75*j)
+        const amount=talking*(j===this.id%2?.9:.55)
+        this.elbow.lerp(this.v.set(.282*d,.185+.043*emphasis,.107),amount)
+        wrist.lerp(this.v.set(d*(.281-.108*emphasis),.25+.17*emphasis,.368),amount)
+        if(!j){
+          this.torso.rotation.y+=talking*.064*Math.sin(phase*.24)
+          this.torso.rotation.x+=talking*.031*(.5+emphasis)
+          this.head.rotation.z+=talking*.064*Math.sin(phase*.28)
+        }
+      }
       if (opening && j === 0) {
         this.elbow.lerp(this.v.set(-0.26, 0.16, 0.27), opening)
         wrist.lerp(this.v.set(-0.04, 0.19, 0.58), opening)
+      }
+      if(!armed&&!performer){
+        // Keep the hand on the prop while the body and gaze continue to move.
+        if(routine==='photo'){
+          this.elbow.set(d*.262,.306,.202)
+          wrist.set(d*.061,.523+.009*Math.sin(phase*.51),.425)
+          if(!j)this.head.rotation.x+=.095
+        }else if(routine==='check'){
+          this.elbow.set(d*.255,j?.145:.217,.118)
+          wrist.set(j?.045:-.055,.265+j*.03,.302)
+          if(!j)this.head.rotation.x+=.34
+        }else if(routine==='look'){
+          if(!j)this.head.rotation.y+=.425*Math.sin(phase*.32)
+          else {this.elbow.set(.371,.422,.186);wrist.set(.102,.766,.193)}
+        }else if(routine==='flinch'){
+          this.elbow.set(d*.26,.296,.235)
+          wrist.set(d*.156,.533,.37)
+          if(!j){
+            this.torso.rotation.x-=.16
+            this.head.rotation.x+=.19
+            this.hips.position.y-=.064
+          }
+        }
       }
       if(performer===9){
         // Fingertips stay on the fretboard. The other arm strums across the strings.
@@ -918,14 +987,14 @@ export class StreetPerson {
       this.segment(this.arms[j], this.shoulder, this.elbow)
       this.segment(this.sleeves[j], this.elbow, wrist)
       this.hands[j].position.copy(wrist)
-      this.hands[j].rotation.z = armed && !escort ? -0.44 : 0
+      this.hands[j].rotation.z = armed && !escort ? -0.44 : talking && !performer ? -d*.8*talking : 0
     }
     if (this.phone) {
-      this.phone.visible = calling > 0.03
+      this.phone.visible = calling > 0.03 || routine==='photo'
       this.phone.position.copy(this.right)
       this.phone.position.x += 0.035
       this.phone.position.y += 0.034
-      this.phone.rotation.x = -0.24
+      this.phone.rotation.set(routine==='photo'?.06:-.24,routine==='photo'?Math.PI/2:0,routine==='photo'?Math.PI/2:0)
     }
   }
 }

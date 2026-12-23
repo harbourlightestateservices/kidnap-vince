@@ -1,4 +1,4 @@
-import { restrooms } from '../shared/city'
+import { restrooms, shops } from '../shared/city'
 import { Washroom } from './washroom'
 import * as T from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
@@ -11,6 +11,9 @@ import { ModelKit } from './festival/kit'
 import { StreetPerson } from './street-people'
 import { CrewMotion } from './stylist-motion'
 import { venueSet, plaque } from './venueArt'
+import { animateDisplay } from './venue-rooms'
+import { GuestEnvironment } from './venue-entry'
+import { daylightProgress } from './sky'
 import type { Stage } from './stage'
 
 class Companion {
@@ -54,6 +57,8 @@ export class GuestRoom {
   companions = new Map<number, Companion>()
   wash?: Washroom
   attendant?: StreetPerson
+  display?: T.Object3D
+  environment?: GuestEnvironment
   teller?: StreetPerson
   private first = true
   private last = -1
@@ -64,18 +69,39 @@ export class GuestRoom {
       id = placeId
     const light = new T.DirectionalLight(0xffebd7, 2.12)
     light.position.set(4, 7, 6)
-    s.add(new T.HemisphereLight(0xfff8f2, 0xcfb7a6, 1.9), light)
+    const ambient = new T.HemisphereLight(0xfff8f2, 0xcfb7a6, 1.9)
+    s.add(ambient, light)
     s.background = new T.Color(0x20374a)
     if (restrooms.includes(id)) {
       this.wash = new Washroom(k, s, id)
       return
     }
-    venueSet(k, s, id)
+    const venue = venueSet(k, s, id)
+    this.display = venue.getObjectByName('room-motion')
+    const deskLamp = new T.PointLight(0xffd09a, 5.3, 8.6, 2)
+    deskLamp.position.set(-1.82, 2.878, -1.98)
+    s.add(deskLamp)
+    this.environment = new GuestEnvironment(venue, ambient, light, deskLamp)
     const a = (this.attendant = new StreetPerson('walker', (id * 11 + 3) % 8, true))
     a.root.position.set(0, 0, -3.51)
     s.add(a.root)
     const apron = group(a.torso)
-    box(apron, 0x173848, 0, 0.297, 0.163, 0.362, 0.46, 0.061, 1)
+    const store = shops.indexOf(id) % 6
+    box(
+      apron,
+      store === 0 ? 0xe6f1db : store === 1 ? 0x87382f : 0x173848,
+      0,
+      0.297,
+      0.163,
+      0.362,
+      0.46,
+      0.061,
+      1,
+    )
+    if (store === 0) {
+      box(apron, 0x138465, -0.091, 0.398, 0.209, 0.097, 0.032, 0.013)
+      box(apron, 0x138465, -0.091, 0.398, 0.209, 0.032, 0.097, 0.011)
+    }
     box(apron, 0xffcf60, 0.085, 0.44, 0.2, 0.137, 0.069, 0.018)
     const pin = group(apron)
     for (let j of [-1, 1]) line(pin, 0x264859, [j * 0.112, 0.46, 0.163], [j * 0.113, 0.55, -0.047], 0.022)
@@ -92,6 +118,15 @@ export class GuestRoom {
       cam = this.camera,
       ctrl = stage.controls!
     this.last = t
+    animateDisplay(this.display, stage.reduced ? 0 : ts)
+    this.environment?.update(
+      v.x,
+      v.z,
+      daylightProgress(stage.s!.world!),
+      stage.s?.season ?? 0,
+      ts,
+      stage.reduced,
+    )
     if (this.first) this.start = t
     const info = stage.s!.world!.city!.guests!
     cam.aspect = innerWidth / innerHeight

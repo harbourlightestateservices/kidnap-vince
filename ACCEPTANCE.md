@@ -11,6 +11,25 @@ The browser and simulation checks below cover the expanded game. The original ma
 | Court, gym, lounge and restrooms | Wins and losses, 1v1 to 6v6, four exercises and the circuit, four board games, stall access, flushing and cooldowns | Staged positions speed up input checks |
 | Rendering | First-person minigames, third-person golf, camera switches, gallery captures and offline page startup | No physical iOS or Android device testing or on-device memory measurements |
 
+## A night with the crew
+
+These checks use automated players on one Windows PC. Browser dimensions and touch input are emulated. They cannot establish performance on a physical phone or the experience of six friends on different networks.
+
+| Check | Result | How to repeat |
+|---|---|---|
+| Street and shop interactions | Approached Harbour Pharmacy and Bottle Stop by car and on foot. Walked inside, bought supplies, searched for a Sober pill and used it from the hand slot. Checked keyboard and touch at 1180×675, 568×320, 390×844 and 320×568. | `tests/store-browser.mjs` and `tests/store-entrance.test.ts` |
+| City economy | 81 completed simulated nights and 540 competitions with one to six human-controlled seats. Compared ordinary play, food and beer stops. No vehicle reset was needed in the final sweep. | `tests/economy-night.ts` |
+| Loading and recovery | Two clients drove while one withheld receipts for more than four seconds. With receipts enabled the paused player held at most three unprocessed snapshots and caught up on the first new one. | `tests/backlog.mjs` |
+| Graphics endurance | 126 scene visits at phone size with rotation and two forced WebGL context losses. At the same stop in laps two and nine the test found 141 live geometries, 55 textures and 82 listeners. The measured JavaScript heap went from about 28 to 30 MB. | `tests/browser-marathon.mjs` |
+| Saving | Simulated interruption of the primary save, restored a real previous copy and checked the event count, inventory and cash. Also checked that a new pill in hand and taking the pill each trigger an immediate save when the night is safe to save. | `tests/checkpoint-browser.mjs` and `tests/save-safety.test.ts` |
+| Different browsers | Chromium, Firefox and WebKit at mobile dimensions. Rotated and checked camera changes, poker, skating and miniature golf. Also tested Chromium with browser storage disabled. | `tests/cross-engine.mjs` |
+| Controls and presentation | Practised all eleven competitions. Checked original and new event controls, the winners' podium, player pick order, medal standings, the photo assignment and saving pictures to a file. | `tests/contest-browser.mjs`, `tests/podium-browser.mjs`, `tests/album-browser.mjs` and `tests/recap-browser.mjs` |
+
+| Mid-event raids | Interrupted all eleven competitions at 390×844 and 1180×675. All 22 returned to the event with the appropriate camera and time remaining. The fishing crew boarded jet skis, escaped the patrol and resumed on deck. | `tests/interrupt-browser.mjs` |
+| Chase camera | Staged the same road pursuit with six rendering clients on one machine and measured the interval between frames. The longest pause at the SWAT transition fell from roughly 30 seconds to 558 ms in this run. | `tests/chase-server.ts` and `tests/crew-night-browser.mjs` in pursuit mode |
+| Full night on loopback | Six independent network clients finished eleven events with seven raids, 1,718 skipped movement inputs and 133 host checkpoints. All agreed on the rankings. Five characters got home. | `tests/shared-night.mjs` with `NIGHT=11` |
+| Offline play | Loaded the single-file game from disk and the installed site in Chromium, then played with network access disabled. | `tests/offline-browser.mjs` |
+
 ## Earlier first-person acceptance matrix
 
 This section records the earlier playable simulator. The previous build used staged cameras and timed button prompts. Its older regression tests exercise some shared rules, but they do not establish that a physical activity works.

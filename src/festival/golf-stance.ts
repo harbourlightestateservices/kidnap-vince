@@ -6,6 +6,7 @@ import {
   type Course,
   type GolfBall,
   type Point,
+  type Spin,
 } from '../../shared/festival/golf'
 
 const clamp = T.MathUtils.clamp
@@ -27,6 +28,7 @@ interface Stance {
   angle: number
   power: number
   attempted: number
+  spin?: Spin
 }
 
 // Aim along the target line above the player’s trailing shoulder. On phones
@@ -173,9 +175,17 @@ export class PuttingEyes {
         : drive * (1 - (1 - finish) ** 2)
     // Let the putter finish in the player's hands, then settle at address.
     const settle = live ? 1 - ease((swing - 560) / 660) : 1
-    this.pivot.rotation.set(arc * settle, 0, 0)
+    // An offset strike changes the contact patch, leaving the ball and
+    // launch bearing fixed. Account for the mirrored club beside a rail.
+    const offset = -0.085 * (o.spin ?? 0)
+    this.pivot.position.x = this.side * offset
+    this.pivot.rotation.set(arc * settle, 0.49 * this.side * offset, 0)
     const trail = 0.33 - 1.24 * Math.sin(this.pivot.rotation.x)
-    this.shadow.position.set(this.origin.x - sn * trail, this.origin.y + 0.042, this.origin.z + cs * trail)
+    this.shadow.position.set(
+      this.origin.x - sn * trail + cs * offset,
+      this.origin.y + 0.042,
+      this.origin.z + cs * trail + sn * offset,
+    )
     this.shadow.position.y = height(c, -this.shadow.position.z) + 0.042
     this.shadow.scale.setScalar(1)
     this.shadow.rotation.copy(this.club.rotation)

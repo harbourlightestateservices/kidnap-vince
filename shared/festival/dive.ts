@@ -27,6 +27,8 @@ export interface Diver {
   when: number
   passed: number
   locked: boolean
+  braking?: boolean
+  skim?: number
   aim?: { x: number; z: number; until: number }
 }
 export interface DiveState {
@@ -36,6 +38,8 @@ export interface DiveState {
   outs: number
   winner: number
   won: number
+  /** Match milliseconds since the canopy opened. The flight is already won. */
+  flare?: number
 }
 const { round, min, max, hypot, cos, sin, exp } = Math
 const fixed = (v: number) => round(v * 1000) / 1000
@@ -48,7 +52,21 @@ const formation = [
   [3.481, -1.525],
   [0, -3.643],
 ]
-export const readyAt = (p: Diver, edge: number) => p.roll + recharge - 280 * edge
+export const flareOpen = 2110,
+  flareTarget = 3260,
+  flareTolerance = 235,
+  flareClose = 3790
+export const landingCall = (at?: number) =>
+  at === undefined
+    ? 'Chute open'
+    : Math.abs(at - flareTarget) <= flareTolerance
+      ? 'Soft landing'
+      : at < flareTarget
+        ? 'Early flare'
+        : 'Late flare'
+export const skimCredit = 820
+export const readyAt = (p: Diver, edge: number) =>
+  p.roll + recharge - 280 * edge - (p.skim !== undefined && p.skim > p.roll ? skimCredit : 0)
 const draw = (seed: number, i: number) => ((seed % 6) + (seed % 7 < 3 ? 5 : 1) * i) % 6
 
 // Each bot looks for a nearby clear pocket, then flies into it under the
@@ -95,6 +113,74 @@ function pilot(d: DiveState, p: Diver, a: Entrant, m: Match, w: Wave, t: number)
   return [(destX - p.x) / scale, (destZ - p.z) / scale]
 }
 
+// Use the same drag and bounded turn in the radar forecast and live flight.
+// Short steps preserve a 540 ms roll even across a delayed network tick.
+function steer(
+  p: Diver,
+  dx: number,
+  dz: number,
+  start: number,
+  end: number,
+  seat: number,
+  edge: number,
+  impairment: number,
+  brake: boolean,
+) {
+  const amount = max(1, hypot(dx, dz))
+  for (let from = start; from < end;) {
+    const t = min(from + 20, end),
+      dt = (t - from) * 0.001
+    from = t
+    const phase = (t - p.roll) / rollTime
+    const boosting = phase >= 0 && phase <= 1
+    const boost = boosting ? 1.56 * sin(Math.PI * phase) : 0
+    const braking = brake && !boosting
+    if (braking) p.braking = true
+    else if (p.braking) delete p.braking
+    const speed = ((5.731 - 0.68 * impairment + 0.253 * edge) * (braking ? 0.41 : 1 + boost)) / amount
+    const wind = 0.66 * impairment
+    const x = speed * dx + sin(0.00227 * t + seat) * wind,
+      z = speed * dz + cos(0.00278 * t + seat) * wind
+    const drag = (braking ? 21.5 : 12.65) - 2.3 * impairment,
+      damp = 1 - exp(-dt * drag)
+    p.x += x * dt + ((p.vx - x) * damp) / drag
+    p.z += z * dt + ((p.vz - z) * damp) / drag
+    p.vx += (x - p.vx) * damp
+    p.vz += (z - p.vz) * damp
+    const r = hypot(p.x, p.z)
+    if (r > airRadius) {
+      const ux = p.x / r,
+        uz = p.z / r
+      const outward = max(0, p.vx * ux + p.vz * uz)
+      p.x = ux * airRadius
+      p.z = uz * airRadius
+      p.vx -= outward * ux
+      p.vz -= outward * uz
+    }
+  }
+  p.x = fixed(p.x)
+  p.z = fixed(p.z)
+  p.vx = fixed(p.vx)
+  p.vz = fixed(p.vz)
+}
+
+export function projectDiver(
+  p: Diver,
+  dx: number,
+  dz: number,
+  t: number,
+  ms: number,
+  edge = 0,
+  impairment = 0,
+  brake = false,
+  seat = 0,
+) {
+  const copy = { ...p }
+  const length = max(1, hypot(dx, dz))
+  steer(copy, dx / length, dz / length, t, t + min(ms, 1000), seat, edge, impairment, brake)
+  return copy
+}
+
 function advance(d: DiveState, m: Match, w: Wave, start: number, t: number) {
   if (t <= start) return
   const dt = (t - max(start, steerAt)) * 0.001
@@ -109,7 +195,8 @@ function advance(d: DiveState, m: Match, w: Wave, start: number, t: number) {
     if (dt <= 0) continue
     let dx = 0,
       dz = 0
-    if (p.aim && (a.locked || a.bot || a.pad.go || a.pad.steer || p.aim.until <= t)) delete p.aim
+    if (p.aim && (a.locked || a.bot || a.pad.hold || a.pad.go || a.pad.steer || p.aim.until <= t))
+      delete p.aim
     if (!a.locked) {
       if (a.bot) [dx, dz] = pilot(d, p, a, m, w, t)
       else if (p.aim) {
@@ -127,42 +214,17 @@ function advance(d: DiveState, m: Match, w: Wave, start: number, t: number) {
         dz = -clamp(a.pad.go)
       }
     }
-    const amount = max(1, hypot(dx, dz))
-    const phase = (t - p.roll) / rollTime
-    const boost = phase >= 0 && phase <= 1 ? 1.56 * sin(Math.PI * phase) : 0
-    const speed = ((5.731 - 0.68 * a.impairment + 0.253 * a.edge) * (1 + boost)) / amount
-    const wind = 0.66 * a.impairment
-    const x = speed * dx + sin(0.00227 * t + a.i) * wind,
-      z = speed * dz + cos(0.00278 * t + a.i) * wind
-    // Exponential drag with integrated displacement avoids a different turn
-    // radius on a long 80 ms tick and four short 20 ms ticks.
-    const drag = 12.65 - 2.3 * a.impairment,
-      damp = 1 - exp(-dt * drag)
-    p.x += x * dt + ((p.vx - x) * damp) / drag
-    p.z += z * dt + ((p.vz - z) * damp) / drag
-    p.vx += (x - p.vx) * damp
-    p.vz += (z - p.vz) * damp
-    const r = hypot(p.x, p.z)
-    if (r > airRadius) {
-      const ux = p.x / r,
-        uz = p.z / r
-      const outward = max(0, p.vx * ux + p.vz * uz)
-      p.x = ux * airRadius
-      p.z = uz * airRadius
-      p.vx -= outward * ux
-      p.vz -= outward * uz
-    }
-    p.x = fixed(p.x)
-    p.z = fixed(p.z)
-    p.vx = fixed(p.vx)
-    p.vz = fixed(p.vz)
+    steer(p, dx, dz, max(start, steerAt), t, a.i, a.edge, a.impairment, !a.locked && !a.bot && !!a.pad.hold)
   }
 }
 
 function openChute(d: DiveState, i: number, time: number) {
   d.winner = i
   d.won = round(time)
+  delete d.flare
   const p = d.crew[i]
+  delete p.aim
+  delete p.braking
   p.out = p.when = p.vx = p.vz = 0
 }
 function contenders(d: DiveState, m: Match) {
@@ -199,7 +261,16 @@ function strike(d: DiveState, m: Match, w: Wave) {
         p.when = w.at
         remaining--
       }
-    } else p.passed++
+    } else {
+      p.passed++
+      if (w.kind !== 'eye' && space > 0 && space <= 0.43 && w.at > p.roll && w.at - p.roll <= rollTime)
+        p.skim = w.at
+    }
+    if (p.out) {
+      delete p.aim
+      delete p.braking
+      delete p.skim
+    }
   }
   d.wave++
   finishIfAlone(d, m, w.at)
@@ -238,12 +309,19 @@ const dive: Competition<DiveState> = {
       a.locked ||
       a.bot ||
       p.out ||
-      d.winner >= 0 ||
+      !Number.isFinite(m.elapsed) ||
       m.elapsed < 0 ||
       m.elapsed >= m.duration
     )
       return
-    if (cmd === 'jump' && p.jump < 0 && m.elapsed <= leapBy) p.jump = round(m.elapsed)
+    if (d.winner >= 0) {
+      const age = m.elapsed - d.won
+      if (d.winner === i && cmd === 'flare' && age >= flareOpen && age <= flareClose && d.flare === undefined)
+        d.flare = round(age)
+      return
+    }
+    if (cmd === 'stop') delete p.aim
+    else if (cmd === 'jump' && p.jump < 0 && m.elapsed <= leapBy) p.jump = round(m.elapsed)
     else if (cmd === 'roll' && p.jump >= 0 && m.elapsed >= steerAt && m.elapsed >= readyAt(p, a.edge))
       p.roll = round(m.elapsed)
     else if (m.elapsed >= steerAt && p.jump >= 0) {
@@ -256,7 +334,7 @@ const dive: Competition<DiveState> = {
   },
   tick(d, m, dt) {
     const t = m.elapsed
-    if (t < 0 || dt <= 0) return
+    if (!Number.isFinite(t) || !Number.isFinite(dt) || t < 0 || dt <= 0) return
     if (!m.people.some((a) => a.active)) return true
     let start = t - dt * 1000
     if (d.winner < 0) {
@@ -270,6 +348,12 @@ const dive: Competition<DiveState> = {
       }
     }
     finishIfAlone(d, m, t)
+    if (d.winner >= 0 && d.flare === undefined) {
+      const a = m.people[d.winner],
+        age = t - d.won
+      const goal = round(flareTarget + (sample(d.seed, d.winner, 190) * 2 - 1) * (525 - 160 * m.difficulty))
+      if (a.bot && !a.locked && age >= goal && age <= flareClose) d.flare = goal
+    }
     return t >= m.duration || (d.winner >= 0 && t >= d.won + deployment)
   },
   rank(d, m) {
@@ -295,12 +379,15 @@ const dive: Competition<DiveState> = {
         perfect: i === d.winner && p.hit < 0,
         detail:
           i === d.winner
-            ? 'Chute open · ' + p.passed + ' clear'
+            ? landingCall(d.flare) + ' · ' + p.passed + ' clear'
             : p.out
               ? 'Out #' + p.out + ' · ' + (p.when / 1000).toFixed(1) + ' s'
               : p.passed + ' clear',
       }
     })
+  },
+  view(d, me) {
+    return { ...d, crew: d.crew.map((p, i) => ({ ...p, aim: i === me && p.aim ? { ...p.aim } : undefined })) }
   },
 }
 export default dive

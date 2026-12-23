@@ -341,3 +341,183 @@ it('can push up a steep bank from rest or roll back down when coasting', () => {
     expect(go ? p.z < 3.44 : p.z > 3.44).toBe(true)
   }
 })
+
+it('accelerates during a planted push and stops kicking when the rider coasts or loads up', () => {
+  const { p, a, run, act } = park()
+  Object.assign(p, { x: 10, z: 60, speed: 4, y: 0 })
+  a.pad.go = 1
+  run(80)
+  const windup = p.speed
+  run(230)
+  const kick = p.speed - windup
+  run(230)
+  expect(kick).toBeGreaterThan(1.6)
+  expect(p.speed - kick - windup).toBeLessThan(0.24)
+  a.pad.go = 0
+  run(900)
+  const coast = p.speed
+  act('load')
+  run(300)
+  a.pad.go = 1
+  run(900)
+  expect(p.speed).toBeLessThan(coast)
+})
+
+it.each([10, 40, 75])('rewards a timed pump through the halfpipe transition, %i ms', (dt) => {
+  const heights = [false, true].map((timed) => {
+    const { a, p, run } = park(3, dt)
+    // Enter the bottom from the same wall with the same momentum.
+    Object.assign(p, { z: -13.9, speed: 10 })
+    p.y = groundAt(p.x, p.z).h
+    a.pad.go = 1
+    run(80)
+    if (timed) a.pad.go = 0
+    run(120)
+    a.pad.go = 1
+    let height = 0
+    for (let n = 0; n < 72; n++) {
+      run(20)
+      height = Math.max(p.y, height)
+    }
+    expect(p.bails).toBe(0)
+    return height
+  })
+  expect(heights[1]).toBeGreaterThan(heights[0] + 0.12)
+})
+
+it('pays for pulling out of a grab before touchdown and absorbs a heavy landing', () => {
+  const attempt = (release: boolean) => {
+    const { p, a, run, act } = park()
+    Object.assign(p, { x: 10, z: 60, y: 0 })
+    act('load')
+    run(540)
+    act('pop:kick')
+    a.pad.hold = true
+    run(681)
+    if (release) a.pad.hold = false
+    run(231)
+    expect(p.bails).toBe(0)
+    expect(p.reason).toContain('Indy')
+    return p
+  }
+  const held = attempt(false)
+  const released = attempt(true)
+  expect(released.points).toBeGreaterThan(held.points)
+  expect(released.speed).toBeGreaterThan(held.speed)
+})
+
+it('keeps a committed rail stance until the pop and releases the locked leg when airborne', () => {
+  const { p, a, run, act } = park(2)
+  a.pad.go = 1
+  act('load')
+  run(800)
+  act('pop:pop')
+  a.pad.hold = true
+  run(780)
+  expect(p.style).toBe('Nosegrind')
+  expect(p.grind).toBeGreaterThanOrEqual(0)
+  a.pad.hold = false
+  run(72)
+  act('pop:heel')
+  expect(p.air).toBe(true)
+  expect(p.pitch).toBeLessThan(-0.18)
+  run(240)
+  expect(p.pitch).toBeGreaterThan(0)
+  run(670)
+  expect(p.bails).toBe(0)
+})
+
+it('drops invalid controller axes before they can corrupt shared rider snapshots', () => {
+  const { p, a, run } = park()
+  a.pad.go = Infinity
+  a.pad.steer = NaN
+  run(120)
+  expect(Number.isFinite(p.x + p.z + p.y + p.yaw + p.speed)).toBe(true)
+  expect(p.speed).toBeLessThan(6.4)
+})
+
+it('buffers a single late flick for the next pop and allows an interruption to discard it', () => {
+  for (const interrupt of [false, true]) {
+    const { p, a, run, act } = park()
+    Object.assign(p, { x: 10, z: 60, y: 0 })
+    act('pop:kick')
+    run(550)
+    act('pop:shove')
+    act('pop:laser')
+    expect(p.move).toBe('kick')
+    a.locked = interrupt
+    run(224)
+    expect(p.air).toBe(!interrupt)
+    expect(p.move).toBe(interrupt ? 'kick' : 'shove')
+    a.locked = false
+    run(760)
+    expect(p.tricks).toBe(interrupt ? 1 : 2)
+    expect(p.bails).toBe(0)
+  }
+})
+
+it('rolls out after a boardslide without snapping from sideways to straight', () => {
+  const { p, a, run, act } = park(2)
+  a.pad.go = 1
+  act('load')
+  run(800)
+  act('pop:pop')
+  run(620)
+  a.pad.steer = 1
+  run(160)
+  expect(p.style).toBe('Boardslide')
+  a.pad.steer = 0
+  run(145)
+  act('pop:pop')
+  expect(Math.abs(p.exit)).toBeGreaterThan(1.25)
+  run(240)
+  expect(Math.abs(p.exit)).toBeLessThan(0.075)
+})
+
+it('blends out angular momentum after releasing a spin and can still catch a 180', () => {
+  const { p, a, run, act } = park()
+  Object.assign(p, { x: 10, z: 60, y: 0 })
+  act('load')
+  run(541)
+  act('pop:kick')
+  a.pad.steer = 1
+  run(401)
+  const before = p.spin
+  a.pad.steer = 0
+  run(42)
+  expect(p.spin).toBeGreaterThan(before + 0.121)
+  run(510)
+  expect(p.stance).toBe(-1)
+  expect(p.bails).toBe(0)
+})
+
+it('pays more for a stable grind than the same distance hanging off the edge', () => {
+  const bank = (lean: number) => {
+    const { p, a, run, act } = park(2)
+    a.pad.go = 1
+    act('load')
+    run(800)
+    act('pop:shove')
+    run(782)
+    a.pad.steer = lean
+    run(269)
+    expect(p.style).toBe('50-50')
+    act('pop:heel')
+    expect(p.bails).toBe(0)
+    return p.bank
+  }
+  expect(bank(0)).toBeGreaterThan(bank(1))
+})
+
+it('gives remote skaters a detached view of the current line and buffered input', () => {
+  const { p, d, run, act } = park()
+  Object.assign(p, { x: 10, z: 60, y: 0 })
+  act('pop:kick')
+  run(550)
+  act('pop:shove')
+  const remote = skate.view?.(d, 2) ?? d
+  remote.riders[0].past.push('Late flip')
+  remote.riders[0].buffer!.nose = true
+  expect(p.past).toEqual([])
+  expect(p.buffer?.nose).toBe(false)
+})

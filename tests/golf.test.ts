@@ -45,6 +45,71 @@ function setup(count = 1, seed = 37, skill = 1) {
 const sober = { edge: 0, impairment: 0 }
 
 describe('Mini Golf Quest', () => {
+  it('draws mirror-image curved putts with an identical straight default and quantized moves', () => {
+    const { d } = setup()
+    const line = (spin: -1 | 0 | 1) => preview(courses[0], [0, 1.13], 0, 0.34, 0, sober, true, spin)
+    expect(line(0)).toEqual(preview(courses[0], [0, 1.13], 0, 0.34, 0, sober))
+    const left = line(-1),
+      right = line(1)
+    expect(left.end[0]).toBeLessThan(-0.38)
+    expect(right.end[0]).toBeCloseTo(-left.end[0], 6)
+    expect(right.end[1]).toBeCloseTo(left.end[1], 6)
+    expect(right.end[1]).toBeLessThan(line(0).end[1])
+    expect(putt(d, 0, 0, 0.34)).toBe('putt 0 0 0 340')
+    expect(putt(d, 0, 0, 0.34, -1)).toBe('putt 0 0 0 340 -1')
+  })
+
+  it('rejects invalid spin, spends it through cushions and matches a restored shot', () => {
+    const { d, m, replay, tick } = setup(2)
+    for (const spin of ['3', '-2', '1.7', '0', ' 1', 'left', '1 1'])
+      golf.act(d, m, 0, 'putt 0 0 10900 460 ' + spin)
+    expect(d.balls[0].shots).toBe(0)
+    const at: Point = [d.balls[0].x, d.balls[0].y]
+    const bank = preview(courses[0], at, 1.09, 0.46, 0, sober, true, -1)
+    expect(bank.banks).toBeGreaterThan(0)
+    golf.act(d, m, 0, putt(d, 0, 1.09, 0.46, -1))
+    expect(d.balls[0].shots).toBe(1)
+    tick(115)
+    const copy = replay()
+    for (let i = 0; moving(copy.balls[0]) && i < 120; i++) tick([50, 38, 76][i % 3])
+    expect(copy.balls[0].x).toBeCloseTo(bank.end[0], 5)
+    expect(copy.balls[0].y).toBeCloseTo(bank.end[1], 5)
+    expect(copy.balls[0].spin).toBeUndefined()
+    expect(copy.balls[0].banks).toBe(bank.banks)
+  })
+
+  it('a skimming shot skips the lip while a centre putt at the same speed drops', () => {
+    const puttFrom = (x: number) => preview(courses[0], [x, 10.1], 0, 0.196, 0, sober)
+    expect(puttFrom(0).result).toBe('cup')
+    const graze = puttFrom(0.475)
+    expect(graze.hit).toBe('lip')
+    expect(graze.result).toBe('rest')
+    expect(graze.end[0]).toBeGreaterThan(0.5)
+    expect(puttFrom(-0.475).end[0]).toBeCloseTo(-graze.end[0], 5)
+    expect(preview(courses[0], [0.475, 10.1], 0, 0.125, 0, sober).result).toBe('cup')
+  })
+
+  it('timestamps the cup on the physics slice for fair tie breaks across network rates', () => {
+    const result = (ms: number) => {
+      const { d, fire, tick } = setup()
+      fire()
+      while (moving(d.balls[0])) tick(ms)
+      return [d.balls[0].ms, d.balls[0].hitAt]
+    }
+    expect(result(83)).toEqual(result(17))
+    expect(result(50)).toEqual(result(10))
+  })
+
+  it('detaches drop locations and scorecards in a spectator snapshot', () => {
+    const { d } = setup()
+    d.balls[0].spray = [1, 2]
+    const b = golf.view!(d, -1).balls[0]
+    b.card.push(7)
+    b.spray![1] = -25
+    expect(d.balls[0].card).toEqual([])
+    expect(d.balls[0].spray).toEqual([1, 2])
+  })
+
   it('provides nine different playable greens with distinct fairways', () => {
     expect(courses).toHaveLength(9)
     expect(new Set(courses.map((c) => c.name)).size).toBe(9)

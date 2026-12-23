@@ -3,9 +3,9 @@ import { Game } from '../server/game'
 import { names } from '../shared/data'
 import { atPlaza } from './plaza'
 
-function setup() {
+function setup(seats = [0, 1, 5]) {
   const g = new Game(123)
-  for (const id of [0, 1, 5]) g.join(names[id], names[id])
+  for (const id of seats) g.join(names[id], names[id])
   g.input(names[5], { type: 'claim', value: names[5] })
   g.setup()
   g.open()
@@ -79,6 +79,138 @@ it('holds SWAT custody pending, rewards an escape with heat and makes a second a
   tick(4700)
   expect(g.s.players[0].caught).toBe('road')
 })
+it.each([-1, 1, 5])('keeps six simultaneous SWAT rings separate when seat %i skips its taps', (skip) => {
+  const { t, w, g, tick, use } = setup([0, 1, 2, 3, 4, 5])
+  t.raid.begin()
+  w.people.forEach((_, i) => t.raid.capture(i, 'road'))
+  expect(new Set(w.people.map((p) => p.ring?.id)).size).toBe(6)
+  // Each connection has its own delay. A repeated tap arriving after the
+  // next sweep is visible must stay attached to the previous sweep.
+  const delays = [0, 35, 67, 99, 140, 180]
+  const taps = new Set<string>()
+  for (let step = 0; step < 140; ++step) {
+    tick(40)
+    w.people.forEach((p, i) => {
+      const r = p.ring
+      if (!r || i === skip || g.now < r.center + delays[i]) return
+      const cmd = 'ring:' + r.id + ':' + r.turn
+      const at = r.center
+      use(i, cmd, false, at)
+      use(i, cmd, false, at)
+      taps.add(cmd)
+    })
+  }
+  expect(taps.size).toBe((skip < 0 ? 6 : 5) * 3)
+  for (const [i, p] of w.people.entries()) {
+    expect(p.ring).toBeUndefined()
+    expect(g.s.players[i].caught === 'road').toBe(i === skip)
+    if (i !== skip) expect(p.visibility).toBeGreaterThanOrEqual(2)
+  }
+})
+
+it('reads queued presses for the interrupted sweep before counting misses after a host stall', () => {
+  const { t, w, g, tick, use } = setup([0, 1, 2, 3, 4, 5])
+  t.raid.begin()
+  w.people.forEach((_, i) => t.raid.capture(i, 'road'))
+  const assigned = w.people.map(p => ({ ...p.ring! }))
+  tick(Math.min(...assigned.map(a => a.center)) - 200)
+  t.rings.beforeFrame(g.now + 1512)
+  tick(1512)
+  for (const [i, r] of assigned.entries()) {
+    expect(w.people[i].ring?.turn).toBe(0)
+    if (i === 4) continue
+    const cmd = 'ring:' + r.id + ':0'
+    use(i, cmd, false, i === 3 ? r.center + r.half + 1 : r.center)
+    use(i, cmd, false, r.center)
+    expect(w.people[i].ring?.turn).toBe(1)
+    expect(w.people[i].ring?.hits).toBe(i === 3 ? 0 : 1)
+  }
+  tick(300)
+  expect(w.people[4].ring?.misses).toBe(1)
+  use(4, 'ring:' + assigned[4].id + ':0', false, assigned[4].center)
+  expect(w.people[4].ring?.hits).toBe(0)
+})
+it('protects a spoken reply in transit and never grants an automatic hit', () => {
+  const { t, w, g, tick, use } = setup()
+  tick(40)
+  const p = w.people[0]
+  Object.assign(p.phone!, {state: 'call', due: g.now + 3000})
+  use(0, 'answer')
+  const r = p.phone!.talk!.ring!
+  tick(r.center - g.now - 250)
+  t.rings.beforeFrame(g.now + 1480)
+  tick(1480)
+  expect(p.phone?.talk?.hits).toBe(0)
+  expect(p.phone?.talk?.misses).toBe(0)
+  use(0, 'say:' + r.id + ':' + r.turn, false, r.center + r.half - 1)
+  expect(p.phone?.talk?.hits).toBe(1)
+})
+it('keeps old commands expired without a real host delay', () => {
+  const { t, w, g, tick, use } = setup()
+  t.raid.begin()
+  t.raid.capture(0, 'road')
+  const r = { ...w.people[0].ring! }
+  while (g.now < r.center + r.half + 220) {
+    t.rings.beforeFrame(g.now + 40)
+    tick(40)
+  }
+  use(0, 'ring:' + r.id + ':0', false, r.center)
+  expect(w.people[0].ring?.hits).toBe(0)
+  expect(w.people[0].ring?.misses).toBe(1)
+})
+it('re-presents a target when frame receipts drop out across the entire green zone, at most twice', () => {
+  const { t, w, g, tick, use } = setup()
+  t.raid.begin()
+  t.raid.capture(0, 'road')
+  const r = w.people[0].ring!
+  const original = { ...r }
+  for (let n = 0; n < 2; ++n) {
+    t.rings.received(0)
+    tick(r.center + r.half + 230 - g.now)
+    expect(r.last).toBe('retry')
+    expect(r.hits + r.misses).toBe(0)
+    expect(r.turn).toBe(n + 1)
+    expect(r.half).toBe(original.half)
+  }
+  use(0, 'ring:' + r.id + ':0', false, original.center)
+  expect(r.hits).toBe(0)
+  tick(4000)
+  expect(g.s.players[0].caught).toBe('road')
+})
+
+it('counts misses normally on a healthy link and never replays a mistimed tap', () => {
+  const { t, w, g, tick, use } = setup()
+  t.raid.begin()
+  t.raid.capture(0, 'road')
+  const r = w.people[0].ring!
+  t.rings.received(0)
+  tick(r.center - g.now)
+  t.rings.received(0)
+  tick(r.half + 230)
+  expect(r.misses).toBe(1)
+  tick(310)
+  use(0, 'ring:' + r.id + ':' + r.turn)
+  tick(80)
+  expect(g.s.players[0].caught).toBe('road')
+})
+
+it('accepts a queued hit after consecutive blocked ticks before they overtake each other', () => {
+  const { t, w, g, tick, use } = setup()
+  t.raid.begin()
+  t.raid.capture(0, 'road')
+  const r = w.people[0].ring!
+  t.rings.received(0)
+  const center = r.center
+  tick(center - 120 - g.now)
+  for (const delta of [800, 470, 390]) {
+    t.rings.beforeFrame(g.now + delta)
+    tick(delta)
+  }
+  use(0, 'ring:' + r.id + ':0', false, center + 16)
+  expect(r.hits).toBe(1)
+  expect(r.misses).toBe(0)
+})
+
 it('takes only an active unnamed NPC, preserves host and reconnect, rejects competing claims', () => {
   const { t, w, g } = setup()
   t.outing.lose(0, 'SWAT')

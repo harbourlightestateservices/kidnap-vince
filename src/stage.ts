@@ -3,7 +3,10 @@ import {renderRoom} from './interior'
 import { inFestival, renderFestival } from './festival'
 import { invalidateStylist, renderStylist } from './stylist'
 import { FrameBudget, renderScale } from './stage-performance'
+import { controlRing } from '../shared/struggle'
 import { StreetPerson } from './street-people'
+import { Winners } from './winners'
+import { crewPhoto } from './crew-photo'
 import { Simulator } from './world'
 import type { Controls } from './drive'
 import * as T from 'three'
@@ -31,6 +34,21 @@ export const missing: string[] = []
 export class Stage {
   controls?: Controls
   first?: Simulator
+  private winners?: Winners
+  private queued = false
+  private prepareCity() {
+    if (this.queued || this.first || !this.gl.extensions.has('KHR_parallel_shader_compile')) return
+    this.queued = true
+    const warm = () => {
+      this.queued = false
+      if (this.first || this.s?.phase !== 'LOBBY' || this.contextLost || document.hidden) return
+      this.first = new Simulator(this)
+      // A driver may start immediately. Drawing never waits on this promise.
+      this.first.prepare(this.s.season).catch((error) => console.warn('City warm-up', error))
+    }
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(warm, {timeout: 850})
+    else window.setTimeout(warm, 90)
+  }
   scene = new T.Scene()
   daylight?: T.CanvasTexture
   cam = new T.PerspectiveCamera(32, 1, 0.035, 78)
@@ -53,7 +71,6 @@ export class Stage {
   townKey = ''
   props = group(this.scene)
   phone = group(this.scene)
-  lastPhoto = ''
   software = false
   painted = ''
   low = false
@@ -216,7 +233,7 @@ export class Stage {
     this.rim.intensity = bed ? 0.68 : wed ? 1.92 : 1.51
     this.scene.fog = bed
       ? null
-      : new T.FogExp2(evening ? 0xffb085 : wed ? 0xffefd2 : 0xc2e4f4, wed ? 0.038 : 0.031)
+      : new T.FogExp2(evening ? 0xffb085 : wed ? 0xffefd2 : 0xc2e4f4, wed ? 0.011 : 0.031)
     this.setTown.visible = !bed && !wed && ph !== 'LOBBY'
     const location =
       ph === 'REVEAL' || ph === 'VOTE' || (ph === 'ENCOUNTER' && s?.lastPhase === 'REVEAL') ? s?.scene : 0
@@ -280,7 +297,11 @@ export class Stage {
     const active = this.controls && s?.world && (s.phase === 'WORLD' || s.phase === 'DRAFT')
     const scene = active ? (inFestival(s) ? s.world!.festival!.kind : 'city') : ''
     const scale = this.budget.scale
-    if (!this.budget.due(ts, scene, this.low || this.software || this.reduced)) return
+    // The pointer and controls have their own full-speed clocks. Leave
+    // headroom for them when a software or overloaded GPU is drawing the city.
+    const dial = (this.software || this.budget.economy) && s?.phase === 'WORLD' &&
+      !!this.controls && !!controlRing(s.world, this.controls.me)
+    if (!this.budget.due(ts, scene, this.low || this.software || this.reduced, dial)) return
     if (this.resizePending || scale !== this.budget.scale) this.fitCanvas()
     const drawingScale = this.budget.scale
     const start = performance.now()
@@ -302,12 +323,19 @@ export class Stage {
       wide = this.cam.aspect
     if (renderFestival(this, ts, portraits)) return
     if (renderRoom(this,ts))return
+    if (ph==='WORLD' && s?.world?.step==='places' && s.order.length) {
+      this.first?.exit()
+      this.winners ??= new Winners()
+      this.winners.draw(this)
+      return
+    }
     if (s?.world && (ph === 'WORLD' || ph === 'DRAFT') && this.controls) {
       this.first ??= new Simulator(this)
       this.first.frame(s, this.controls, ts)
       return
     }
     this.first?.exit()
+    if (ph === 'LOBBY') this.prepareCity()
     if (renderStylist(this, t, portraits)) return
     const token = [
       s?.players.map((p) => p.style).join(','),
@@ -373,12 +401,11 @@ export class Stage {
       y = small ? 1.437 : 1.034
       pan = small ? 0.139 : 0
     } else if (end) {
-      z = Math.max(8.58, 9.92 / wide)
-      y = 1.68
-      if (ph === 'RECAP' && !small) {
-        x = -1.54
-        z = Math.max(z, 14.4 / wide)
-      }
+      z = Math.max(7.7, 8.92 / wide)
+      y = 1.55
+      // Keep the group behind the final report without stranding a guest
+      // at the edge of the display.
+      if (ph === 'RECAP') z = Math.max(12, 15 / wide)
     } else if (travelling) {
       z = Math.max(5.68, 8.64 / wide)
       y = 1.375
@@ -497,22 +524,13 @@ export class Stage {
         outfit = 1
         visible = show.includes(n)
         const slot = show.indexOf(n)
-        ax = (slot - (show.length - 1) * 0.5) * 0.717
+        ax = (slot - (show.length - 1) * 0.5) * 0.773
         az = n === 'Vince' ? 0.211 : -0.06 - 0.096 * Math.abs(ax) + 0.062 * Math.sin(slot * 3)
         ay = 0.006
         turn = -0.167 * ax
-        mode = n === 'Vince' ? 'wave' : 'idle'
-        // Keep earned party details below the faces for the formal photo.
-        const gagSlots = show
-          .filter((name) =>
-            s?.players
-              .find((p) => p.id === name)
-              ?.gear.some((id) => ['hands', 'waist', 'feet'].includes(wear[id]?.slot)),
-          )
-          .slice(0, 2)
-        gear = gagSlots.includes(n)
-          ? gear.filter((id) => ['hands', 'waist', 'feet'].includes(wear[id]?.slot)).slice(-1)
-          : []
+        mode = 'idle'
+        // Change for the ceremony. Prizes stay with the player for the next scene.
+        gear = []
       } else if (ph === 'VOTE') {
         visible = n === 'Vince'
         mode = 'wave'
@@ -590,15 +608,23 @@ export class Stage {
       if (!visible) continue
       a.root.position.set(ax, ay, az)
       a.root.rotation.set(0, turn, 0)
-      a.fit(gear, outfit, p?.style)
+      a.fit(gear, outfit, p?.style, !!end)
       a.animate(ph === 'CAUGHT' ? 0 : t, mode, latest && latest.key === 0 ? 1 : latest?.key === 2 ? -1 : 0)
+      if (end) a.photo(t, this.reduced)
     }
     cam.position.set(x, y + (ph === 'MORNING' || ph === 'BEDROOM' ? 1.124 : 0.081), z)
     cam.lookAt(x, y, 0)
     cam.setViewOffset(innerWidth, innerHeight, 0, innerHeight * pan, innerWidth, innerHeight)
     this.gl.render(this.scene, cam)
-    if ((menu || ph === 'WEDDING' || ph === 'MORNING') && ph !== this.lastPhoto) {
-      this.lastPhoto = ph
+    if (menu || end) {
+      const key = menu ? 'before' : 'after'
+      if (photos[key]) return
+      const high = crewPhoto(this.gl, this.scene, this.actors, menu)
+      if (high) {
+        photos[key] = high
+        if (ph === 'RECAP') this.refresh()
+        return
+      }
       const photo = document.createElement('canvas')
       photo.width = 1248
       photo.height = 644
@@ -615,7 +641,8 @@ export class Stage {
       else if (small && menu)
         ctx.drawImage(this.canvas, 0, h * 0.235, w, w / ratio, 0, 0, photo.width, photo.height)
       else ctx.drawImage(this.canvas, (w - sw) * 0.5, (h - sh) * 0.5, sw, sh, 0, 0, photo.width, photo.height)
-      photos[menu ? 'before' : 'after'] = photo.toDataURL('image/webp', 0.9)
+      photos[key] = photo.toDataURL('image/webp', 0.9)
+      if (ph === 'RECAP') this.refresh()
     }
   }
 }

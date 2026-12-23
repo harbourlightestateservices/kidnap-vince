@@ -8,7 +8,7 @@ import {
   tau,
   type Wave,
 } from '../../shared/festival/dive-course'
-import type { DiveState } from '../../shared/festival/dive'
+import { flareTarget, type DiveState } from '../../shared/festival/dive'
 import { active } from '../../shared/data'
 import type { ViewFrame } from './view'
 
@@ -74,7 +74,14 @@ export function pilotIndex(f: Flight, prior: number) {
 
 // A moving frame of reference keeps the aircraft, the player's hands and the
 // next gate stable through a late join. All distances depend on match time.
-export function flightPose(t: number, jump: number, won: number, reduced: boolean, aspect: number) {
+export function flightPose(
+  t: number,
+  jump: number,
+  won: number,
+  reduced: boolean,
+  aspect: number,
+  trigger?: number,
+) {
   const exit = jump < 0 ? 0 : max(0, t - jump)
   const step = smoothstep(exit, 0, 564)
   const age = won < 0 ? 0 : max(0, t - won)
@@ -83,22 +90,30 @@ export function flightPose(t: number, jump: number, won: number, reduced: boolea
   const pull = smoothstep(age, 66, 763)
   const open = smoothstep(age, 483, 1150)
   const glide = smoothstep(age, 1560, 2450)
-  const flare = smoothstep(age, 3270, 3970)
-  const feet = smoothstep(age, 3690, 4080)
-  const settle = smoothstep(age, 3980, 4280)
+  const flare = max(
+    smoothstep(age, 3270, 3970),
+    trigger === undefined ? 0 : smoothstep(age, trigger, trigger + 426),
+  )
+  const soft = trigger === undefined ? 0 : 1 - smoothstep(Math.abs(trigger - flareTarget), 0, 590)
+  const delay = soft * 142
+  const feet = smoothstep(age, 3690 + delay, 4080 + delay)
+  const settle = smoothstep(age, 3980 + delay, 4280 + delay)
   const intro = smoothstep(t, -4180, -340)
   const dist = clamp(1.43 / aspect, 2.62, 2.79) + 0.623 * (1 - intro)
   const lean = reduced ? 0 : sin(Math.PI * step)
   const hop = reduced ? 0 : sin(Math.PI * clamp((exit - 389) / 705, 0, 1))
   const cabinY = -1.611 + 0.19 * lean - 0.31 * hop + 0.81 * drop
   const cabinZ = lerp(-dist, 2.416, step) + max(0, exit - 564) * 0.00832
-  const bob = reduced ? 0 : 0.205 * sin(Math.PI * feet)
-  const altitude = lerp(
-    3400 - distanceFallen(t - 817),
-    lerp(13.8, 0, clamp((age - 1570) / 2450, 0, 1)),
-    smoothstep(age, 1020, 1620),
-  )
-  const toLand = clamp((age - 1540) / 2480, 0, 1)
+  const bob = reduced ? 0 : (0.205 - soft * 0.139) * sin(Math.PI * feet)
+  // Pull both toggles to bleed speed in the final metres. Join the original
+  // approach at the exact pull height, then ease onto the same landing mark.
+  let toLand = clamp((age - 1540) / 2480, 0, 1)
+  if (trigger !== undefined && age > trigger) {
+    const start = clamp((trigger - 1540) / 2480, 0, 1)
+    const u = clamp((age - trigger) / (4020 + delay - trigger), 0, 1)
+    toLand = 1 - (1 - start) * (1 - u) * (1 - soft * 0.67 * u * u)
+  }
+  const altitude = lerp(3400 - distanceFallen(t - 817), lerp(13.8, 0, toLand), smoothstep(age, 1020, 1620))
   const forward = 1 - Math.pow(1 - toLand, 1.27)
   const landY = 1.61 + 13.8 * (1 - toLand) - bob
   const landZ = 29.4 * (1 - forward) - 0.46 * settle

@@ -31,7 +31,10 @@ it.each(props.map((_, i) => i))(
     const { p, w, s, game, use, spend } = make()
     expect(propsById).toHaveLength(props.length)
     expect(effectText(id).length).toBeGreaterThan(10)
+    // The pill is intentionally saved until the player needs it.
+    if (id === 35) p.buzz = { units: 8, spores: 6, doses: 1 }
     spend(id)
+    if (id === 35) expect(p.buzz).toBeUndefined()
     expect(p.held).toBe(-1)
     const effect = w.effects?.[0]
     expect(effect).toMatchObject({ id, start: game.now, end: game.now + effectMs(id) })

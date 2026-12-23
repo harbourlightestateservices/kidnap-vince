@@ -16,23 +16,24 @@ export function weather(scene: T.Scene, light: Daylight) {
     seeds[i] = seed / 4294967296
   }
   geometry.setAttribute('wind', new T.InstancedBufferAttribute(seeds, 4))
-  const uniforms = { state: { value: 0 }, clock: { value: 0 }, evening: { value: 0 } }
+  const uniforms = { state: { value: 0 }, clock: { value: 0 }, evening: { value: 0 }, rain: { value: 0 } }
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     uniforms,
     vertexShader: `
-      uniform float state,clock,evening;
+      uniform float state,clock,evening,rain;
       attribute vec4 wind;
       varying vec2 p;
       varying vec4 tint;
       void main(){
         bool snow=state==2.;
         bool leaf=state==1.;
+        bool drop=wind.w<rain*.975;
         float t=clock;
         float u=wind.w;
         vec2 extent=vec2(36.);
-        float fall=snow?1.46:.847;
+        float fall=drop?8.9:snow?1.46:.847;
         vec2 drift=vec2(t*(snow?.71:1.12),.41*t);
         drift.x+=.53*sin(t*1.38+u*19.74);
         drift.y+=.659*cos(t*1.11+u*13.87);
@@ -49,10 +50,16 @@ export function weather(scene: T.Scene, light: Daylight) {
         p=position.xy;
         vec2 size=p;
         if(!snow)size.x*=.21+.723*abs(cos(2.*flap));
-        eye.xy+=mat2(a,b,-b,a)*size*radius;
+        if(drop){
+          // Slant in world space so the wind stays consistent as the
+          // camera turns. Keep a small minimum width on distant streaks.
+          vec3 streak=mat3(viewMatrix)*vec3(-.054,.24,-.017);
+          eye.xy+=streak.xy*p.y + vec2(p.x*(.009+.00066*d),0.);
+        }else eye.xy+=mat2(a,b,-b,a)*size*radius;
         vec3 leaves=mix(vec3(.896,.088,.012),vec3(1.,.586,.048),u);
         vec3 petals=mix(vec3(1.,.359,.471),vec3(1.,.877,.851),u);
         tint=vec4(snow?vec3(.803,.913,1.):leaf?leaves:petals,fade*(snow?.731:.952));
+        if(drop)tint=vec4(.714,.89,1.,fade*(.256+.36*u));
         tint.rgb*=1.-.39*evening;
         gl_Position=projectionMatrix*eye;
       }`,
@@ -83,6 +90,9 @@ export function weather(scene: T.Scene, light: Daylight) {
     uniforms.state.value = season
     uniforms.clock.value = t * 0.001
     uniforms.evening.value = light.night
-    geometry.instanceCount = season === 2 ? (low ? 390 : total) : low ? 68 : 179
+    uniforms.rain.value = season === 3 ? light.rain : 0
+    const dry = low ? 68 : 179
+    const storm = low ? 390 : total
+    geometry.instanceCount = season === 2 ? storm : Math.floor(dry + (storm - dry) * uniforms.rain.value)
   }
 }

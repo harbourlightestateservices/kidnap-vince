@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { TwoBoneIK } from './two-bone-ik'
+import type { Celebration } from './stylist-celebration'
 
 type Rig = Record<string, T.Object3D>
 const { sin, cos, atan2, hypot, PI, max, min } = Math
@@ -8,7 +10,7 @@ const tau = PI * 2
 // A stride has a planted interval and a recovery arc. Work in the rig's
 // sagittal plane. Both the two link lengths and their bind angles differ
 // between cast members, even though the joint names agree.
-class Leg {
+export class Leg {
   thigh: T.Object3D
   shin: T.Object3D
   foot: T.Object3D
@@ -22,6 +24,10 @@ class Leg {
   z = 0
   rise = 0
   pitch = 0
+  travel = 0
+  support = 0
+  pivot = 0
+  toe = 0
   constructor(
     b: Rig,
     public side: 'L' | 'R',
@@ -40,7 +46,7 @@ class Leg {
     this.restZ = a.z + k.z
     this.ankleHeight = b.pelvis.position.y + this.thigh.position.y - this.restDown
   }
-  stride(phase: number, plant: number, length: number, move: number, run: number) {
+  stride(phase: number, plant: number, length: number, move: number, run: number, footwear: number) {
     const f = (phase + (this.sign > 0 ? 0 : 0.5)) % 1
     const strike = 0.22 + 0.075 * run,
       roll = 0.54 + 0.17 * run
@@ -60,7 +66,14 @@ class Leg {
     }
     // Roll around the heel and toe instead of pivoting through the floor.
     this.pitch = pitch * move
-    const pivot = this.pitch < 0 ? -0.063 : 0.18
+    // Distance from the ankle to the contact edge, scaled like the shoe.
+    // Hiking tread extends another centimetre beyond the rubber trim.
+    const toe = footwear === 2 ? 1.93 : footwear ? 1.86 : 1.71
+    this.toe = this.ankleHeight * toe
+    const pivot = this.pitch < 0 ? this.ankleHeight * (footwear ? -0.76 : -0.62) : this.toe
+    this.pivot = pivot
+    this.travel = z
+    this.support = f <= plant ? 1 - smoothstep(f / plant, 0.8, 1) : 0
     this.rise = lift + pivot * sin(this.pitch) - this.ankleHeight * (1 - cos(this.pitch))
     this.z = this.restZ + z + this.ankleHeight * sin(this.pitch) + pivot * (1 - cos(this.pitch))
     const span = this.upper + this.lower - 0.0025 - 0.011 * move
@@ -86,10 +99,57 @@ class Leg {
   }
 }
 
+// Cache the last authored pose before street and activity overrides. A change
+// of action blends from what was actually visible, even halfway through the
+// previous transition. Locomotion already has its own continuous stride.
+class Transition {
+  private mode = ''
+  private start = 0
+  private duration = 0
+  private seated = false
+  private fromY = 0
+  private y = 0
+  private joints: { bone: T.Object3D; from: T.Quaternion; current: T.Quaternion; leg: boolean }[]
+  constructor(b: Rig) {
+    this.joints = Object.entries(b).map(([name, bone]) => ({
+      bone,
+      from: new T.Quaternion(),
+      current: new T.Quaternion(),
+      leg: /^(thigh|shin|foot)/.test(name),
+    }))
+  }
+  blend(model: T.Object3D, time: number, mode: string, reset: boolean) {
+    const tag = mode === 'jog' ? 'idle' : mode
+    if (reset || mode === 'portrait') {
+      this.duration = 0
+    } else if (this.mode !== tag) {
+      this.start = time
+      this.seated = ['sit', 'bull'].includes(tag) || ['sit', 'bull'].includes(this.mode)
+      this.duration = this.seated ? 0.195 : tag === 'caught' ? 0.211 : 0.247
+      this.fromY = this.y
+      for (const p of this.joints) p.from.copy(p.current)
+    }
+    this.mode = tag
+    const amount = this.duration ? 1 - smoothstep(time - this.start, 0, this.duration) : 0
+    if (amount && this.seated) model.position.y = lerp(model.position.y, this.fromY, amount)
+    this.y = model.position.y
+    for (const p of this.joints) {
+      if (amount && (!p.leg || this.seated)) p.bone.quaternion.slerp(p.from, amount)
+      p.current.copy(p.bone.quaternion)
+    }
+  }
+}
+
 // The phase belongs to the actor. A speed boundary, a landing or a room
 // update cannot restart a footstep at an unrelated point in wall time.
 export class CrewMotion {
-  private legs?: Leg[]
+  footwear = 0
+  legs?: Leg[]
+  private blend?: Transition
+  private reader?: TwoBoneIK
+  private readonly target = new T.Vector3()
+  private readonly pole = new T.Vector3(0.38, -1, -0.2)
+  private readonly wrist = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -2.56)
   private last = -1
   private phase = 0
   private speed = 0
@@ -98,6 +158,9 @@ export class CrewMotion {
   private landed = -1
   private wave = 0
   private cheer = 0
+  private reactionMode = ''
+  private reactionAge = 0
+  private dip = 0
   pose(
     b: Rig,
     model: T.Object3D,
@@ -107,8 +170,10 @@ export class CrewMotion {
     dir: number,
     pace: number,
     lift: number,
+    reaction?: Celebration,
   ) {
     if (!this.legs) this.legs = [new Leg(b, 'L', 1), new Leg(b, 'R', -1)]
+    this.blend ??= new Transition(b)
     const dt = t - this.last
     const reset = this.last < 0 || dt < 0 || dt > 0.28 || !t
     this.last = t
@@ -124,7 +189,7 @@ export class CrewMotion {
     this.speed = seated ? 0 : blend(this.speed, target, 14)
     if (this.speed < 0.025) this.speed = 0
     this.wave = blend(this.wave, mode === 'wave' ? 1 : 0, 13)
-    this.cheer = blend(this.cheer, mode === 'cheer' ? 1 : 0, 14)
+    this.cheer = blend(this.cheer, !reaction && mode === 'cheer' ? 1 : 0, 14)
     if (!reset && this.lift > 0 && !lift) this.landed = t
     if (!reset && lift !== this.lift) this.rising = blend(this.rising, lift > this.lift ? 1 : -1, 19)
     this.lift = lift
@@ -148,19 +213,19 @@ export class CrewMotion {
     const hop = this.cheer * (0.078 * max(0, liftArms) - 0.031 * max(0, -liftArms))
     let pelvis = bounce - 0.082 * land + min(0, hop)
     for (const leg of this.legs) {
-      const limit = leg.stride(phase, plant, length, move, run)
+      const limit = leg.stride(phase, plant, length, move, run, this.footwear)
       // Ease into the reach limit to avoid locking the knee on heel strike.
       const ease = max(0, 1 - Math.abs(limit - pelvis) / 0.046)
       pelvis = min(pelvis, limit) - 0.0115 * move * ease * ease
     }
-    for (const leg of this.legs) leg.pose(pelvis, air, this.rising, seated)
-    model.position.y = seated ? -0.384 : pelvis * (1 - air) + max(0, hop)
+    model.position.set(0, seated ? -0.384 : pelvis * (1 - air) + max(0, hop), 0)
+    model.rotation.x = 0
     const gait = move * (1 - air),
       turn = 0.112 * stride,
       lean = 0.034 * gait + 0.17 * run + 0.072 * air + 0.145 * land
     const shrug = mode === 'caught',
-      shy = mode === 'blush'
-    const look = sin(t * 0.79 + index * 1.21)
+      shy = !reaction && mode === 'blush'
+    const look = Math.tanh(1.6 * sin(t * 0.79 + index * 1.21)) + 0.28 * sin(t * 0.43 + index)
     b.spine01.rotation.set(lean * 0.48, turn * 0.3, -0.018 * stride)
     b.spine02.rotation.set(0.006 * breath, 0, 0.009 * sway * (1 - gait))
     b.chest.rotation.set(
@@ -222,10 +287,6 @@ export class CrewMotion {
           elbow = -0.68 - 0.46 * cast
           spread = 0.28
           b.chest.rotation.y = -0.17 * cast
-        } else if (mode === 'phone') {
-          reach = -0.56
-          elbow = -1.64
-          twist = -0.22
         } else if (mode === 'fish') {
           reach = -0.59
           elbow = -0.84 + 0.17 * breath
@@ -239,5 +300,22 @@ export class CrewMotion {
       fore.rotation.set(elbow, 0, d * twist)
       hand.rotation.set(0.084 * flex - 0.067 * raise, d * 0.14 * wave, d * wrist)
     }
+    if (mode === 'phone') {
+      this.reader ??= new TwoBoneIK(b.upper_armL, b.forearmL, b.handL)
+      // Keep the display under the eyes as the head moves and nods.
+      b.head.localToWorld(this.target.set(0.113, -0.188, 0.326))
+      this.reader.solve(b.clavicleL.worldToLocal(this.target), this.pole, 1, this.wrist)
+    }
+    // Cut directly to the pose for a group photo or reduced motion.
+    // Live reactions play from the wind-up, then ease out through the knees.
+    if (reaction) this.reactionAge = reset ? 1.04 : this.reactionMode === mode ? this.reactionAge + dt : 0
+    this.reactionMode = mode
+    const dip = reaction?.react(this.reactionAge, mode === 'cheer') ?? 0
+    this.dip = seated ? 0 : blend(this.dip, dip, 19)
+    if (this.dip < 0.00005) this.dip = 0
+    pelvis -= this.dip
+    model.position.y -= this.dip * (1 - air)
+    for (const leg of this.legs) leg.pose(pelvis, air, this.rising, seated)
+    this.blend.blend(model, t, mode, reset)
   }
 }

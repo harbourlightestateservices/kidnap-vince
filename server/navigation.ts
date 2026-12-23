@@ -1,5 +1,5 @@
 import { pinFor } from '../shared/city.ts'
-import { touchingTraffic, driveable } from '../shared/road.ts'
+import { touchingTraffic, driveable, trafficBuffer, trafficHull } from '../shared/road.ts'
 import { cityEnd } from '../shared/blocks.ts'
 import { cityPath, place } from '../shared/city.ts'
 import { angle, clamp, dist, local, rel, rideHandling, toward, type Point, type Body } from '../shared/sim.ts'
@@ -13,6 +13,9 @@ type Plan = {
   goal: Point
   prev: Point
   pause: number
+  waiting?: Point & { elapsed: number }
+  backedFrom?: Point
+  pullingPast?: number
   tried?: boolean
   reverse?: { steer: number; remaining: number }
 }
@@ -49,7 +52,7 @@ export class Navigation {
   }
   // Sample the cornering arc out to the current stopping distance. A
   // turning bus sweeps much more pavement than a line along its bonnet.
-  private safeSpeed(v: Body, steer: number, wanted: number) {
+  private safeSpeed(v: Body, steer: number, wanted: number, alongside?: Body) {
     const { w, s } = this.t
     if (!wanted) return 0
     const speed = Math.abs(v.speed)
@@ -81,7 +84,7 @@ export class Navigation {
         )
           return false
         const at = { ...q, ...local(q, 0, -q.speed * t) }
-        if (touchingTraffic(pose, s.ride, [at])) return true
+        if (touchingTraffic(pose, s.ride, [at], q !== alongside)) return true
         // Check both ends of the likely motion range. Snapshots advance
         // every second simulation tick and the car ahead may brake.
         if (q.speed < 0.3) return false
@@ -97,11 +100,23 @@ export class Navigation {
     return wanted
   }
 
-  private reverse(k: number, i: number, plan: Plan, v: Body, rot: number, dt: number) {
+  private canCreep(v: Body, yaw: number, alongside?: Body) {
+    const { w, s } = this.t
+    const ahead = { ...v, ...local({ ...v, yaw }, 0, -1), yaw }
+    const limit = 2 * rideHandling[s.ride].halfLength + 0.35
+    return (
+      driveable(ahead, cityEnd, s.ride, true) &&
+      !w.traffic?.some((car) => touchingTraffic(ahead, s.ride, [car], car !== alongside)) &&
+      !w.fleet!.some((c) => c !== v && dist(c, ahead) < limit)
+    )
+  }
+
+  private reverse(k: number, i: number, plan: Plan, v: Body, rot: number, dt: number, boxed = false) {
     const { s, w } = this.t,
       ride = rideHandling[s.ride]
+    if (!plan.reverse && !boxed && (plan.pause < 0.94 || Math.abs(rot) < 0.5)) return false
     // Check the whole swept rear corner, not just a ray through the axle.
-    const steer = plan.reverse?.steer ?? -Math.sign(rot)
+    let steer = plan.reverse?.steer ?? (Math.abs(rot) < 0.5 ? 0 : -Math.sign(rot))
     const clear = (distance: number) => {
       const yaw = v.yaw - (steer * distance * ride.turn) / 4
       const pose = { ...v, ...local({ ...v, yaw: (v.yaw + yaw) / 2 }, 0, distance), yaw }
@@ -117,10 +132,25 @@ export class Navigation {
       )
     }
     if (!plan.reverse) {
-      if (plan.pause < 0.94 || Math.abs(rot) < 0.5 || !clear(0.37) || !clear(0.91)) return false
-      plan.reverse = { steer, remaining: Math.min(3.2, (Math.abs(rot) * 3.1) / ride.turn) }
+      // A turning corner can swing into a queue between the two endpoints.
+      // Only commit to reverse if we can take the first step. Otherwise
+      // keep the elapsed wait so we can replan around the obstruction.
+      const ready = () => clear(0.13) && clear(0.37) && clear(0.42) && clear(0.68) && clear(0.91)
+      if (!ready()) {
+        if (!boxed || !steer) return false
+        // Full lock can swing the outer front corner into a kerb. Try a
+        // shallower arc, then a short straight reverse to clear the nose.
+        steer *= 0.25
+        if (!ready()) {
+          steer = 0
+          if (!ready()) return false
+        }
+      }
+      if (boxed) plan.backedFrom = { x: v.x, z: v.z }
+      plan.reverse = { steer, remaining: steer ? Math.min(3.2, (Math.abs(rot) * 3.1) / ride.turn) : 1.1 }
     }
-    const blocked = plan.reverse.remaining < 0.21 || Math.abs(rot) < 0.31 || !clear(0.42) || !clear(0.68)
+    const blocked =
+      plan.reverse.remaining < 0.21 || (steer !== 0 && Math.abs(rot) < 0.31) || !clear(0.42) || !clear(0.68)
     if (k === 0) w.wheel = steer
     this.t.roll(
       v,
@@ -191,7 +221,13 @@ export class Navigation {
       const room = ride.halfWidth + (crossing ? 2.48 : merging ? 2.21 : 1.17)
       if (Math.abs(across) > room && (!crossing || Math.abs(across + crossSpeed * time) > room)) continue
       if (crossing && Math.abs(across) > room && car.speed < 0.5) continue
-      if (crossing && Math.abs(across) > room * 0.6 && across * crossSpeed > 0) continue
+      if (crossing && Math.abs(across) > room * 0.6 && across * crossSpeed > 0) {
+        // The leading car can brake halfway through its turn. Count
+        // only the clearance it can still make under full braking.
+        const seconds = Math.min(time, Math.abs(crossSpeed) / 14)
+        const clearance = seconds * (Math.abs(crossSpeed) - 7 * seconds)
+        if (Math.abs(across) + clearance > room) continue
+      }
       const follow = car.speed * Math.cos(car.yaw - v.yaw)
       // A car that turns ahead of us is still in our path until its rear
       // bumper clears the junction. Leave room to follow the wider arc.
@@ -203,8 +239,25 @@ export class Navigation {
       plan.tried = true
       if (Math.abs(rot) > 1.68 && Math.abs(v.speed) < 0.2 && !within) plan.pause = 1
     }
-    const steer = clamp(rot * (Math.abs(v.speed) < 5 ? 2.48 : 1.98) + (w.people[i].sway || 0) * 0.75, -1, 1)
+    let steer = clamp(rot * (Math.abs(v.speed) < 5 ? 2.48 : 1.98) + (w.people[i].sway || 0) * 0.75, -1, 1)
     if (human && speed > 0) speed = this.safeSpeed(v, steer, speed)
+    // Measure progress over the ground. Against a kerb the tyres can
+    // keep spinning even though the car barely advances. Permit one
+    // short retreat per obstruction, only for a real road or car blockage.
+    if (human && !within && !plan.reverse && Math.abs(v.speed) < 0.6) {
+      if (!plan.waiting || dist(v, plan.waiting) > 0.5) plan.waiting = { x: v.x, z: v.z, elapsed: 0 }
+      plan.waiting.elapsed += dt
+      if (plan.waiting.elapsed > 1.6 && (!plan.backedFrom || dist(v, plan.backedFrom) > 5)) {
+        const nose = { ...v, ...local(v, 0, -0.46) }
+        const boxed =
+          !driveable(nose, cityEnd, s.ride, true) ||
+          w.traffic?.some(
+            (car) =>
+              car.speed === 0 && Math.cos(v.yaw - car.yaw) < -0.45 && touchingTraffic(nose, s.ride, [car]),
+          )
+        if (boxed && this.reverse(k, i, plan, v, rot, dt, true)) return
+      }
+    } else if (plan.waiting) delete plan.waiting
     if (
       human &&
       (plan.reverse || (plan.pause >= 0.94 && Math.abs(v.speed) < 0.25)) &&
@@ -214,22 +267,70 @@ export class Navigation {
     // At a junction, the straight bumper projection can intersect a
     // stopped vehicle even though the curved route goes around it.
     // Probe one metre along the turn before rolling past a waiting car.
-    if (speed < 0.2 && Math.abs(v.speed) < 0.26 && !within) {
-      plan.pause += dt
-      if (human && this.reverse(k, i, plan, v, rot, dt)) return
+    // Once moving, keep checking the path at walking pace. Requiring a
+    // standstill on every tick would brake after one frame of acceleration.
+    const stopped = Math.abs(v.speed) < 0.26
+    const creeping = human && plan.pause > 0.52 && v.speed >= 0 && v.speed <= 1.3
+    if (speed < 0.2 && (stopped || creeping) && !within) {
+      if (stopped) {
+        plan.pause += dt
+        if (human && this.reverse(k, i, plan, v, rot, dt)) return
+      }
       if (plan.pause > 0.52) {
         const nextYaw = v.yaw + clamp(rot, -0.33, 0.33)
-        const ahead = { ...v, ...local({ ...v, yaw: nextYaw }, 0, -1), yaw: nextYaw }
-        if (
-          !touchingTraffic(ahead, s.ride, w.traffic) &&
-          driveable(ahead, cityEnd, s.ride, true) &&
-          !other.some((c) => c !== v && dist(c, ahead) < 2 * ride.halfLength + 0.35)
-        ) {
+        if (this.canCreep(v, nextYaw)) {
           speed = human ? this.safeSpeed(v, steer, 1.28) : 1.28
         }
       }
     } else if (speed > 1.6 || within) plan.pause = 0
     if (human) {
+      // The outside rear corner can swing into a motorist waiting behind
+      // us. Roll straight until the turn clears, with the same pedestrian
+      // and traffic checks as any other guided move.
+      if (plan.pullingPast !== undefined || (speed < 0.2 && plan.pause > 0.52)) {
+        const waiting = w.traffic?.find((car) => {
+          if (plan.pullingPast !== undefined && car.id !== plan.pullingPast) return false
+          if (car.speed > 0.3 || dist(v, car) > ride.halfLength + 3.2) return false
+          const offset = rel(v, car)
+          // Across a lane we only need to clear the other car's width.
+          // Waiting an entire car length eats up the room for the turn.
+          const delta = car.yaw - v.yaw
+          const along = Math.abs(Math.cos(delta))
+          const across = Math.abs(Math.sin(delta))
+          if (offset.z <= 0) {
+            // A staggered car alongside the driver's door can also be in
+            // the buffer. Only proceed if the two hulls clear laterally.
+            const span = trafficHull.halfWidth * along + trafficHull.halfLength * across
+            return (
+              car.speed === 0 &&
+              Math.abs(offset.x) > ride.halfWidth + span &&
+              touchingTraffic(v, s.ride, [car])
+            )
+          }
+          const reach = trafficBuffer.halfLength * along + trafficBuffer.halfWidth * across
+          return offset.z < ride.halfLength + reach + 0.2
+        })
+        // A nudge may leave the stopped cars inside the extra 4 cm buffer.
+        // Keep checking their full physical hulls on the way out, restoring
+        // the buffer before the first turn or as soon as traffic moves.
+        const alongside = waiting?.speed === 0 && touchingTraffic(v, s.ride, [waiting]) ? waiting : undefined
+        if (waiting && !within && this.canCreep(v, v.yaw, alongside)) {
+          plan.pullingPast = waiting.id
+          speed = this.safeSpeed(v, 0, 1.28, alongside)
+          steer = 0
+        } else delete plan.pullingPast
+      }
+      // If a close waypoint pins the nose between waiting motorists, take
+      // a fresh approach from here. Replanning keeps all clearance checks.
+      if (
+        plan.pause > 1.2 &&
+        speed < 0.2 &&
+        stopped &&
+        plan.pullingPast === undefined &&
+        dist(v, target) < 4 &&
+        w.traffic?.some((car) => car.speed < 0.3 && dist(v, car) < ride.halfLength + 3.2)
+      )
+        this.reset(k)
       // Keep enough turning room for the front overhang at a T junction.
       if (Math.abs(rot) > 0.98) speed = Math.min(speed, ride.turn * 2.36)
       if (k === 0) w.wheel = steer

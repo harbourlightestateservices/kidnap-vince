@@ -63,9 +63,11 @@ const tricks = [
 ]
 const riding = [
   ['Push / brake', 'Left pad up / down', 'W / S'],
+  ['Pump', 'Release • push again at the bottom', 'Tap W'],
   ['Carve / spin', 'Steer • let go at 180°', 'A / D'],
   ['Indy / Melon', 'Hold Grab • steer left for Melon', 'E'],
   ['Nose / tail grab', 'Grab + push or brake', 'E + W/S'],
+  ['Clean catch', 'Release grab just before landing', 'Let go E'],
   ['50-50', 'Land along a rail or ledge', 'Auto'],
   ['Boardslide', 'Turn across rail in the air', 'A / D'],
   ['Nosegrind / 5-0', 'Grab on rail entry • brake for 5-0', 'E / E+S'],

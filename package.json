@@ -27,6 +27,16 @@
     "test:lobbies": "node tests/lobbies.mjs",
     "test:http": "node tests/http.mjs",
     "test:server": "node --import tsx server/local-test.ts",
+    "test:backlog": "node tests/backlog.mjs",
+    "test:six": "node tests/six-crew.mjs",
+    "test:six-browser": "node tests/six-browser.mjs",
+    "test:night": "node --import tsx tests/shared-night.mjs",
+    "test:night-browser": "node tests/crew-night-browser.mjs",
+    "test:balance": "tsx tests/economy-night.ts",
+    "test:continue": "node tests/checkpoint-browser.mjs",
+    "test:graphics": "node tests/browser-marathon.mjs",
+    "test:shops": "node tests/store-browser.mjs",
+    "test:album": "node tests/album-browser.mjs",
     "test:recovery": "node tests/road-browser.mjs"
   },
   "dependencies": {

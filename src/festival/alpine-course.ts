@@ -298,7 +298,7 @@ function speedboat(kit: ModelKit, scene: T.Scene) {
 }
 
 export class Course {
-  private updates: ((s: number, t: number) => void)[] = []
+  private updates: ((s: number, t: number, riderX: number, riderY: number) => void)[] = []
   private lift?: ReturnType<typeof gondola>
   private boat?: T.Group
   private rope?: T.Mesh
@@ -353,12 +353,31 @@ export class Course {
       }
       const g = group(scene)
       const color = r.stop === 57 ? mint : j % 2 ? 0x247fc8 : coral
-      const posts = [-1, 1].map((side) => pole(kit, g, r, color, side))
-      const position = (t: number) => {
-        posts.forEach((post, j) => {
-          const x = m.x + (j ? 1 : -1) * m.radius
+      const posts = [-1, 1].map((side) => {
+        const post = pole(kit, g, r, color, side)
+        if (water(r)) post.name = 'buoy' + j + (side < 0 ? 'L' : 'R')
+        return { post, side, deflect: 0 }
+      })
+      const position = (t: number, ahead = 20, riderX = 0, riderY = 0) => {
+        posts.forEach((entry) => {
+          const { post, side } = entry
+          let x = m.x + side * m.radius,
+            push = 0
+          // Floating posts yield to a passing board. Retain the side of
+          // first contact through a carve. Gate scoring still uses m.x.
+          if (water(r)) {
+            const overlap = (r.stop === 53 ? 0.94 : 1.18) - Math.abs(x - riderX)
+            const reach = curve((3.4 - ahead) / 2) * curve((ahead + 4.5) / 2.5) * curve((1.7 - riderY) / 0.65)
+            if (!reach || overlap < -0.3) entry.deflect = 0
+            else if (overlap > 0) {
+              entry.deflect ||= Math.sign(x - riderX) || side
+              push = entry.deflect * overlap * reach
+              x += push
+            }
+          }
           post.position.copy(track(r, m.s, x, m.feature ? lipHeight(m.feature) : 0, t))
-          post.rotation.z = water(r) ? bank(r, m.s, x, t) * 0.31 + 0.08 * sin(m.s + t * 2) : 0
+          post.position.y -= Math.abs(push) * 0.096
+          post.rotation.z = water(r) ? bank(r, m.s, x, t) * 0.31 + 0.08 * sin(m.s + t * 2) - 0.68 * push : 0
         })
       }
       position(0)
@@ -374,10 +393,10 @@ export class Course {
           lip.rotation.z = bank(r, m.s, m.x, t)
         })
       }
-      this.updates.push((s, t) => {
+      this.updates.push((s, t, riderX, riderY) => {
         g.visible = m.s > s - (m.feature ? 25 : 12) && m.s < s + 141
         if (g.visible && water(r)) {
-          position(t)
+          position(t, m.s - s, riderX, riderY)
           update?.(t)
         }
       })
@@ -400,8 +419,8 @@ export class Course {
   liftAt(time: number) {
     return this.lift?.(time)
   }
-  draw(s: number, t: number, handle: T.Vector3) {
-    for (const update of this.updates) update(s, t)
+  draw(s: number, t: number, handle: T.Vector3, riderX: number, riderY: number) {
+    for (const update of this.updates) update(s, t, riderX, riderY)
     if (this.boat && this.tow) {
       const r = this.r
       place(this.boat, r, s + 17.3, 0, 0.078, t)

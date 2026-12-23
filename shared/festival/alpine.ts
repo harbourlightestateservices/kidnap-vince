@@ -1,7 +1,16 @@
 import type { Stroke } from './flick.ts'
-import { startSet, landStyle, inputStyle, obstacleTime, jumpLength, type Freestyle } from './freestyle.ts'
+import {
+  startSet,
+  landStyle,
+  inputStyle,
+  obstacleTime,
+  jumpLength,
+  runout,
+  type Freestyle,
+} from './freestyle.ts'
 import type { Competition, Entrant, Match, Standing } from './index.ts'
 import {
+  altitude,
   bank,
   park,
   bend,
@@ -31,6 +40,7 @@ export interface Rider {
   y: number
   vx: number
   vy: number
+  edge?: number
   speed: number
   next: number
   hits: number
@@ -74,10 +84,11 @@ export const parkArc = (r: Run, p: Rider) =>
       : p.park === 'big air'
         ? 3.82
         : 2.95) +
-  (p.set?.boost ?? 0) * 0.82
+  (p.set?.boost ?? 0) * 0.82 +
+  (p.set?.entry ?? 0) * 1.17
 export function parkMove(r: Run, p: Rider, t: number) {
   if (r.stop !== 56) return r.action
-  if (t - p.jump < airTime(r)) return railRide(p.park) ? 'Press' : 'Spin'
+  if (t - p.jump < jumpLength(r, p)) return railRide(p.park) ? 'Press' : 'Spin'
   const next = parkFeature(r, p.next)
   return railRide(next) ? 'Press' : 'Spin'
 }
@@ -87,7 +98,7 @@ const fixed = (x: number) => round(x * 1000) / 1000
 /** Centre of the action cue relative to now, in milliseconds. For board
  * tricks, wait until airborne. All other actions target the gate itself. */
 export function cue(r: Run, seed: number, p: Rider, now: number) {
-  if (jumps(r) && now - p.jump < airTime(r)) return p.jump + airTime(r) * 0.41 - now
+  if (jumps(r) && now - p.jump < jumpLength(r, p)) return p.jump + jumpLength(r, p) * 0.41 - now
   if (p.next >= r.count) return Infinity
   const m = marker(r, seed, p.next)
   const seconds = (m.s - p.s) / max(r.pace * 0.6, p.speed)
@@ -95,7 +106,7 @@ export function cue(r: Run, seed: number, p: Rider, now: number) {
 }
 export function canMove(r: Run, p: Rider, now: number) {
   if (now < r.start || p.finish || now - p.move < coolDown || now - p.hit < 340) return false
-  if (jumps(r)) return p.move < p.jump && now >= p.jump && now - p.jump < airTime(r) - 100
+  if (jumps(r)) return p.move < p.jump && now >= p.jump && now - p.jump < jumpLength(r, p) - 100
   return p.next < r.count
 }
 function award(p: Rider, t: number, moment: Moment, points = 0) {
@@ -108,7 +119,8 @@ function move(r: Run, p: Rider, t: number) {
   if (!canMove(r, p, t)) return
   p.move = round(t)
   if (!jumps(r)) return
-  const accuracy = clamp(1 - abs(t - p.jump - airTime(r) * 0.41) / (airTime(r) * 0.51), 0, 1)
+  const length = jumpLength(r, p)
+  const accuracy = clamp(1 - abs(t - p.jump - length * 0.41) / (length * 0.51), 0, 1)
   p.tricks++
   award(p, t, accuracy > 0.8 ? 'perfect' : 'trick', 13 + accuracy * 13)
 }
@@ -183,11 +195,20 @@ function step(r: Run, d: AlpineState, p: Rider, a: Entrant, level: number, t: nu
   const go = a.locked ? 0 : safe(pad.go),
     steer = a.locked ? 0 : safe(pad.steer)
   const airtime = jumpLength(r, p)
-  const inAir = jumps(r) && t - p.jump < airtime && !railRide(p.park)
+  const inAir = (jumps(r) || (r.stop === 55 && !!p.park)) && t - p.jump < airtime && !railRide(p.park)
   const recent = t - p.hit < 310
   const bankAngle = bank(r, p.s, p.x, t * 0.001)
   const control = (1 - a.impairment * 0.14 + a.edge * 0.025) * (recent ? 0.38 : 1)
   let thrust = 0.155 * go - abs(steer) * 0.052
+  if (park(r)) {
+    // Skis change edges faster than a board. Keep edge pressure separate
+    // from lateral speed so the knees lead a change of direction.
+    const previous = p.edge ?? 0
+    p.edge = previous + (steer - previous) * (1 - exp(-dt * (r.stop === 55 ? 14 : 9)))
+    const slope = (altitude(r, p.s - 1) - altitude(r, p.s + 1)) * 0.5
+    thrust += inAir ? -0.12 * go : (slope - 0.221) * 0.62
+    if (!inAir) thrust -= abs(steer - p.edge) * (r.stop === 55 ? 0.027 : 0.054)
+  }
   let pull = 0
   let response = 5.6
   switch (r.stop) {
@@ -229,7 +250,7 @@ function step(r: Run, d: AlpineState, p: Rider, a: Entrant, level: number, t: nu
   }
   const top = r.pace * (1 + thrust + a.edge * 0.012)
   p.speed += (top - p.speed) * (1 - exp(-dt * (r.stop === 57 ? 1.14 : 1.86)))
-  const target = steer * r.steer * control + pull
+  const target = (park(r) && !inAir ? (p.edge! + steer) * 0.5 : steer) * r.steer * control + pull
   p.vx += (target - p.vx) * (1 - exp(-response * dt * (inAir ? 0.36 : 1)))
   p.x += p.vx * dt
   if (abs(p.x) > r.edge) {
@@ -243,23 +264,31 @@ function step(r: Run, d: AlpineState, p: Rider, a: Entrant, level: number, t: nu
       award(p, t, 'edge')
     }
   }
+  p.s = min(r.length, p.s + p.speed * dt)
   if (jumps(r) || r.stop === 55) {
-    if (park(r)) landStyle(r, p, t, dt, steer, a.locked)
-    if (railRide(p.park) && t - p.jump < airTime(r)) {
+    if (railRide(p.park) && p.set && (!p.set.caught || p.y > 0)) {
       const last = marker(r, d.seed, p.next - 1)
       const distance = p.s - last.s,
         len = railLength(r),
-        tail = clamp((distance - len) / 3.8, 0, 1)
-      if (distance <= len) {
+        tail = clamp((distance - len) / runout, 0, 1)
+      if (distance <= len && !p.set.slipped) {
         // Keep the trucks / skis on the selected metal surface, but
         // allow a little lean while the rider sets up the next turn.
         const x = last.x + steer * (p.park === 'box' ? 0.25 : 0.095)
         p.x += (x - p.x) * (1 - exp(-dt * 26))
         p.vx *= exp(-dt * 16)
       }
-      p.y = p.lip * (1 - tail * tail) + 0.183 * Math.sin(Math.PI * tail)
-      p.vy = 0
-    } else if (inAir || (r.stop === 55 && p.park && t - p.jump < airtime)) {
+      if (p.set.slipped) {
+        p.vy -= 18 * dt
+        p.y = max(0, p.y + dt * p.vy)
+      } else {
+        p.y = tail >= 1 ? 0 : p.lip * (1 - tail * tail) + 0.183 * Math.sin(Math.PI * tail)
+        p.vy =
+          tail <= 0 || tail >= 1
+            ? 0
+            : ((0.183 * Math.PI * Math.cos(Math.PI * tail) - 2 * p.lip * tail) * p.speed) / runout
+      }
+    } else if (inAir) {
       const u = clamp((t - p.jump) / airtime, 0, 1)
       const arc = parkArc(r, p)
       p.y = (1 - u) * p.lip + 4 * u * (1 - u) * arc
@@ -268,8 +297,8 @@ function step(r: Run, d: AlpineState, p: Rider, a: Entrant, level: number, t: nu
       p.y = p.next >= r.count ? 0 : ramp(r, m, p.s, p.x)
       p.vy = 0
     }
+    if (park(r)) landStyle(r, p, t, dt, steer, a.locked, a.impairment)
   }
-  p.s = min(r.length, p.s + p.speed * dt)
   if (p.next < r.count && p.s >= m.s) cross(r, p, a, m, t)
   if (p.s >= r.length) {
     p.finish = round(t)

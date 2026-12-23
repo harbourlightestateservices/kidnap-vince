@@ -4,15 +4,17 @@ A first-person bachelor-party game for one to six friends. Vince knows about the
 
 ## [Play online](https://kidnap-vince.vercel.app/)
 
-[Browse the gameplay gallery](https://kidnap-vince.vercel.app/screenshots/) on a phone or computer. Choose a collection or search for a game, tap a screenshot and swipe left or right. Each screenshot has a share link.
+[Browse the gameplay gallery](https://kidnap-vince.vercel.app/screenshots/) on a phone or computer. Choose a collection or search for a game, tap a screenshot and swipe left or right. Share a single screenshot, a whole collection, or a filtered search.
 
-On a phone or computer, choose **Play solo** or **Host game**. Share **Invite** in a private game, or choose **Public game** to appear under **Join game**. Refresh the same tab to reconnect to an active room.
+On a phone or computer, choose **Play solo** or **Host game**. Share **Invite** in a private game, or choose **Public game** to appear under **Join game**. Refresh the same tab to reconnect to an active room. A friend arriving late can watch, then open **Join the crew** to play an available NPC on a safe street. That character keeps their wallet, gear and progress. Disconnected players keep their seats while they reconnect.
 
 **New here?** Take the interactive tutorial from the title screen. To test one activity choose **Play solo**, enter your nickname, then **Meet the crew** (or **New night** when a save exists). Choose a character, **Customize**, then **Try an activity**. You can play any of the 11 competitions, 12 sports and side games, 10 break challenges, helicopter flight or vault. Switch rounds from **Settings → Try another activity**. Practice has its own results and leaves your saved night alone.
 
 Solo runs in your browser without a room timer. Open **Play offline** to save the game on the device, or [download the single-file solo game](https://kidnap-vince.vercel.app/solo-offline.html) for a desktop browser with WebGL 2. Your saves stay in that browser. A downloaded copy and the website can have separate saves.
 
-A hosted room has about 35–45 minutes including time in the lobby. Watch the room timer in the lobby and settings. During a full game the host gets checkpoints on safe streets. To resume, the same host opens **Host game → Continue** on the same device and shares a fresh private code. A checkpoint can roll you back to the last safe street. Hosted saves can expire when a new server build goes live. To open this repository from the game, use **Settings → View source on GitHub**.
+Online games start with about 35–45 minutes on the room clock. While you play, the game requests extra time in 30-minute increments, up to four hours from server startup. Check the confirmed time in the lobby and settings. If all players disconnect during street play, the simulation pauses. The room closes after 15 minutes of inactivity or when its server ends.
+
+The current host receives checkpoints on safe streets. To resume, use **Host game → Continue** in the same browser and share the new private code. A checkpoint can roll you back to the last safe street. The game tries the previous checkpoint if the last write was interrupted. Clearing browser storage or changing the signing key can make a save unavailable. A host handoff transfers the last safe checkpoint. Open **Settings → View source on GitHub** for the repository.
 
 ## Launch locally
 
@@ -51,13 +53,17 @@ The Vercel project uses the repository root. `vercel.json` runs `npm run build:v
 
 For a standalone deployment, `npm run build:vercel` produces a complete upload in `.tmp/vercel-release`. Keep private assets, test output and local environment files out of deployments.
 
-The browser asks the same-origin `/api/session` function for the room address. Hosts start a Vercel Sandbox on demand. New games use the same server for each ten-minute window per deployment. Its lifetime is 45 minutes. Browsing public games and joining by code search running servers across deployments. Only listed rooms appear in the public directory. Room data lives in memory. The 15-minute idle timeout for inactive lobbies still applies. Hosting consumes the team's Vercel usage allowance.
+The browser asks the same-origin `/api/session` function for the room address. Hosts start a Vercel Sandbox on demand. New games use the same server for each ten-minute window per deployment. It starts with a 45-minute lifetime. The session service extends an active room's server when a recently active player presents a valid room lease with under 12 minutes left. Extensions are limited to four total hours and depend on hosting capacity. Browsing public games and joining by code search running servers across deployments. Only listed rooms appear in the public directory. Room data lives in memory. The 15-minute idle timeout for inactive lobbies still applies. Hosting consumes the team's Vercel usage allowance.
+
+Set `KVS_REST_KEY` to a stable, private server signing secret in the deployment environment to resume compatible hosted checkpoints across releases. Do not give it a Vite prefix or change it between builds. The offline page does not need this key.
 
 Verify the live game in PowerShell with `$env:BASE='https://kidnap-vince.vercel.app'`, `$env:PRIVATE_ONLY='1'` and `npm.cmd run test:online`. It opens one private room, joins from a second browser context and reconnects during play. On loopback, leave `PRIVATE_ONLY` unset to also check public listings.
 
 ## Play a full day
 
 Choose **Quick** for three events, **Medium** for six or **Long** for all eleven. Pick any order on the map, then get home. Changing the length also sets a suggested NPC skill, which you can adjust separately. Quick start lets the host choose a ride and skips the polls. With Quick start off, the crew votes on the ride, outfit and one supply kit. Each 60-second vote ends early when everyone locks in. The game shows the votes for 4.5 seconds, including skipped votes. Ties draw from the tied leaders. If nobody votes, the whole list is eligible. Vince chooses the scene, season and two shared rescue options. Each person can use one rescue during the day.
+
+In **Customize**, rotate the character and try different hair, facial features, glasses, jackets, trouser styles, shoes and accessories. Save a named look under **Saved** to reuse it on the same device. The crew vote sets your shirt for this night.
 
 The ride sets top speed and turning. Each player gets one use of an outfit ability and one use of the shared kit in **Pack**. Pickups use a separate pocket.
 
@@ -72,7 +78,7 @@ The ride sets top speed and turning. Each player gets one use of an outfit abili
    **Catch Vince.** Hold Q to track him on foot. Face him and hold E within two metres. On a phone hold Grab while moving toward him. After each escape, the countdown shows his two-second head start. Stay close and keep holding E or Grab to try again. A second player can hold E nearby to help. As Vince, run or punch to avoid a grab. Once caught, time two hits on the escape ring. Each new attempt and each extra pair of hands narrows your target. Each escape makes Vince faster, gives him another rush charge and adds one visibility point to everyone else, plus five Sus. After 65 seconds Vince wins the chase and joins the ride voluntarily.
 2. **Board.** The van has an opening driver door on the left, a passenger door on the right and a sliding door at the back right. In the other rides, aim directly at a seat. Look for Drive or Ride and the vehicle number. Six mopeds, two sedans, three golf carts or three tandem bikes seat the whole group. The other six choices each carry six people. NPCs can drive. You can still stow a pickup in the van and take it from a seat.
 3. **Drive.** Turn right at the traffic lights, then follow the gold route. Near the venue, any passenger or driver can press **E** or tap **Enter**. You can also walk through the front door. The crew meets at the entrance and the rides wait at the curb. To sprint on foot, hold **Shift** or push the touch stick to the edge.
-4. **Compete.** After each event the winner gets first pick from the Bag of Shame. Each player has five seconds to choose from the pictured gear. The timer picks a random remaining item if you miss your turn. The queue shows who chooses next. Gear raises visibility by the amount shown, up to eight points from gear alone. Leave the venue and board again for the next leg.
+4. **Compete.** After each event the winner gets first pick from the Bag of Shame. Each player has five seconds to choose from the pictured gear. The timer picks a random remaining item if you miss your turn. The queue shows who chooses next. Gear raises visibility by the amount shown, up to eight points from gear alone. Leave the venue and board again for the next leg. Tap **Walk to ride** or press **X** while away from the seats to follow a path to the exit. Move manually to take over. Once you reach the vehicle, use the seat prompt.
 5. **Get home.** Each survivor takes a separate route through their home. Start outside, get the door open quietly, cross the hall and finish the chores on your way to bed. Hold Space or Tiptoe, watch for noisy obstacles and follow the tap, hold or release prompt at each task. If either the wife or baby meter hits 100%, SWAT immediately takes you out of the game. Vince and at least one other player must succeed to unlock the wedding.
 
 | Event | How to play |
@@ -82,7 +88,7 @@ The ride sets top speed and turning. Each player gets one use of an outfit abili
 | Axe throwing | Make nine throws. Aim high to compensate for drop. The middle targets move and the final three throws count double. |
 | Fishing | Board the charter at the pier and sail offshore. Cast higher for heavier fish. Wait for the bite, then reel in pulses to keep tension under control. Total weight wins. |
 | Mechanical bull | Steer against the lean. Hold E to steady yourself and release to recover grip. Each 20-second stage gets harder. A fall costs time before you remount. |
-| Poker tournament | Read your private hand at the table. Fold, check, call or raise. Most chips when the clock expires wins. |
+| Poker tournament | Read your private hand at the table. Fold, check, call or raise. Press **A** then **Enter** to confirm all-in. **I** opens Pack. Most chips when the clock expires wins. |
 | Pottery class | Shape and decorate as many sculptures as possible. Precision and speed separate close results. |
 | Arcade brawl | Use the arcade cabinet to knock opponents over the edge. The last player on the docks wins. |
 | Mini Golf Quest | Read each hole from behind your golfer, aim and putt. Lowest total over nine holes wins. |
@@ -97,7 +103,14 @@ Press **M** or open the minimap to set a route. Only the main competitions need 
 - **The mountains** have a road to the summit, a gondola, skiing, snowboarding, tobogganing, paragliding and wingsuit flight. Watch for kickers, boxes, rails and the big jump on the two terrain park runs.
 - **Cameras** change with **C** or the camera button while skateboarding, skiing, snowboarding, tobogganing, surfing, wakeboarding, paragliding and wingsuit flying. Each activity remembers its own view in your browser. Mini golf uses a third-person shot camera.
 - **Money** starts at $45 each. Search containers, complete wedding errands, win prizes or risk pickpocketing. You can send a teammate $5 from **Pack**, visit the bank, or use the timed vault challenge. With three trust points you can call a partner to ask for $28 up to twice. Keep enough for gifts, supplies or a ride.
+- **Wedding album** appears in **Map → Jobs**. Set photo GPS for one of the three requests, get out, stand across the road facing the sign and press **N** or tap **Take photo**. Each new shot pays the photographer $8 and removes one visibility point. Complete all three for nine less Group Sus. Friends can cover different locations. The recap credits everyone. Save your own pictures from **Album** before leaving. The game captures only its own canvas and keeps images in memory on that device.
+- **Street stories** change from night to night. Ask a local about their problem, remember the clue and complete the order at the destination. A correct answer pays $18, gives helpers $7 and cuts Group Sus by six. A mistake adds three. A local remembers who helped.
+- **Clean driving** pays once per leg. Drive 150 metres without a collision for $2 and up to three less Group Sus. Steer at least 100 metres yourself for $4 and up to six less. The crew can remove up to ten points this way per leg.
 - **Services** include market stalls, shops, the hospital, public washrooms and the airport. Walk to a counter, speak with the staff and check the nearby prompts. There are also buskers and other locals to meet along the street.
+
+### Enter a shop
+
+At the pharmacy, liquor store or gift shop, press **E** or tap **Enter** from a nearby vehicle or walk up to the door. Walk to the clerk and use **E** or the on-screen prompt to browse and pay. Other players can keep driving. To buy without leaving the vehicle, open **Pack → Shop from vehicle**. A pill you pick up goes in your hand. Press **G**, tap **Use**, or choose **Pack → In hand**. If you are already sober it stays with you.
 
 ### Try the sports
 
@@ -122,6 +135,8 @@ In vehicles, steer by sliding horizontally or pressing either end of the steerin
 ## Snacks and items
 
 Breaks are optional. Try coffee, fries, ice cream, pastries, the pub, spa, cigar shop, trading cards, karaoke or the photo booth. Reach the target to earn cash, a short boost and less Group Sus. A first flawless clear can award an escape pass, reduced visibility or extra cash. If at least three people earn their first perfect result together and everyone in the party does it, Group Sus drops to zero. A poor attempt can raise suspicion. You can improve your personal best without collecting the same award repeatedly.
+
+At the end of an event, check **Pack** for the $9 pizza round. The first slice cuts Group Sus by five and each teammate joining cuts it by another two. Each buyer also loses one visibility point.
 
 Look for teal rings at the start and beside the venues. Keep one item in your pocket. The label explains the effect before you spend it. Drop it to share with a friend. The intoxication meter tells you how many bottles of water you need to sober up. Water also clears Brain Freeze. Disguises give 12 seconds of cover, remove three Sus and lower your visibility by one.
 
@@ -175,6 +190,8 @@ Missing the call or slipping twice starts a **two-minute** countdown. Only time 
 | Action | Desktop | Phone |
 |---|---|---|
 | City map or pack | M or I | Tap map or Pack |
+| Take a requested wedding photo | N when framed | Take photo |
+| Walk to the ride after an event | X while a seat is out of reach | Walk to ride |
 | Board, downhill or flight camera | C in supported sports | Tap the camera icon |
 | Phone, warning inbox or answer a call | P | Tap the phone or alert |
 | Speak on a call | E when the pointer reaches green | Tap the dial on green |
@@ -246,6 +263,29 @@ node tests/washroom-browser.mjs
 ```
 
 For two browsers in a private test room, start `node --import tsx server/local-test.ts --dev` with `GAME_SPEED=1` on loopback and run `node tests/sports-online.mjs` against that BASE. Keep test scenarios local.
+
+### Six-player and endurance checks
+
+Run these against a dedicated test server with no other users. Use a normal-speed loopback Vite server for the development browser tests. They use the real game modules to steer clients or arrange an initial scene. Only the last command needs a second terminal with a clean, low-load browser session for a full night.
+
+```powershell
+$env:BASE='http://127.0.0.1:4760/'
+npm.cmd run test:backlog
+npm.cmd run test:six
+npm.cmd run test:six-browser
+npm.cmd run test:shops
+npm.cmd run test:album
+node.exe tests/interrupt-browser.mjs
+npm.cmd run test:continue
+npm.cmd run test:graphics
+$env:STRICT_GPS='1'
+npm.cmd run test:balance
+$env:NIGHT='11'
+npm.cmd run test:night
+npm.cmd run test:night-browser
+```
+
+`test:balance` runs without a server. Set `SEEDS`, `CREWS`, `LENGTHS` or `MODES` to comma-separated trial lists. The default run checks 27 complete simulations. To repeat the 81-night sweep, run the defaults with strict GPS, then repeat with `SEEDS=982,1307` and `CREWS=3,4,5`. `test:night` drives six private clients through a complete route and checks score and roster agreement under variable delays and dropped movement inputs. `test:night-browser` renders six separate Chrome views on loopback. The browser tests emulate phone layouts. They cannot measure battery use, heat or hardware limits on a physical phone.
 
 ## Implementation map
 

@@ -6,11 +6,11 @@ import { menuLayout } from './workout-layout'
 const coral = '#ff694a',
   teal = '#1e9b9f'
 const hints: Record<Plan, string> = {
-  box: 'Chain combos',
+  box: 'Copy the punches',
   bench: 'Balance the bar',
-  row: 'Time each pull',
-  wall: 'Hit moving targets',
-  all: 'Try all four',
+  row: 'Hold and release',
+  wall: 'Aim and throw',
+  all: 'One set of each',
 }
 const { min, max, PI } = Math
 

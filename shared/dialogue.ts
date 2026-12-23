@@ -46,3 +46,11 @@ export function voicePitch(i: number, seed: number, female: boolean) {
   const slot = female && i === 5 ? 3 : i
   return rates[(slot + Math.abs(seed)) % rates.length]
 }
+
+export function phoneRate(line: Line,i:number,seed:number,female:boolean,soft:boolean){
+  const pitch=voicePitch(i,seed,female)
+  // A forwarded warning only remains in the receiver's ear for 1.9 s.
+  if(line==='warn')return Math.max(1.02,pitch)
+  if(line==='worried'||line==='scared'||line==='looking')return pitch*1.055
+  return pitch*(soft ? .965 : 1)
+}

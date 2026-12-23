@@ -1,4 +1,12 @@
-import { living, podium, stunned, tideStarts, waveAt, type BumperState } from '../../shared/festival/bumper'
+import {
+  living,
+  podium,
+  protectedAt,
+  stunned,
+  tideStarts,
+  waveAt,
+  type BumperState,
+} from '../../shared/festival/bumper'
 import { BumperScene, controls } from './bumper-scene'
 import { drawHud, seats, type Stick } from './bumper-hud'
 import { clamp, type BasinFrame } from './bumper-art'
@@ -6,24 +14,22 @@ import type { GameView, TouchPoint } from './view'
 
 class BumperGame implements GameView<BumperState> {
   how: [string, string] = [
-    'Ram with your nose. Three hits and out.',
-    'WASD to drive · Space to boost · Last kart standing wins',
+    'Ram nose first. Brace just before a hit to recharge.',
+    'WASD drive · Space boost · F brace · Three hits and out',
   ]
   private scene?: BumperScene
   private aim?: Stick
   private cursor?: TouchPoint
   private frame?: BasinFrame
   private target = -1
-  private pedal?: { id: number; go: number }
+  private pedal?: { id: number; go: number; press?: 'boost' | 'brace' }
   private serial = -1
   private warning = 0
   private lastPress = -1e5
+  private braceSerial = -1
   private winner = -1
   private release = () => {
-    if (this.aim || this.pedal) this.frame?.axis(0, 0)
-    this.pedal = undefined
-    this.aim = undefined
-    this.cursor = undefined
+    if (this.frame && (this.aim || this.pedal)) this.cancelInputs(this.frame)
   }
   constructor() {
     if (typeof window !== 'undefined') window.addEventListener('blur', this.release)
@@ -36,25 +42,39 @@ class BumperGame implements GameView<BumperState> {
     const n = options.indexOf(this.target)
     return options[next ? (n + 1) % options.length : Math.max(n, 0)] ?? 0
   }
-  private action(f: BasinFrame) {
+  cancelInputs(f: BasinFrame) {
+    this.aim = undefined
+    this.cursor = undefined
+    this.pedal = undefined
+    f.axis(0, 0)
+  }
+  private action(f: BasinFrame, command: 'boost' | 'brace' = 'boost') {
     const {
       time: t,
       me,
       event: { data: d },
     } = f
-    if (me < 0 || t < 0 || d.finish || t - this.lastPress < 235) return
+    if (me < 0 || t < 0 || d.finish || f.interrupted) return
+    const counter =
+      command === 'boost' &&
+      this.braceSerial >= 0 &&
+      d.events.some((e) => e.id > this.braceSerial && e.kind === 'block' && e.from === me && e.perfect)
+    if (t - this.lastPress < 235 && !counter) return
     const car = d.cars[me]
+    if (command === 'brace' && (!car.hp || protectedAt(car, t))) return
     if (!car.hp) {
       this.target = this.focus(f, true)
       this.lastPress = t
       f.sound('tap')
     } else if (t >= car.ready && !stunned(car, t)) {
-      f.send('boost')
+      f.send(command)
+      this.braceSerial = command === 'brace' ? d.serial : -1
       this.lastPress = t
-      f.sound('go')
+      f.sound(command === 'brace' ? 'tap' : 'go')
     }
   }
   key(f: BasinFrame, code: string, down: boolean) {
+    if (down && code === 'KeyF') this.action(f, 'brace')
     if (down && ['Space', 'KeyE', 'ShiftLeft', 'ShiftRight', 'Enter'].includes(code)) this.action(f)
   }
   private steer(f: BasinFrame) {
@@ -84,14 +104,15 @@ class BumperGame implements GameView<BumperState> {
       time: t,
       event: { data: d },
     } = f
-    if (me < 0 || t < 0 || d.finish) return
-    const { trigger, stick, pedal: b } = controls(f)
+    if (me < 0 || t < 0 || d.finish || f.interrupted) return
+    const { trigger, stick, pedal: b, brace } = controls(f)
     const fire = Math.hypot(p.x - trigger.x, p.y - trigger.y) <= trigger.r + 6
+    const block = Math.hypot(p.x - brace.x, p.y - brace.y) <= brace.r + 4
     const gas = p.x >= b.x - 5 && p.y >= b.y - 3
     const go = p.x >= b.x + b.bw + 3 ? 1 : -1
     if (p.type === 'down') {
-      if (fire) {
-        this.action(f)
+      if (fire || block) {
+        this.action(f, block ? 'brace' : 'boost')
         return
       }
       if (!d.cars[me].hp) return
@@ -106,10 +127,15 @@ class BumperGame implements GameView<BumperState> {
       const near = f.touch && Math.hypot(p.x - stick.x, p.y - stick.y) <= stick.r * 1.44
       this.aim = { id: p.id, x: near ? stick.x : p.x, y: near ? stick.y : p.y, dx: 0, dy: 0, mouse: !f.touch }
     } else if (p.id === this.pedal?.id) {
-      if (fire) {
-        this.pedal.go = 1
-        this.action(f)
-      } else if (gas) this.pedal.go = go
+      if (fire || block) {
+        const cmd = block ? 'brace' : 'boost'
+        this.pedal.go = block ? 0 : 1
+        if (this.pedal.press !== cmd) this.action(f, cmd)
+        this.pedal.press = cmd
+      } else {
+        this.pedal.press = undefined
+        if (gas) this.pedal.go = go
+      }
       this.steer(f)
       return
     }
@@ -130,7 +156,7 @@ class BumperGame implements GameView<BumperState> {
       this.serial = e.id
       if (me >= 0 && (e.from === me || e.to === me)) {
         if (e.kind === 'ram' || e.kind === 'out' || e.kind === 'tide') f.sound(e.to === me ? 'bad' : 'good')
-        else if (e.kind === 'charge') f.sound('good')
+        else if (e.kind === 'charge' || (e.kind === 'block' && e.from === me)) f.sound('good')
         else if (e.kind === 'shield') f.sound('tap')
         else f.sound('hit')
       } else if (e.kind === 'out') f.sound('hit')
@@ -150,8 +176,8 @@ class BumperGame implements GameView<BumperState> {
       this.scene = new BumperScene(f)
       if (f.touch)
         this.how = [
-          'Ram with your nose. Three hits and out.',
-          'Steer left thumb · GO or REV right thumb · Tap BOOST',
+          'Ram nose first. Brace just before a hit to recharge.',
+          'Steer left · GO or REV right · Tap BOOST or BRACE',
         ]
     }
     this.frame = f
@@ -160,7 +186,15 @@ class BumperGame implements GameView<BumperState> {
     this.scene.render(f, this.target)
     if (f.me !== this.target || f.event.data.finish) this.release()
     this.sounds(f)
-    drawHud(f, l, this.scene, this.target, this.aim, this.lastPress, this.pedal?.go)
+    drawHud(
+      f,
+      l,
+      this.scene,
+      this.target,
+      this.aim,
+      this.braceSerial >= 0 ? -1e5 : this.lastPress,
+      this.pedal?.go,
+    )
   }
   dispose() {
     if (typeof window !== 'undefined') window.removeEventListener('blur', this.release)

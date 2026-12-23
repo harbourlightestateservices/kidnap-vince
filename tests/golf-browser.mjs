@@ -59,8 +59,24 @@ try {
       else await p.keyboard.press('c')
       await p.waitForFunction(() => window.puttLabels['MAP  −'])
       await snap('map')
+      const aim = await p.evaluate(async () => {
+        const { golfLayout, golfMap } = await import('/src/festival/golf.ts')
+        const { courses } = await import('/shared/festival/golf.ts')
+        const { width: w, height: h } = document.querySelector('#festival canvas').getBoundingClientRect()
+        const [x, y] = golfMap(golfLayout({ w, h }), true, courses[0]).point(1.8, 7.3)
+        return { x, y }
+      })
+      await tap(aim)
+      await p.waitForTimeout(126)
+      assert.equal((await raw()).data.balls[0].shots, 0)
       if (touch) await tap((await current())['MAP  −'])
       else await p.keyboard.press('c')
+      if (touch) await tap(labels['L SPIN'])
+      else await p.keyboard.press('z')
+      await p.waitForFunction(() => window.puttLabels['RESET'] || window.puttLabels['Z  RESET'])
+      await snap('spin')
+      if (touch) await tap(labels['L SPIN'])
+      else await p.keyboard.press('z')
       const power = labels['POWER   W / S'] || labels.POWER
       const value = Object.entries(labels).find(([k]) => k.endsWith('%'))[1]
       if (touch) {
@@ -80,7 +96,10 @@ try {
       await p.waitForTimeout(260)
       await snap('aim')
       const fresh = await current()
-      const pin = Object.entries(fresh).find(([s]) => /^\d+\.\d m$/.test(s))?.[1]
+      // The flag can move to a screen-edge arrow after a long drag.
+      const pin = Object.entries(fresh)
+        .filter(([s]) => /^(?:‹ )?\d+\.\d m(?: ›)?$/.test(s))
+        .sort((a, b) => b[1].t - a[1].t)[0]?.[1]
       assert.ok(pin, 'Missing flag distance')
       await tap(pin)
       await tap({ x: (power.x + value.x) / 2, y: power.y + 11 })

@@ -1,5 +1,5 @@
 import { west,east,streets,crossRoads,summitZ } from '../shared/blocks'
-import { cityEntrances,escapeDoor,entrances, closestEntrance, nearbyEntrance, turnMs, escapeMs } from '../shared/getaway'
+import { cityEntrances,escapeDoor,entrances, closestEntrance, nearbyEntrance, turnMs, escapeMs, drivewayHeight } from '../shared/getaway'
 import { vehicleIndex, atWheel } from '../shared/fleet'
 import { stopX } from '../shared/road'
 import { Scenery, jetSki, skiHeight } from './hiding'
@@ -100,6 +100,7 @@ function armoredVan(body: T.Group, frame: T.Group) {
   box(body, glass, 0, 1.966, -1.95, 2.04, 0.696, 0.036).rotation.x = 0.25
   box(body, trim, 0, 1.973, -1.969, 0.078, 0.756, 0.054).rotation.x = 0.25
   box(body, steel, 0, 2.241, -1.904, 2, 0.031, 0.019)
+  stencil(body, 0, 1.432, -2.835, pi, 0.41)
   box(body, black, 0, 1.07, -2.834, 2.244, 0.53, 0.074)
   box(body, trim, 0, 0.716, -2.84, 2.49, 0.278, 0.235, 1)
   for (let j = 0; j < 5; j++) box(body, steel, 0, 0.936 + j * 0.074, -2.885, 1.154, 0.025, 0.03)
@@ -122,6 +123,7 @@ function armoredVan(body: T.Group, frame: T.Group) {
     for (const z of [-1.89, 1.86]) {
       box(body, trim, d * 1.127, 1.017, z, 0.241, 0.21, 1.24, 1)
       const wheel = group(frame, d * 1.081, 0.51, z)
+      wheel.name = 'Patrol wheel'
       tube(wheel, black, 0, 0, 0, 0.509, 0.32).rotation.z = pi / 2
       tube(wheel, steel, d * 0.17, 0, 0, 0.326, 0.045).rotation.z = pi / 2
       tube(wheel, black, d * 0.198, 0, 0, 0.244, 0.032).rotation.z = pi / 2
@@ -155,8 +157,8 @@ function armoredVan(body: T.Group, frame: T.Group) {
   for (let j = 0; j < 4; j++) box(body, trim, 0, 2.619, -0.162 + j * 0.685, 1.96, 0.074, 0.109)
   box(body, black, 0, 2.583, -1.132, 1.81, 0.128, 0.41)
   line(body, black, [0.85, 2.43, 2.07], [0.894, 3.514, 2.31], 0.017)
-  return (age: number, t: number, reduced: boolean) => {
-    for (const w of wheels) w.rotation.x = reduced ? 0 : -t * 44
+  return (age: number, roll: number, reduced: boolean) => {
+    for (const w of wheels) w.rotation.x = reduced ? 0 : -roll
     for (const d of doors) d.position.z = 0.436 + 1.495 * T.MathUtils.smoothstep(age, 4.28, 5.16)
   }
 }
@@ -296,15 +298,30 @@ export function buildTransport(mode: Vehicle) {
     lamp.add(glow)
     return { glow, block, d }
   })
+  let lastRun = -1, roll = 0
   return {
     root,
-    update(r: RaidState, now: number, reduced: boolean) {
-      const v = transport(r, now),
-        age = (now - r.started) / 1000
+    update(r: RaidState, now: number, reduced: boolean, unit = 0) {
+      const age = (now - r.started) / 1000
+      const patrol = r.pursuit?.police[unit]
+      const launch = r.pursuit?.roads?.[unit]?.launch
+      const v = patrol
+        ? {
+            ...patrol,
+            y: r.pursuit?.kind === 'sea' ? 0.08
+              : launch && now < r.searchAt ? drivewayHeight(patrol.z, launch) : 0.008,
+            t: 0,
+          }
+        : transport(r, now)
+      if (mode === 'van') {
+        const step = dist(root.position, v)
+        if (lastRun !== r.started || reduced) roll = 0
+        else roll += step / 0.509
+        lastRun = r.started
+      }
       root.position.set(v.x, v.y, v.z)
       root.rotation.y = -v.yaw
-      if (r.pursuit?.kind === 'road') move(0, age * 0.4, reduced)
-      else move(age, v.t, reduced)
+      move(r.pursuit?.kind === 'road' ? 0 : age, mode === 'van' ? roll : v.t, reduced)
       for (const { glow, block, d } of lamps) {
         const lit = reduced || Math.sin(age * 6.6) * d > 0
         glow.scale.setScalar(lit ? 2.42 : 0.26)
@@ -379,6 +396,19 @@ export class RaidView {
     parent.add(this.root)
     this.root.visible = false
   }
+  private chaseVehicle(key: string, kind: 'sea' | 'road') {
+    let craft = this.chasing.get(key)
+    if (!craft) {
+      craft = buildTransport(kind === 'sea' ? 'boat' : 'van')
+      this.chasing.set(key, craft)
+      craft.root.visible = false
+      this.root.add(craft.root)
+    }
+    return craft
+  }
+  prepare() {
+    this.chaseVehicle('van0','road')
+  }
   update(w: World, now: number, cam: T.PerspectiveCamera, reduced: boolean, film: boolean) {
     const r = w.raid
     this.scenery.update(w, cam, now, reduced)
@@ -400,14 +430,9 @@ export class RaidView {
         // Convoy patrols share the same launch lane until the cars split up.
         if (chase.kind === 'road' && chase.police.slice(0, i).some((other) => dist(q, other) < 5.95)) return
         const key = r.mode + i
-        if (!this.chasing.has(key))
-          this.chasing.set(key, buildTransport(chase.kind === 'sea' ? 'boat' : 'van'))
-        const craft = this.chasing.get(key)!
-        if (!craft.root.parent) this.root.add(craft.root)
+        const craft = this.chaseVehicle(key, chase.kind)
         craft.root.visible = true
-        craft.update(r, now, reduced)
-        craft.root.position.set(q.x, chase.kind === 'sea' ? 0.08 : 0.03, q.z)
-        craft.root.rotation.y = -q.yaw
+        craft.update(r, now, reduced, i)
         if (chase.kind !== 'sea') return
         const v = chase.craft[i]
         let ski = this.skis.get(i)

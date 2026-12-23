@@ -1,5 +1,5 @@
 import './kart-hud.css'
-import { bendAt, kartColors, kartLap, padLeft, wrongWay } from '../shared/karts'
+import { bendAt, kartColors, kartLap, kartTime, lastSector, padLeft, wrongWay } from '../shared/karts'
 import {
   boostPads,
   gates,
@@ -30,8 +30,8 @@ export function kartGoal(w: World, p: Driver, now: number) {
   const left = Math.max(0, Math.ceil((w.limit - now) / 1000))
   if (p.finish)
     return (
-      (p.finish / 1000).toFixed(2) +
-      ' s  ·  ' +
+      kartTime(p.finish) +
+      '  ·  ' +
       w.people.filter((q) => q.kart >= 0 && !q.finish).length +
       ' still racing'
     )
@@ -82,6 +82,7 @@ export function kartHUD(w: World, p: Driver, now: number, touch: boolean) {
   kartAudio(p, elapsed)
   const gate = p.finish ? gates : Math.max(0, p.gate) % gates
   const split = s?.split.at(-1) ?? 0
+  const sector = s && lastSector(s)
   const lastLapAt = s?.split.reduce((a, b) => a + b, 0) ?? 0
   const q = roadPoint(p),
     bend = bendAt(q.t),
@@ -121,12 +122,25 @@ export function kartHUD(w: World, p: Driver, now: number, touch: boolean) {
   } else if (p.gate >= gates * laps - 1) {
     stage = 'line'
     cue = 'Finish straight'
+  } else if (s && (s.draft ?? 0) > 0.22) {
+    stage = 'draft'
+    cue = bend.to < 6 ? 'Pass · turn right' : 'Slipstream'
+    fraction = s.draft!
   }
   if (hud.dataset.stage !== stage && hud.dataset.owner === String(p.kart) && stage === 'line') sound('banner')
   hud.dataset.stage = stage
   hud.dataset.owner = String(p.kart)
   label('lapNumber', p.finish ? 'P' + rank(w, p) : 'Lap ' + kartLap(p) + ' / ' + laps)
-  label('lapGate', p.finish ? 'Finished' : 'Gate ' + gate + ' / ' + gates)
+  let clock = p.finish ? 'Finished' : 'Gate ' + gate + ' / ' + gates
+  let pace = ''
+  if (sector && !p.finish && elapsed - sector.at < 1550) {
+    const d = sector.delta
+    const sign = d === undefined ? '' : d < 0 ? '−' : '+'
+    clock = 'S' + sector.number + '  ' + sign + (Math.abs(d ?? sector.time) / 1000).toFixed(2) + ' s'
+    if (d !== undefined) pace = d <= 0 ? 'faster' : 'slower'
+  }
+  if (hud.dataset.pace !== pace) hud.dataset.pace = pace
+  label('lapGate', clock)
   label('kartCue', cue)
   if (hud.dataset.gate !== String(gate)) {
     hud.dataset.gate = String(gate)

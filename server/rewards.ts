@@ -4,6 +4,31 @@ import type { Standing } from '../shared/festival/index.ts'
 import type { Street } from './street.ts'
 
 export const credit = (a: Player, n: number) => (a.cash = Math.max(0, (a.cash ?? 0) + Math.floor(n)))
+// Count resolved physics substeps, never the jump from parking, a reset or a replay.
+export function recordDriving(t: Street, i: number, distance: number, guided: boolean, collision: boolean) {
+  const { w, s, game } = t, c = w.city, driver = s.players[i]
+  if (!c || w.step !== 'road' || w.raid || w.jail || !driver?.online || !active(driver) ||
+      w.people[i].seat < 0 || c.driving?.[i]?.reward) return
+  if (collision) {
+    if (c.driving) delete c.driving[i]
+    return
+  }
+  if (w.incident || !(distance > 0.001 && distance <= 1)) return
+  const team = (c.driving ??= {})
+  const run = (team[i] ??= {metres:0, manual:0, reward:0, relief:0})
+  run.metres += distance
+  if (!guided) run.manual += distance
+  if (run.metres < 150) return
+  const manual = run.manual >= 100
+  run.metres = 150
+  run.reward = manual ? 4 : 2
+  const claimed = Object.values(team).reduce((sum, leg) => sum + leg.relief,0)
+  run.relief = Math.min(10 - claimed, manual ? 6 : 3)
+  credit(driver, run.reward)
+  const saved = Math.min(s.sus, run.relief)
+  game.log(driver.id+' · clean drive',-run.relief)
+  t.party.feed(i, '150 m clean · +$'+run.reward+(saved?' · −'+saved+' Group Sus':''))
+}
 export function payPlaces(t: Street) {
   const { w, s } = t,
     c = w.city

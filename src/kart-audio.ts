@@ -1,3 +1,4 @@
+import { effectsOutput } from './audio'
 import { effectsContext, prefs } from './audio'
 import { clamp, type Driver } from '../shared/sim'
 import { padLeft } from '../shared/karts'
@@ -12,7 +13,7 @@ function engine(ctx: AudioContext) {
   filter.type = 'lowpass'
   filter.Q.value = 1.6
   amp.gain.value = 0
-  motor.connect(filter).connect(amp).connect(ctx.destination)
+  motor.connect(filter).connect(amp).connect(effectsOutput(ctx))
   const hiss = ctx.createBufferSource(),
     tyres = ctx.createBiquadFilter(),
     skid = ctx.createGain()
@@ -24,7 +25,7 @@ function engine(ctx: AudioContext) {
   skid.gain.value = 0
   tyres.type = 'bandpass'
   tyres.Q.value = 6
-  hiss.connect(tyres).connect(skid).connect(ctx.destination)
+  hiss.connect(tyres).connect(skid).connect(effectsOutput(ctx))
   motor.start()
   hiss.start()
   return { ctx, motor, filter, amp, hiss, tyres, skid, end: 0, pulse: 0 }
@@ -68,7 +69,7 @@ export function kartAudio(p: Driver, elapsed: number) {
     amp.gain.value = 0
     amp.gain.linearRampToValueAtTime(0.055 * volume, now + 0.03)
     amp.gain.exponentialRampToValueAtTime(0.0001, now + 0.244)
-    chirp.connect(amp).connect(ctx.destination)
+    chirp.connect(amp).connect(effectsOutput(ctx))
     chirp.start(now)
     chirp.stop(now + 0.25)
   }

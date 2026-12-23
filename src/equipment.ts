@@ -12,11 +12,14 @@ import { axeCount } from '../shared/activities'
 import { AxeGuide, axeModel, showAxes } from './axes'
 import { CharterShow, makeRod, TagShow } from './venueEffects'
 import type { RoomState } from '../shared/data'
+import { activityGrip, handColor } from './stylist-grip'
 
 export class Equipment {
   private bedroom?: BedroomScene
   private otherGear: T.Group[] = []
-  private handAt = new T.Vector3()
+  private skin = new T.MeshStandardMaterial({ color: 0xd9946d, roughness: .83 })
+  private look = ''
+  private subject = -1
   otherPlayers(w: World, actors: import('./actors').Actor[], bodies: T.Group[], now: number) {
     for (let i = 0; i < actors.length; i++) {
       const body = bodies[i],
@@ -47,9 +50,9 @@ export class Equipment {
         }
       }
       mesh.rotation.x = id === 4 ? 0.48 : id === 2 ? -p.pitch : 0
+      mesh.rotation.y = id === 6 ? -(p.line?.rod ?? 0) : 0
       if (id === 6 && !prefs.motion) mesh.rotation.x = -castFrame(p, now).swing
-      mesh.position.copy(body.worldToLocal(joint.getWorldPosition(this.handAt)))
-      mesh.position.y -= 0.056
+      activityGrip(mesh,joint,id)
     }
     if(this.charter?.root.visible)this.charter.otherLines(w,this.otherGear,now)
   }
@@ -93,6 +96,7 @@ export class Equipment {
       ball(h, skin, x, y, 0.026, wide || cup ? 0.058 : 0.043, 0.014, 0.018).rotation.z = -0.08
     }
     ball(h, 0xe5a179, 0.023, 0.041, 0.041, 0.019, 0.042, 0.021).rotation.z = 0.83
+    for(const part of h.children) if(part instanceof T.Mesh) part.material=this.skin
   }
   release() {
     this.bedroom?.root.removeFromParent()
@@ -102,11 +106,18 @@ export class Equipment {
       q.root.removeFromParent()
     }
     this.hand.removeFromParent()
+    this.skin.dispose()
     this.sight.dispose()
     this.charter?.dispose()
     this.tag.dispose()
   }
   update(w: World, i: number, now: number,s:RoomState,aim: {pitch:number;yaw:number}=w.people[i]) {
+    const look=s.players[i]?.style??''
+    if(this.subject!==i || look!==this.look){
+      this.subject=i
+      this.look=look
+      this.skin.color.setHex(handColor(i,look))
+    }
     if (w.step === 'house' && !this.bedroom) {
       this.bedroom = new BedroomScene()
       this.scene.add(this.bedroom.root)
@@ -213,7 +224,8 @@ export class Equipment {
     if (id === 8) {
       const bull = bullFrame(w, p, now)
       const holding=!!p.saddle?.gripping
-      this.hand.position.set(prefs.motion?0:-.067*p.energy,-.153+(holding?.014:0),-.568)
+      const posture = prefs.motion ? 0 : (p.saddle?.posture ?? 0)
+      this.hand.position.set(prefs.motion?0:-.067*p.energy,-.153+(holding?.014:0) - 0.018 * posture,-.568 + 0.041 * posture)
       this.hand.rotation.x = prefs.motion ? 0 : -bull.pitch * 0.62
       this.hand.rotation.z = prefs.motion ? 0 : -bull.roll * 0.62
       if(this.brace)this.brace.visible=holding
@@ -228,7 +240,8 @@ export class Equipment {
     this.sight.update(p, station(w, i).x, (now - w.goal) / 1000, now, this.camera, id === 4 && !!w.goal)
     if(this.charter){
       this.charter.root.visible=false
-      if(id===6&&this.rod&&this.charter.update(p,aim,now,this.camera,this.hand,this.rod,prefs.motion))sound('splash')
+      if (id === 6 && this.rod && this.charter.update(p, aim, now, this.camera, this.hand, this.rod, prefs.motion, (now - w.goal) / 1000))
+        sound('splash')
     }
   }
 }

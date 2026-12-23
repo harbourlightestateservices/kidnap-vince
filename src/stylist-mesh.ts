@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { PersonalStyle } from '../shared/style'
+import { names } from '../shared/data'
 import { swatches } from './stylist-colors'
 
 // The cast exports are one skinned primitive each. These are the starts of
@@ -112,6 +113,7 @@ type Buffers = {
   weights: T.BufferAttribute
   sleeves: T.BufferAttribute
   bridges: Uint8Array
+  concealed: Uint8Array
   print: ReturnType<typeof printShader>
   parts: Uint8Array
   head: number
@@ -119,7 +121,9 @@ type Buffers = {
   hidden: number
 }
 const originals = new WeakMap<T.BufferGeometry, Buffers>()
+const longSleeves = 1 << 14
 const reaching = 1 << 15
+const shortSleeves = 1 << 16
 const clamp = T.MathUtils.clamp
 const inRange = (i: number, a: number, b: number) => i >= a && i < b
 
@@ -149,52 +153,90 @@ function sleeveSeams(mesh: T.SkinnedMesh, count: number) {
     }
   }
   const tris = g.index!.array,
-    bridges = new Uint8Array(tris.length / 3)
+    bridges = new Uint8Array(tris.length / 3),
+    concealed = new Uint8Array(tris.length / 3)
+  const cuff = -mesh.skeleton.boneInverses[14].elements[13] + 0.048
   for (let i = 0; i < tris.length; i += 3) {
     const a = tris[i],
       b = tris[i + 1],
       c = tris[i + 2]
     if (a >= count || b >= count || c >= count) continue
+    // A long jacket covers the old sleeve and the skin down to its cuff.
+    // This prevents a coloured patch coming through on a bent elbow.
+    if (influence[a] + influence[b] + influence[c] >= 2 && xyz.getY(a) > cuff) {
+      concealed[i / 3] = shoulder - Math.min(xyz.getY(a), xyz.getY(b), xyz.getY(c)) < 0.144 ? 2 : 1
+    }
     if (influence[a] === influence[b] && influence[a] === influence[c]) continue
     if (inRange(shoulder - (xyz.getY(a) + xyz.getY(b) + xyz.getY(c)) / 3, 0.075, 0.43)) bridges[i / 3] = 1
   }
-  return { weights, sleeves, bridges }
+  return { weights, sleeves, bridges, concealed }
 }
 
 // Sample prints in bind space per pixel. The original garment is too coarse
 // for vertex-colour checks and stripes. It bends with the cloth as usual.
-function printShader(mesh: T.SkinnedMesh, parts: Uint8Array, head: number, hem: number) {
+function printShader(mesh: T.SkinnedMesh, parts: Uint8Array, head: number, hem: number, markers: Int8Array) {
   const material = mesh.material as T.MeshStandardMaterial
   const uniforms = {
     printCode: { value: 0 },
+    shirtNumber: { value: 1 },
     printTrim: { value: new T.Color() },
+    trackTrim: { value: new T.Color() },
+    track: { value: false },
+    expression: { value: new T.Vector2() },
     printSize: { value: new T.Vector2(head + 0.03, 1 / (head + 0.03 - hem)) },
   }
-  mesh.geometry.setAttribute(
-    'cloth',
-    new T.Uint8BufferAttribute(
-      parts.map((p) => (p === Part.Top ? 1 : 0)),
-      1,
-    ),
-  )
+  for (let i = 0; i < parts.length; i++) {
+    markers[i * 3] = parts[i] === Part.Top ? 1 : parts[i] === Part.Pants ? -1 : 0
+  }
+  mesh.geometry.setAttribute('cloth', new T.Int8BufferAttribute(markers, 3))
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader =
-      'attribute float cloth; varying vec3 shirt; uniform vec2 printSize;\n' +
+      'attribute vec3 cloth; varying vec4 shirt; uniform vec2 printSize; uniform vec2 expression;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nshirt=vec3(position.x,(printSize.x-position.y)*printSize.y,cloth);',
+        '#include <begin_vertex>\ntransformed.y+=dot(cloth.yz,expression);\nshirt=vec4(position.x,(printSize.x-position.y)*printSize.y,cloth.x,position.z);',
       )
     shader.fragmentShader =
       `
-      varying vec3 shirt;
+      varying vec4 shirt;
       uniform int printCode;
+      uniform int shirtNumber;
+      uniform vec2 printSize;
       uniform vec3 printTrim;
+      uniform vec3 trackTrim;
+      uniform bool track;
       float edge(float v){float a=max(.0005,fwidth(v)*.56);return smoothstep(-a,a,v);}
+      float bar(vec2 p,vec2 mid,vec2 span){
+        vec2 d=abs(p-mid)-span;
+        return -max(d.x,d.y);
+      }
+      // Block numerals follow the cloth on both sides of the shirt.
+      float jersey(vec2 p){
+        if(shirtNumber==1){
+          float stem=bar(p,vec2(.004,0.),vec2(.011,.055));
+          float cap=bar(p,vec2(-.012,.043),vec2(.013,.012));
+          return max(max(stem,cap),bar(p,vec2(0.,-.048),vec2(.027,.009)));
+        }
+        vec2 edgeSize=vec2(.032,.009);
+        vec2 upright=vec2(.009,.028);
+        float d=bar(p,vec2(0.),edgeSize);
+        if(shirtNumber!=4)d=max(d,bar(abs(p),vec2(0.,.048),edgeSize));
+        if(shirtNumber<=4)d=max(d,bar(p,vec2(.024,.025),upright));
+        if(shirtNumber>=4)d=max(d,bar(p,vec2(-.024,.025),upright));
+        if(shirtNumber!=2)d=max(d,bar(p,vec2(.024,-.025),upright));
+        if(shirtNumber==2||shirtNumber==6)d=max(d,bar(p,vec2(-.024,-.025),upright));
+        return d;
+      }
     ` +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+      if(track && shirt.z<-.5 && abs(shirt.x)>.14){
+        float centre=.013-.037*smoothstep(1.6,2.2,shirt.y)-.026*(1.-smoothstep(1.14,1.57,shirt.y));
+        float ribbon=edge(.006-abs(abs(shirt.w-centre)-.011));
+        diffuseColor.rgb=mix(diffuseColor.rgb,trackTrim,ribbon);
+      }
       if(printCode>0 && shirt.z>.5){
         float x=shirt.x,w=abs(x),v=shirt.y;
         vec3 paint=printTrim;
@@ -204,16 +246,34 @@ function printShader(mesh: T.SkinnedMesh, parts: Uint8Array, head: number, hem: 
         if(printCode==3)ink=edge(sin(x*45.)*cos(v*25.));
         if(printCode==4)ink=edge(.088-abs(v+x*.96-.5));
         if(printCode==5)ink=edge(x);
-        if(printCode==10 || printCode==18){
+        if(printCode==6 || printCode==10 || printCode==18){
           vec2 p=vec2(fract(x/.115+.5*mod(floor(v*5.),2.)),fract(v*5.))-.5;
           float r=length(p);
           ink=edge(.28+.083*cos(5.*atan(p.y,p.x)) -r);
           paint=mix(vec3(1.,.50,.024),paint,edge(r-.11));
         }
+        if(printCode==7){
+          vec2 d=vec2(x*6.,v*5.);
+          vec2 grid=abs(fract(d)-.5);
+          float diamonds=edge(.47-grid.x-grid.y);
+          float stitch=edge(.022-abs(grid.x-grid.y));
+          ink=max(.72*diamonds,stitch);
+        }
+        if(printCode==8)ink=edge(.052-abs(fract(v*3.-w*2.7)-.5));
+        if(printCode==9)ink=edge(.061-abs(fract(x*23.)-.5));
         if(printCode==11)ink=edge(.11-.255*v-w);
         if(printCode==12)ink=edge(max(.023-abs(x+.076-.29*v),.049-abs(v-.74)));
         if(printCode==13)ink=edge(max(max(w-.238,.009-w),.009-abs(w-.175)));
-        if(printCode==14)ink=edge(max(.06-abs(v-.84),.039-abs(v-.219)));
+        if(printCode==14){
+          ink=edge(max(.06-abs(v-.84),.039-abs(v-.219)));
+          vec2 crest=vec2(x*sign(shirt.w),(.48-v)/printSize.y);
+          float radius=length(crest);
+          float rim=edge(.102-radius);
+          vec3 patchColor=mix(printTrim,vec3(.012,.026,.069),edge(.096-radius));
+          patchColor=mix(patchColor,vec3(.99,.50,.09),edge(.0024-abs(radius-.086)));
+          paint=mix(paint,mix(patchColor,printTrim,edge(jersey(crest))),rim);
+          ink=max(ink,rim);
+        }
         if(printCode==15)ink=edge(sin(78.54*x));
         if(printCode==19)ink=edge(.1667-abs(fract(v*4.+.3333)-.5));
         diffuseColor.rgb=mix(diffuseColor.rgb,paint*.91,ink);
@@ -230,6 +290,7 @@ function regions(mesh: T.SkinnedMesh, name: string, p: Sculpt): Buffers {
   const position = g.getAttribute('position'),
     joints = g.getAttribute('skinIndex')
   const parts = new Uint8Array(base.count)
+  const markers = new Int8Array(base.count * 3)
   const head = -mesh.skeleton.boneInverses[6].elements[13] - 0.127
   const brandon = name === 'Brandon'
   const hem = -mesh.skeleton.boneInverses[0].elements[13] + (brandon || name === 'Dominic' ? 0.035 : 0.025)
@@ -259,6 +320,30 @@ function regions(mesh: T.SkinnedMesh, name: string, p: Sculpt): Buffers {
     range(iris, iris + (brandon ? 115 : 105), Part.Eye)
     range(brow - (brandon ? 408 : 441), brow, Part.Skin)
     range(brow, brow + (brandon ? 392 : 334), Part.Brow)
+    // The sclera, iris, highlights and both lids fold onto the same soft
+    // curve. Store local displacements in fifths of a millimetre so they
+    // follow the head when skinned, without rewriting any of the sculpt.
+    const first = brow - (brandon ? 1128 : 1011)
+    const edge = brow - (brandon ? 408 : 441)
+    let lo = Infinity,
+      hi = -Infinity,
+      centre = 0
+    const count = brandon ? 115 : 105
+    for (let v = iris; v < iris + count; v++) {
+      lo = Math.min(lo, position.getY(v))
+      hi = Math.max(hi, position.getY(v))
+      centre += position.getX(v) / count
+    }
+    for (let v = first; v < brow; v++) {
+      const lateral = (position.getX(v) - centre) * 52
+      const closed = (lo + hi) * 0.5 - 0.003 + 0.002 * lateral * lateral
+      markers[v * 3 + 1] = clamp(
+        Math.round((closed - position.getY(v)) * 5000 * (v < edge ? 1 : 0.864)),
+        -127,
+        127,
+      )
+    }
+    for (let v = brow; v < brow + (brandon ? 392 : 334); v++) markers[v * 3 + 2] = 1
   }
   range(p.hair, p.cap ?? p.vertices, Part.Hair)
   if (p.cap) range(p.cap, p.vertices, Part.Cap)
@@ -286,7 +371,7 @@ function regions(mesh: T.SkinnedMesh, name: string, p: Sculpt): Buffers {
     hem,
     hidden: 0,
     ...sleeveSeams(mesh, p.neck),
-    print: printShader(mesh, parts, head, hem),
+    print: printShader(mesh, parts, head, hem, markers),
   }
   originals.set(g, result)
   return result
@@ -306,6 +391,8 @@ function filter(g: T.BufferGeometry, data: Buffers, hidden: number) {
   else
     for (let i = 0; i < src.length; i += 3) {
       if (hidden & reaching && data.bridges[i / 3]) continue
+      if (hidden & longSleeves && data.concealed[i / 3]) continue
+      if (hidden & shortSleeves && data.concealed[i / 3] === 2) continue
       if (hidden & (1 << data.parts[src[i]])) continue
       dst[end++] = src[i]
       dst[end++] = src[i + 1]
@@ -324,6 +411,30 @@ export function hasCap(name: string, s: PersonalStyle) {
   return s.hat > 1 || (!s.hat && !!sculpts[name]?.cap)
 }
 
+export function expression(mesh: T.SkinnedMesh, time: number, index: number, mode: string) {
+  const pair = originals.get(mesh.geometry)?.print.expression.value
+  if (!pair) return
+  if (mode === 'portrait' || !time) {
+    pair.set(0, 0)
+    return
+  }
+  const cycle = 3.43 + 0.231 * index
+  const phase = (time + 0.73 * index + 0.43) % cycle
+  const shut =
+    phase < 0.18
+      ? T.MathUtils.smoothstep(phase, 0, 0.065) * (1 - T.MathUtils.smoothstep(phase, 0.092, 0.18))
+      : 0
+  const brow =
+    mode === 'caught'
+      ? 0.0048
+      : mode === 'blush'
+        ? -0.0022
+        : mode === 'cheer'
+          ? 0.0036
+          : 0.00054 * Math.sin(time * 1.8 + index)
+  pair.set(0.0002 * shut, brow - 0.0018 * shut)
+}
+
 export function applyColors(
   mesh: T.SkinnedMesh,
   name: string,
@@ -338,6 +449,7 @@ export function applyColors(
   const data = originals.get(g) ?? regions(mesh, name, p)
   const { parts, base, head } = data
   const hidden =
+    (s.jacket ? longSleeves : teamColor ? shortSleeves : 0) |
     (s.hat ? 1 << Part.Cap : 0) |
     (s.glasses ? 1 << Part.Glasses : 0) |
     (s.ears ? 1 << Part.Earbud : 0) |
@@ -362,6 +474,9 @@ export function applyColors(
   const xyz = g.getAttribute('position'),
     c = new T.Color()
   data.print.printCode.value = outfit < 0 ? s.print : 10 + outfit
+  data.print.shirtNumber.value = Math.max(1, names.indexOf(name) + 1)
+  data.print.track.value = s.legs === 1
+  data.print.trackTrim.value.setHex([2, 5, 12].includes(s.pants) ? 0x192841 : 0xfff2d8)
   data.print.printTrim.value.copy(outfit < 0 ? trim : new T.Color(outfit === 2 ? 0x162840 : 0xfff6da))
   out.array.set(base.array)
   for (let i = 0; i < out.count; i++) {

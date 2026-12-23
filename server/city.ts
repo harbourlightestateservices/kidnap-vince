@@ -1,3 +1,4 @@
+import { photoStops } from '../shared/album.ts'
 import { payPlaces } from './rewards.ts'
 import { active, names } from '../shared/data.ts'
 import { driver, type World } from '../shared/sim.ts'
@@ -23,6 +24,7 @@ export function departCity(w: World) {
 }
 export function pinPersonal(t: Street, i: number, id: number) {
   const c = t.w.city!
+  if (c.photoPins) delete c.photoPins[i]
   ;(c.personalPins ??= {})[i] = id
   if (t.s.players.filter((a) => a.online && active(a)).length < 2) {
     if (t.w.step === 'return') c.pin = id
@@ -34,6 +36,7 @@ export function pinPersonal(t: Street, i: number, id: number) {
 export function finishDetour(t: Street, i: number, from: number) {
   const { w } = t,
     c = w.city!
+  if (c.photoPins?.[i] === from) delete c.photoPins[i]
   if (c.votes[i] === from) delete c.votes[i]
   if (c.personalPins?.[i] === from) delete c.personalPins[i]
   if (c.pin === from && !isEvent(from) && from !== 9) select(w, chooseNext(w))
@@ -49,9 +52,19 @@ export function voteRoute(t: Street, i: number, value: string) {
     t.party.feed(i, 'Crew GPS · ' + place(c.pin).name)
     return
   }
+  if (/^route:photo:\d{1,2}$/.test(value)) {
+    const id=Number(value.slice(12))
+    if (!photoStops(w).includes(id) || c.album?.[id]!==undefined || c.guests?.[i] || c.acts?.[i]) return
+    c.votes[i]=id
+    pinPersonal(t,i,id)
+    ;(c.photoPins??={})[i]=id
+    t.party.feed(i,'Photo job · '+place(id).name+' · face the sign on foot')
+    return
+  }
   if (!/^route:\d{1,2}$/.test(value)) return
   const id = Number(value.slice(6))
   if (!available(w, id)) return
+  if (c.photoPins) delete c.photoPins[i]
   c.votes[i] = id
   if (!isEvent(id) && id !== 9) {
     pinPersonal(t, i, id)
@@ -86,7 +99,12 @@ export function completeEvent(t: Street) {
     c = w.city
   if (!c || !isEvent(w.stop) || c.done.includes(w.stop)) return
   payPlaces(t)
+  const podiums = (c.placings ??= {})
+  podiums[w.stop] = t.s.order.map(id => names.indexOf(id))
   c.done.push(w.stop)
+  delete c.slices
+  delete c.driving
+  delete c.photoPins
   c.outing++
   c.last = w.stop
   c.votes = {}

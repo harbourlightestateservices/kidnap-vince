@@ -106,7 +106,7 @@ export class PhoneView {
       this.flash = 0
       this.mutedUntil = 0
       this.heard = []
-      warmCalls()
+      warmCalls(i,w.voiceSeed||0)
       fp.insertAdjacentHTML(
         'beforeend',
         `<div id="visit" hidden role="status"><div><strong></strong><time></time></div><span></span><progress max="1"></progress></div><button id="checkin" aria-label="Phone · P" aria-keyshortcuts="P" aria-controls="cell" title="Press P to open your phone or answer a call" aria-expanded="false"><svg width="17" height="20" viewBox="0 0 17 22" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="1" width="13" height="20" rx="3"/><path d="M7 17h3M6 4h5"/></svg><strong>Phone</strong><kbd>P</kbd><span>Phone</span><b role="meter" aria-label="Wife’s concern" aria-valuemin="0" aria-valuemax="100">★★★★</b></button><button id="incoming" hidden aria-live="polite"></button><div id="cell" role="dialog" aria-label="Phone" hidden></div>`,

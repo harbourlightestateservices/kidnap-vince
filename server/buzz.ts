@@ -86,7 +86,7 @@ export class Buzz {
     result.at = now
     p.held = 35
     w.loot.push({ x: spot.x, z: spot.z, id: 35, who: i })
-    party.feed(i, 'Found a sober pill in the ' + spot.kind!.toLowerCase())
+    party.feed(i, p.buzz?.units ? 'Sober pill · use from your hand or Pack' : 'Found a sober pill · save it in Pack')
   }
 
   private cancel(i: number, p: Driver) {

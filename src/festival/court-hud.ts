@@ -1,30 +1,32 @@
 import { names } from '../../shared/data'
 import { intox } from '../../shared/buzz'
-import { ballPoint } from '../../shared/festival/court-ball'
+import { ballPoint, reboundRead } from '../../shared/festival/court-ball'
 import {
   angle,
   breakers,
   canBlock,
   canSteal,
   captain,
-  charge,
   chargeLimit,
   clamp,
   depth,
   dist,
   face,
+  fakeThreat,
   height,
   jumping,
+  passLane,
   pressure,
   range,
   receiver,
   rim,
+  shotMeter,
+  swishZone,
   target,
   team,
   three,
   width,
   windup,
-  windowMs,
   type Athlete,
   type CourtState,
 } from '../../shared/festival/court-rules'
@@ -69,7 +71,7 @@ export function layout(f: Pick<CourtFrame, 'w' | 'h' | 'touch'>) {
     ? pad + max(scoreH, mapH) + 46
     : inline
       ? h - pad - (small ? 33 : 41)
-      : h - pad - tall - auxH - 60
+      : max(pad + max(scoreH, mapH) + 36, h - pad - tall - auxH - 60)
   return { main, side, alt, pad, stick, scoreH, scoreW, mapW, mapH, labelX, labelW, labelY, small, top }
 }
 
@@ -89,6 +91,23 @@ export function controls(d: CourtState, p: Athlete) {
   if (d.crew.length === 1) return { main: 'load', side: 'cross', alt: '' }
   return { main: 'load', side: 'pass', alt: 'cross' }
 }
+
+export function shotPrompt(
+  d: CourtState,
+  p: Athlete,
+  t: number,
+  edge: number,
+  impairment: number,
+  hold: number,
+  room = t,
+) {
+  const result = shotMeter(d, p, t, edge, impairment, hold)
+  const blocked = d.players.some((q) => q && jumping(q, t) && canBlock(q, p, t))
+  const fake = blocked && room >= p.ready
+  const button = blocked ? 'HOLD' : result.green ? 'RELEASE' : result.error > 1 ? 'LATE' : 'HOLD'
+  return { ...result, button, blocked, fake }
+}
+type ShotPrompt = ReturnType<typeof shotPrompt>
 
 function disc(c: Brush, x: number, y: number, r: number, color: string, line = '', border = 1) {
   c.fillStyle = color
@@ -170,6 +189,12 @@ function radar(f: CourtFrame, l: Layout, d: CourtState, me: Athlete) {
       disc(c, x, y, r, q.i < captain ? aqua : warn, dark, 1.16)
     }
   const pt = ballPoint(d, max(0, f.time))
+  const board = reboundRead(d, me, max(0, f.time))
+  if (board) {
+    const x = board.point.x * scale,
+      y = board.point.z * scale
+    disc(c, x, y, r * 1.85, '#0c2338', board.jump ? aqua : gold, 1.9)
+  }
   disc(c, pt.x * scale, pt.z * scale, r * 0.775, gold, dark, 1)
   c.translate(me.x * scale, me.z * scale)
   c.rotate(me.yaw)
@@ -207,7 +232,8 @@ function labels(f: CourtFrame, l: Layout, d: CourtState, scene: CourtScene, p: A
     if (position.z > 1 || position.z < 0 || position.x < 0 || position.x > f.w) continue
     const focus = open || tag || ball || d.crew.length === 1
     if (!focus && side && d.crew.length > 3 && dist(q, p) > 6.8) continue
-    const color = ball || tag ? gold : side ? warn : aqua
+    const risky = !side && b.kind === 'held' && b.from === p.i && passLane(d, p, q, t) === 'blocked'
+    const color = risky ? warn : ball || tag ? gold : side ? warn : aqua
     const h = l.small ? 22 : 26
     const w = (l.small ? 7.1 : 8.1) * label.length + 19
     const x = clamp(position.x, w / 2 + l.pad, f.w - w / 2 - l.pad)
@@ -234,8 +260,18 @@ function labels(f: CourtFrame, l: Layout, d: CourtState, scene: CourtScene, p: A
     }
   }
   if (b.kind === 'loose') {
-    const q = ballPoint(d, t)
+    const board = reboundRead(d, p, t)!
+    const q = board.point
     const at = scene.project(f, q)
+    const spot = scene.project(f, { ...q, y: 0.055 })
+    if (spot.z > 0 && spot.z < 1 && spot.y < l.main.y - l.main.h * 0.63) {
+      const r = clamp((f.h / Math.max(2, dist(p, q))) * 0.155, 10, 39)
+      c.save()
+      c.translate(spot.x, spot.y)
+      c.scale(1, 0.48)
+      disc(c, 0, 0, r, '#0c233866', board.jump ? aqua : gold, 3)
+      c.restore()
+    }
     const bearing = angle(face(p, q) - p.yaw)
     if (at.z >= 1 || at.y > (l.top ? f.h - 136 : l.labelY - 54) || at.x < 17 || at.x > f.w - 17) {
       const x = clamp(f.w / 2 + Math.sin(bearing) * 0.42 * f.w, 25, f.w - 25)
@@ -255,7 +291,8 @@ function readyToBlock(f: CourtFrame, d: CourtState, p: Athlete, t: number) {
   const shooter = d.players[d.ball.from]
   if (!shooter || shooter.held < 0 || !canBlock(p, shooter, t)) return false
   const at = min(d.until - 90, shooter.held + windup(d, shooter, f.s.skill))
-  return at - t <= 507 && p.ready <= t
+  const window = fakeThreat(d, shooter, p, f.s.skill, t) ? 290 : 507
+  return at - t <= window && p.ready <= f.event.elapsed
 }
 // On a phone the open player can be well outside the camera's horizontal
 // field of view. Every available teammate gets a direct pass target.
@@ -284,18 +321,22 @@ function receivers(f: CourtFrame, l: Layout, d: CourtState, p: Athlete, chosen: 
     const w = span - 4
     const calling = q.call > f.time,
       picked = chosen === i
-    const color = q.locked ? muted : calling || picked ? gold : aqua
-    panel(c, x, y, w, h, deep, 10, calling || picked ? gold : keyline)
+    const lane = passLane(d, p, q, f.time)
+    const blocked = lane === 'blocked'
+    const color = q.locked ? muted : blocked ? warn : calling || picked ? gold : aqua
+    panel(c, x, y, w, h, deep, 10, blocked ? warn : calling || picked ? gold : keyline)
     const key = f.touch ? '' : i + 1 + ' '
     if (compact) {
       f.face(i, x, y - 7, h * 0.245)
-      text(c, key + nick(i), x, y + h * 0.286, w - 5, 12, color)
+      text(c, key + (blocked ? '! ' : '') + nick(i), x, y + h * 0.286, w - 5, 12, color)
     } else {
       f.face(i, x - w * 0.28, y, h * 0.291)
       text(c, nick(i), x + w * 0.17, y - 8, w * 0.54, 15, color)
       text(
         c,
-        q.locked ? 'Away' : key + (calling ? 'Calling' : 'Pass'),
+        q.locked
+          ? 'Away'
+          : key + (blocked ? 'Risk' : calling ? 'Calling' : lane === 'tight' ? 'Tight' : 'Open'),
         x + w * 0.17,
         y + 10,
         w * 0.5,
@@ -348,13 +389,21 @@ function movement(f: CourtFrame, l: Layout, stick?: Stick) {
   )
 }
 
-function buttons(f: CourtFrame, l: Layout, p: Athlete, d: CourtState, chosen: number, hold: number) {
+function buttons(f: CourtFrame, l: Layout, p: Athlete, d: CourtState, chosen: number, prompt?: ShotPrompt) {
   const { time: t, touch, ctx: c } = f
   const set = controls(d, p)
   const names: Record<string, [string, string, string]> = {
     load: ['SHOOT', 'Hold', 'SPACE'],
-    pass: ['PASS', chosen >= 0 ? nick(chosen) : 'No target', 'E'],
-    cross: ['CROSS', 'Get open', 'Q'],
+    pass: [
+      'PASS',
+      chosen >= 0
+        ? passLane(d, p, d.players[chosen]!, t) === 'blocked'
+          ? 'Risky'
+          : nick(chosen)
+        : 'No target',
+      'E',
+    ],
+    cross: prompt?.fake ? ['FAKE', 'Beat block', 'Q'] : ['CROSS', 'Get open', 'Q'],
     cut: ['CUT', 'Sprint', 'Q'],
     call: ['CALL', 'For pass', 'SPACE'],
     steal: ['STEAL', 'Swipe', 'E'],
@@ -366,25 +415,48 @@ function buttons(f: CourtFrame, l: Layout, p: Athlete, d: CourtState, chosen: nu
     if (!cmd) continue
     const { x, y, w, h } = l[key]
     const [name, sub, shortcut] = names[cmd]
-    const ready = cmd === 'call' ? p.call : cmd === 'load' || cmd === 'pass' ? 0 : p.ready
-    const cool = max(0, ready - t)
+    const ready = cmd === 'call' ? p.call : cmd === 'load' ? 0 : cmd === 'pass' ? d.ball.at + 100 : p.ready
+    const cool = max(0, ready - f.event.elapsed)
     const dim = cool > 0 || (cmd === 'pass' && chosen < 0)
-    const active = cmd === 'load' && hold >= 0
-    const good = (cmd === 'steal' && canSteal(d, p, t)) || (cmd === 'block' && readyToBlock(f, d, p, t))
-    const colour = dim ? '#254056ee' : good || active ? aqua : key === 'main' ? gold : cream
+    const active = cmd === 'load' ? prompt : undefined
+    const good =
+      (cmd === 'steal' && canSteal(d, p, t)) ||
+      (cmd === 'block' && readyToBlock(f, d, p, t)) ||
+      (cmd === 'board' && reboundRead(d, p, t)?.jump) ||
+      (cmd === 'cross' && prompt?.fake)
+    const colour = dim
+      ? '#254056ee'
+      : active?.button === 'LATE' || active?.blocked
+        ? warn
+        : good || active?.green
+          ? aqua
+          : key === 'main'
+            ? gold
+            : cream
     const fg = dim ? muted : dark
     panel(c, x, y + (active ? 1 : 3), w, h, '#061726c9', 16)
     panel(c, x, y, w, h, colour, 15, dark)
-    text(c, active ? 'RELEASE' : name, x, y - h * 0.127, w - 11, h * 0.424, fg)
+    text(c, active?.button ?? name, x, y - h * 0.127, w - 11, h * 0.424, fg)
     const bottom =
       dim && cool
         ? (cool / 1000).toFixed(1) + ' s'
-        : (touch ? '' : shortcut + ' · ') + (active ? 'On green' : sub)
+        : (touch ? '' : shortcut + ' · ') +
+          (active
+            ? active.blocked
+              ? active.fake
+                ? 'Use fake'
+                : 'Guarded'
+              : active.green
+                ? 'Now!'
+                : active.error > 1
+                  ? 'Let go'
+                  : 'For green'
+            : sub)
     text(c, bottom, x, y + h * 0.223, w - 12, h * 0.222, fg, true)
   }
 }
 
-function advice(f: CourtFrame, d: CourtState, p: Athlete, t: number, hold: number) {
+function advice(f: CourtFrame, d: CourtState, p: Athlete, t: number, prompt?: ShotPrompt) {
   const b = d.ball,
     age = t - d.at
   const jump = f.touch ? 'Block' : 'Space'
@@ -402,25 +474,31 @@ function advice(f: CourtFrame, d: CourtState, p: Athlete, t: number, hold: numbe
     ]
   }
   if (b.kind === 'loose') {
+    const read = reboundRead(d, p, t)!
+    if (read.jump && f.event.elapsed >= p.ready)
+      return ['JUMP NOW!', (f.touch ? 'Tap Jump' : 'Space') + ' for the rebound', aqua]
     const play =
       d.play === 'block'
         ? d.by === p.i
           ? 'YOU BLOCKED IT!'
           : nick(d.by).toUpperCase() + ' BLOCK'
         : 'REBOUND!'
-    return [play, 'Move to the ball · Jump to grab it', gold]
+    return [play, 'Move to the ring · Jump on green', gold]
   }
   if (b.kind === 'shot') {
     const error = b.error
     const own = b.from === p.i
     if (!own) return [nick(b.from).toUpperCase() + ' FOR ' + b.points, 'Get to the rim for a rebound', cream]
+    const miss = Math.abs(error) > 1
+    const gap = b.release === undefined ? '' : (Math.abs(b.release) / 1000).toFixed(2) + ' s  ·  '
+    if (!miss && Math.abs(error) <= swishZone) return ['PERFECT RELEASE', b.points + '-point attempt', gold]
     return [
       Math.abs(error) <= 1 ? 'ON TARGET' : error > 0 ? 'LATE RELEASE' : 'EARLY RELEASE',
       Math.abs(error) <= 1
         ? b.points + '-point attempt'
         : error > 0
-          ? 'Let go a little earlier'
-          : 'Hold a little longer',
+          ? gap + 'Release sooner'
+          : gap + 'Hold longer',
       Math.abs(error) <= 1 ? aqua : warn,
     ]
   }
@@ -431,13 +509,11 @@ function advice(f: CourtFrame, d: CourtState, p: Athlete, t: number, hold: numbe
       gold,
     ]
   if (b.from === p.i) {
-    const danger = d.players.some((a) => a && jumping(a, t) && canBlock(a, p, t))
     const crowded = pressure(d, p, t) > 0.39
     const value = range(p)
-    if (hold >= 0) {
-      const window = windowMs(d, p, t, f.event.edges[p.i] || 0, intox(f.s.world!.people[p.i]))
-      const error = (t - hold - charge(p)) / window
-      if (danger) return [t >= p.ready ? cross.toUpperCase() + ' TO FAKE' : 'BLOCK RISK', '', warn]
+    if (prompt) {
+      const { error } = prompt
+      if (prompt.blocked) return [prompt.fake ? (f.touch ? 'TAP FAKE' : 'Q TO FAKE') : 'BLOCK RISK', '', warn]
       return [
         Math.abs(error) <= 1 ? 'RELEASE!' : error > 1 ? 'TOO LATE' : 'RELEASE ON GREEN',
         '',
@@ -460,10 +536,13 @@ function advice(f: CourtFrame, d: CourtState, p: Athlete, t: number, hold: numbe
     return [nick(b.from).toUpperCase() + ' HAS IT', 'Move into space · Call for a pass', aqua]
   if (q && q.held >= 0) {
     if (readyToBlock(f, d, p, t)) return ['BLOCK NOW!', jump + ' to jump', gold]
+    if (fakeThreat(d, q, p, f.s.skill, t) && canBlock(p, q, t))
+      return ['WATCH THE FAKE', 'Wait for green to jump', warn]
     if (canBlock(p, q, t)) return ['SHOT COMING', 'Jump when Block lights up', warn]
     return ['CLOSE THE GAP!', 'Hold forward · ' + jump + ' to block', warn]
   }
-  if (canSteal(d, p, t) && p.ready <= t) return ['STEAL NOW!', steal + ' to take the ball', gold]
+  if (canSteal(d, p, t) && p.ready <= f.event.elapsed)
+    return ['STEAL NOW!', steal + ' to take the ball', gold]
   if (d.play === 'steal' && age < 840)
     return [nick(b.from).toUpperCase() + ' STOLE IT', 'Get back on defense', warn]
   return [
@@ -479,14 +558,14 @@ export function drawHud(f: CourtFrame, d: CourtState, scene: CourtScene, hold: n
   const t = max(0, f.time)
   const p = d.players[scene.seat]!
   const chosen = d.ball.kind === 'held' && d.ball.from === p.i ? receiver(d, p, t) : -1
-  const tags = f.time < 380 ? [] : labels(f, l, d, scene, p, chosen)
+  const tags = f.event.elapsed < 0 ? [] : labels(f, l, d, scene, p, chosen)
   radar(f, l, d, p)
   board(f, l, d)
   if (d.play === 'score' && d.by < captain && !f.reduced) {
     const pos = scene.project(f, { x: 0, y: rim, z: 0 })
     if (pos.z < 1) sparkle(c, pos.x, pos.y, t - d.at, min(h * 0.28, w * 0.33), 763)
   }
-  if (f.time < 380) return tags
+  if (f.event.elapsed < 0) return tags
   if (d.winner >= 0) {
     const x = w * 0.5,
       y = h * 0.59
@@ -497,15 +576,17 @@ export function drawHud(f: CourtFrame, d: CourtState, scene: CourtScene, hold: n
   }
   const { labelX: x, labelY: y, labelW: sw, small } = l
   const live = d.ball.kind === 'held' && d.ball.from === p.i && hold >= 0
-  const [title, detail, col] = advice(f, d, p, t, hold)
+  const prompt = live
+    ? shotPrompt(d, p, t, f.event.edges[p.i] || 0, intox(f.s.world!.people[p.i]), hold, f.event.elapsed)
+    : undefined
+  const [title, detail, col] = advice(f, d, p, t, prompt)
   const titleSize = small ? 21 : 26
   const detailSize = small ? 13 : 15
   const bh = small ? 63 : 76
   panel(c, x, y, sw, bh, deep, 15, keyline)
   text(c, title, x, y - bh * 0.16, sw - 18, titleSize, col)
-  if (live) {
-    const target = charge(p)
-    const window = windowMs(d, p, t, f.event.edges[p.i] || 0, intox(f.s.world!.people[p.i]))
+  if (prompt) {
+    const { target, window } = prompt
     timing(
       c,
       x,
@@ -514,7 +595,8 @@ export function drawHud(f: CourtFrame, d: CourtState, scene: CourtScene, hold: n
       (t - hold) / chargeLimit,
       (target - window) / chargeLimit,
       (target + window) / chargeLimit,
-      Math.abs(t - hold - target) <= window,
+      prompt.green && !prompt.blocked,
+      swishZone,
     )
   } else text(c, detail, x, y + bh * 0.229, sw - 19, detailSize, cream, true)
   if (d.ball.kind === 'held' && d.ball.from !== p.i && !tags.some((tag) => tag.i === d.ball.from)) {
@@ -530,7 +612,7 @@ export function drawHud(f: CourtFrame, d: CourtState, scene: CourtScene, hold: n
     if (d.crew.length > 1 && d.ball.kind === 'held' && d.ball.from === p.i && hold < 0)
       tags.unshift(...receivers(f, l, d, p, chosen))
     movement(f, l, stick)
-    buttons(f, l, p, d, chosen, hold)
+    buttons(f, l, p, d, chosen, prompt)
   }
   return tags
 }

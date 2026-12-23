@@ -1,3 +1,4 @@
+import { effectsOutput } from './audio'
 import * as T from 'three'
 import { forest, place } from '../shared/city'
 import { cabFare } from '../shared/services'
@@ -1404,7 +1405,7 @@ class RideSound {
       source.buffer = noise
       source.loop = true
       cutoff.type = 'lowpass'
-      source.connect(cutoff).connect(gain).connect(ctx.destination)
+      source.connect(cutoff).connect(gain).connect(effectsOutput(ctx))
       const motor = (this.motor = ctx.createOscillator())
       const motorGain = ctx.createGain()
       motor.type = lift ? 'sine' : 'triangle'
@@ -1429,7 +1430,7 @@ class RideSound {
       env.gain.setValueAtTime(0.00001, start)
       env.gain.linearRampToValueAtTime(prefs.effects * 0.0006, start + 0.009)
       env.gain.exponentialRampToValueAtTime(0.00001, start + 0.342)
-      note.connect(env).connect(ctx.destination)
+      note.connect(env).connect(effectsOutput(ctx))
       note.start(start)
       note.stop(start + 0.353)
     }

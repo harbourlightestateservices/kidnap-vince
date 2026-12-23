@@ -1,7 +1,7 @@
 import { gestures, type Stroke } from './flick.ts'
 import type { Competition } from './index.ts'
 import { entries } from './park-layout.ts'
-import { startRider, targets, progress, gridScore, pop, placeBoard, type Rider } from './skater.ts'
+import { copyRider, startRider, targets, progress, gridScore, pop, placeBoard, type Rider } from './skater.ts'
 
 export type ParkState = { riders: Record<number, Rider>; goal: number }
 const skate: Competition<ParkState> = {
@@ -34,7 +34,10 @@ const skate: Competition<ParkState> = {
     }
     if (p.stun > now) return
     if (command === 'load' && !p.load) p.load = Math.max(0.001, now)
-    if (command === 'relax') p.load = 0
+    if (command === 'relax') {
+      p.load = 0
+      p.buffer = undefined
+    }
     if (command === 'tail') p.tail = true
     if (command === 'flat') p.tail = false
     if (command.startsWith('pop:') || command.startsWith('nose:')) {
@@ -43,7 +46,7 @@ const skate: Competition<ParkState> = {
     }
   },
   tick(d, m, dt) {
-    if (m.elapsed < 0 || dt <= 0) return
+    if (m.elapsed < 0 || dt <= 0 || !Number.isFinite(dt)) return
     const n = Math.ceil(dt * 100),
       step = dt / n
     for (const [k, p] of Object.entries(d.riders)) {
@@ -56,6 +59,11 @@ const skate: Competition<ParkState> = {
       for (let j = 1; j <= n; j++) progress(p, a, m.elapsed - (n - j) * 1000 * step, step)
     }
     return m.elapsed >= m.duration
+  },
+  view(d) {
+    const riders: Record<number, Rider> = {}
+    for (const [key, value] of Object.entries(d.riders)) riders[Number(key)] = copyRider(value)
+    return { goal: d.goal, riders }
   },
   rank(d, m) {
     return m.people

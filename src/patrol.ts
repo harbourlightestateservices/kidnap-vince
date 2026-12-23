@@ -92,6 +92,9 @@ export class Patrol {
   private lastPursuit = -1
   root = new T.Group()
   private raid = new RaidView(this.root)
+  prepare() {
+    this.raid.prepare()
+  }
   team = [0, 1, 2].map((i) => new StreetPerson('officer', i))
   walkers: StreetPerson[] = []
   phones: T.Group[] = []

@@ -30,6 +30,7 @@ export type Driver = Body & {
   circuit?: import('./karts.ts').Circuit
   beam?: import('./activities.ts').LaserTrace
   saddle?: import('./activities.ts').Saddle
+  line?: import('./charter.ts').FishingLine
   ring?: import('./struggle.ts').Ring
   buzz?: import('./buzz.ts').BuzzState
   arrests?: number
@@ -63,6 +64,7 @@ export type Driver = Body & {
   flairUntil?: number
   firedAt?: number
   throws?: AxeThrow[]
+  axeStep?: Point
   arrestedAt?: number
   pitch: number
   lastSeat?: number

@@ -1,4 +1,5 @@
 import {SideTrips} from './side.ts'
+import {recordDriving} from './rewards.ts'
 import {manual} from './handling.ts'
 import {Commerce} from './commerce.ts'
 import { advanceFestival, beginFestival, festivalInput } from './festival/index.ts'
@@ -40,7 +41,7 @@ import { roadAim, rideHandling } from '../shared/sim.ts'
 import { newCircuit } from '../shared/karts.ts'
 import { driveCircuit, finishGrid, kartRate, resetKart } from './karts.ts'
 import { traffic } from './traffic.ts'
-import { roadContact, trafficContact, rebound } from '../shared/road.ts'
+import { resolveRoad, trafficContact } from '../shared/road.ts'
 import type { Game } from './game.ts'
 import { catalog, propGags, names, wear, type Player, active, type GameInput } from '../shared/data.ts'
 import {
@@ -63,7 +64,6 @@ import {
   seatChoice,
   action,
   canWalk,
-  driveable,
   destination,
   route,
   doorAt,
@@ -324,7 +324,7 @@ export class Street {
     }
     const recover = v.use === 'outfit' && this.s.outfit === 4
     if (typeof v.use !== 'string' || !v.use || this.now < a.stamp || (!recover && this.now < (a.stumble || 0))) return
-    if(/^(?:local|bag|shop|job|social|stow|share):/.test(v.use))return this.commerce.input(i,v.use)
+    if(/^(?:local|bag|shop|job|social|stow|share|pizza|snap):/.test(v.use))return this.commerce.input(i,v.use)
     if (v.use === 'search') {
       this.buzz.search(i)
       return
@@ -499,6 +499,9 @@ export class Street {
     } else if (id.startsWith('kart')) this.mount(i, n)
     else if (id === 'leavekart') this.dismount(i)
     else this.outing.use(i, id)
+    // These actions use the contest's recovery clock. An early second
+    // click must not delay a shot after the ready cue.
+    if (id === 'fire' || id === 'throw' || id === 'cast' || id === 'brace') return
     a.stamp = Math.max(a.stamp, this.now + 320)
   }
   dismount(i: number) {
@@ -846,16 +849,26 @@ export class Street {
     const ride = rideHandling[this.s.ride] ?? rideHandling[0],
       person = this.w.people[motorist],
       boost = (person?.boostUntil ?? 0) > this.now && u.go > 0 && !u.brake,
-      limit = (kart ? 15 : ride.speed) * (boost ? 1.27 : 1),
+      // A tow reduces drag at racing speed. A pad or a drift burst already
+      // exceeds that speed, so neither can stack with a slipstream.
+      limit = (kart ? 15 + (boost ? 0 : 1.65 * (person?.circuit?.draft ?? 0)) : ride.speed) * (boost ? 1.27 : 1),
       target = u.brake ? 0 : u.go * limit * (u.go < 0 ? 0.35 : 1),
       turn = ride.turn,
       end = this.w.step === 'hunt' || this.w.raid?.interrupted === 'hunt' ? 230 : this.w.city?cityEnd:stopX(this.w.trip) + 23
+    // During the hunt, Hold supplies the steering itself. In the city
+    // the GPS marks its own inputs as guided, even when Hold stays down
+    // while a player takes back the wheel with the stick.
+    const assisted = guided || !!(u.hold && this.w.hunt)
+    // A parked car can get pushed into a wall, then rebound into the
+    // same motorist during a later substep. Resolve the contacts without
+    // treating that involuntary movement as a crash caused by the player.
+    const parked = (!u.go || u.brake) && Math.hypot(v.speed, v.slide || 0) < 0.04
     // Even a boosted bike moves less than half its width per contact check.
     const steps = Math.max(1,Math.ceil(dt * 50)),
       h = dt / steps
     for (let j = 0; j < steps; j++) {
       let yaw:number,slide:number
-      if (this.w.city&&!kart&&!guided&&!u.hold&&this.s.players[motorist]?.online) {
+      if (this.w.city && !kart && !assisted && this.s.players[motorist]?.online) {
         const pose=manual(v,u,ride,h,target,boost)
         yaw=pose.yaw
         slide=pose.slide
@@ -896,14 +909,12 @@ export class Street {
       }
       if (!kart) {
         const car = trafficContact(to, this.s.ride, this.w.traffic, this.now)
-        const hit = roadContact(to, end, this.s.ride, !!this.w.city&&!this.w.hunt)
-        if (hit) {
-          rebound(to, hit, this.now)
-          // At a corner a second face may stop the slide. Retain the
-          // impulse, but never let separation push us through that face.
-          if (!driveable(to, end, this.s.ride, !!this.w.city&&!this.w.hunt)) Object.assign(to, { x: v.x, z: v.z, yaw: v.yaw })
-        }
-        if (this.incidents.contact(to, motorist, car, !!hit)) {
+        const hit = resolveRoad(to, v, end, this.s.ride, !!this.w.city && !this.w.hunt, this.now)
+        const stopped = !parked && this.incidents.contact(to, motorist, car, hit)
+        if (this.w.city && !this.practice)
+          recordDriving(this, motorist, Math.hypot(to.x - v.x, to.z - v.z), assisted,
+            stopped || !!car || to.bumpAt === this.now)
+        if (stopped) {
           Object.assign(v, to)
           break
         }
@@ -914,6 +925,8 @@ export class Street {
   autoDrive(dt: number) {
     const w = this.w,
       v = w.van,
+      x = v.x,
+      z = v.z,
       dest = roadAim(w, v),
       gap = dist(v, destination(w)),
       diff = angle(toward(v, dest) - v.yaw)
@@ -934,7 +947,9 @@ export class Street {
       this.park()
       return
     }
-    this.stalled = Math.abs(v.speed) < 0.1 ? this.stalled + dt : 0
+    // A wheel pressed into a wall can regain a little speed between
+    // contact solves. Passengers still need to take over if it barely moves.
+    this.stalled = Math.hypot(v.x - x, v.z - z) < 0.3 * dt ? this.stalled + dt : 0
     if (this.stalled >= 2) {
       w.takeover = true
       w.delay = this.now + 8000
@@ -1003,6 +1018,20 @@ export class Street {
       }
       p.inside = false
       p.speed = 0
+      // A raid can restore a visitor on the edge of the cover that
+      // reappears when the event finishes. Find the nearest open footing.
+      if (w.city && p.kart < 0 && p.seat < 0 && insideCover(w, p)) {
+        clearance: for (let ring = 1; ring <= 16; ring++) {
+          for (let i = 0; i < 16; i++) {
+            const a = i * Math.PI / 8
+            const foot = { x: p.x + Math.sin(a) * ring * .22, z: p.z - Math.cos(a) * ring * .22 }
+            if (canWalk(foot, w.van, w) && !insideCover(w, foot)) {
+              Object.assign(p, foot)
+              break clearance
+            }
+          }
+        }
+      }
     }
   }
   tick(dt: number) {
@@ -1024,7 +1053,7 @@ export class Street {
       }
       this.witnesses.tick(dt)
       this.banter.tick()
-      traffic(this.w, this.now, dt)
+      traffic(this.w, this.now, dt, this.s.players)
       if (this.incidents.tick(dt)) return
       if (this.raid.tick(dt)) return
     }

@@ -1,3 +1,4 @@
+import { effectsOutput } from '../audio'
 import { effectsContext, prefs } from '../audio'
 import * as T from 'three'
 import { ball, batch, box, group, line, ring, softMask, tube } from '../art'
@@ -502,7 +503,7 @@ function engine(ctx: AudioContext) {
   rotor.connect(thump).connect(master)
   motor.connect(whine).connect(master)
   source.connect(filter).connect(wind).connect(master)
-  master.connect(ctx.destination)
+  master.connect(effectsOutput(ctx))
   for (const a of [source, rotor, motor, pulse]) a.start()
   source.onended = () => {
     for (const a of [source, rotor, motor, pulse, mod, thump, whine, wind, master, filter]) a.disconnect()

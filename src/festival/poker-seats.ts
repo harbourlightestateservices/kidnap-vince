@@ -2,6 +2,7 @@ import * as T from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { ball, box, group, line, tube } from '../art'
 import { CrewMotion } from '../stylist-motion'
+import { freeSleeves } from '../stylist-mesh'
 import { colors } from '../../shared/data'
 import {
   visibleHand,
@@ -143,6 +144,7 @@ export class Player {
   private inverse = new T.Matrix4()
   private pose = new T.Quaternion()
   private skeletons = new Set<T.Skeleton>()
+  private sleeves: T.SkinnedMesh[] = []
   private face = new T.Vector4()
   private cards: T.Mesh[]
   private gaze = 0
@@ -169,6 +171,12 @@ export class Player {
         if (o instanceof T.SkinnedMesh) {
           this.skeletons.add(o.skeleton)
           o.frustumCulled = false
+          if (o.name === 'Wardrobe') return
+          // SkeletonUtils shares the source geometry. Release only the seams
+          // changed by this seated pose when returning to the street.
+          const weights = o.geometry.getAttribute('skinWeight')
+          freeSleeves(o, true)
+          if (weights !== o.geometry.getAttribute('skinWeight')) this.sleeves.push(o)
           if (!Array.isArray(o.material)) o.material = kit.keep(reactions(o.material, this.face))
         }
       })
@@ -282,6 +290,7 @@ export class Player {
     }
   }
   dispose() {
+    for (const o of this.sleeves) freeSleeves(o, false)
     for (const s of this.skeletons) s.dispose()
     this.root.removeFromParent()
   }

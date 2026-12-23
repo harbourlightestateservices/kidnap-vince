@@ -1,5 +1,6 @@
 import type { Block } from './districts'
 import type { Place } from '../shared/city'
+import { raceHall } from './frontages-harbour'
 
 const rust = 0xc5573c,
   night = 0x192f40,
@@ -240,6 +241,7 @@ export function curb(b: Block, x: number, z: number, d: number, seed: number) {
 }
 
 export function harbourStart(b: Block) {
+  raceHall(b)
   // Outside walls of the race hall, visible from the very first cab view.
   const x = 81.06
   for (let i = 0; i < 6; i++) {

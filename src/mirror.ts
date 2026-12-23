@@ -43,11 +43,14 @@ export class Mirror {
   private camera = new T.PerspectiveCamera(39, 3.27, 0.07, 94)
   private last = -1000
   private id = ''
-  private target = new T.WebGLRenderTarget(416, 128, { depthBuffer: true, generateMipmaps: false })
+  private feed?: T.FramebufferTexture
+  private viewport = new T.Vector4()
+  private clip = new T.Vector4()
+  private buffer = new T.Vector2()
   private screen = new T.Mesh(
     new T.PlaneGeometry(1, 1),
     new T.ShaderMaterial({
-      uniforms: { feed: { value: this.target.texture } },
+      uniforms: { feed: { value: null as T.FramebufferTexture | null } },
       vertexShader: `varying vec2 lens;
       void main(){ lens=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
       fragmentShader: `varying vec2 lens;
@@ -56,7 +59,7 @@ export class Mirror {
         vec2 p=abs(lens-.5)*vec2(3.27,1.)-vec2(1.481,.346);
         float e=length(max(p,0.))+min(max(p.x,p.y),0.)-.154;
         if(e>0.)discard;
-        vec3 rgb=texture2D(feed,vec2(1.-lens.x,lens.y)).rgb;
+        vec3 rgb=sRGBTransferEOTF(texture2D(feed,vec2(1.-lens.x,lens.y))).rgb;
         rgb=mix(rgb,vec3(.58,.73,.81),.042+.034*lens.y);
         rgb=mix(rgb,vec3(.008,.018,.034),smoothstep(-.069,-.05,e));
         rgb=mix(rgb,vec3(.17,.29,.35),smoothstep(-.021,-.003,e));
@@ -74,6 +77,10 @@ export class Mirror {
     this.screen.frustumCulled = false
     this.screen.name = 'Cabin mirror'
   }
+  attach(cam: T.PerspectiveCamera) {
+    this.screen.visible = false
+    if (this.screen.parent !== cam) cam.add(this.screen)
+  }
   draw(
     gl: T.WebGLRenderer,
     scene: T.Scene,
@@ -89,7 +96,7 @@ export class Mirror {
       this.id = ''
       return
     }
-    if (!pane.parent) cam.add(pane)
+    if (!pane.parent) this.attach(cam)
     const { x, y, z, yaw, behind, street, id } = source
     if (id !== this.id || ts - this.last >= (low ? 90 : 50) || ts < this.last) {
       const length = street ? boom(x, z, yaw, behind) : behind
@@ -99,20 +106,40 @@ export class Mirror {
         z + Math.cos(yaw) * length,
       )
       this.camera.rotation.set(-0.118 + (street ? slope(z) * Math.cos(yaw) : 0), Math.PI - yaw, 0, 'YXZ')
-      // Reuse shadows. Hide the foreground camera rig to avoid feedback
-      // from the mirror and prevent first-person equipment entering the feed.
-      const before = gl.getRenderTarget(),
+      // A separate linear render target makes Three recompile every visible
+      // street shader when a pursuit starts. Render a small patch of the same
+      // sRGB buffer, copy it on the GPU, then let the main view paint over it.
+      const buffer = gl.getDrawingBufferSize(this.buffer)
+      const width = Math.max(1, Math.min(low ? 256 : 416, buffer.x, Math.floor(buffer.y * 3.27)))
+      const height = Math.max(1, Math.round(width / 3.27))
+      if (!this.feed || this.feed.image.width !== width || this.feed.image.height !== height) {
+        this.feed?.dispose()
+        this.feed = new T.FramebufferTexture(width, height)
+        this.feed.minFilter = this.feed.magFilter = T.LinearFilter
+        pane.material.uniforms.feed.value = this.feed
+      }
+      // Three accepts logical pixels for the viewport but copies device
+      // pixels. Keep the physical copy within the phone's drawing buffer.
+      const ratio = gl.getPixelRatio(),
+        clipped = gl.getScissorTest(),
         shadows = gl.shadowMap.autoUpdate,
         visible = cam.visible
+      gl.getViewport(this.viewport)
+      gl.getScissor(this.clip)
       try {
         cam.visible = false
         gl.shadowMap.autoUpdate = false
-        gl.setRenderTarget(this.target)
+        gl.setViewport(0, 0, width / ratio, height / ratio)
+        gl.setScissor(0, 0, width / ratio, height / ratio)
+        gl.setScissorTest(true)
         gl.render(scene, this.camera)
+        gl.copyFramebufferToTexture(this.feed)
         this.last = ts
         this.id = id
       } finally {
-        gl.setRenderTarget(before)
+        gl.setViewport(this.viewport)
+        gl.setScissor(this.clip)
+        gl.setScissorTest(clipped)
         gl.shadowMap.autoUpdate = shadows
         cam.visible = visible
       }

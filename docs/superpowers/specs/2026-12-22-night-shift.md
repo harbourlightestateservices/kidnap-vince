@@ -1,0 +1,3 @@
+# A night with the crew
+
+Six friends should be able to play through the same whole night even when the connection is uneven and friends join late. Retain the simulator controls and cast. Reward skill, tell stories through the people and spaces, and keep phone users in the action. Improve every main competition, board and snow sports, driving and traffic, character animation, progression and the risk of getting caught. Enrich voices, music, location audio, lighting, furniture, style and unscripted errands. Verify play with six automated clients without a group of human testers. Measure stability and memory over extended play. State the limits of emulation.

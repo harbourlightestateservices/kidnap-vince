@@ -69,6 +69,7 @@ export const freestyleMove = (r: Run, slide: boolean, key: Stroke): Stunt => {
 }
 export interface Freestyle {
   boost: number
+  entry: number
   end: number
   balance: number
   moves: Stroke[]
@@ -78,6 +79,23 @@ export interface Freestyle {
   slide: boolean
   caught: boolean
   slipped: boolean
+  pending?: Stroke
+  landing?: 'stomp' | 'skid' | 'steady'
+}
+// The equipment has to reach the snow beyond the end of the rail.
+export const runout = 3.8
+export const linkWindow = 142
+const linkLimit = (r: Run) => (r.stop === 55 ? 2 : 3)
+export const atPeak = (set: Freestyle, jump: number, t: number) =>
+  !set.slide && abs(t - jump - (set.end - jump) * 0.41) <= 154
+// Only prompt when there's room to complete a different move, including
+// the remainder of the current animation and time to catch the equipment.
+export function linkOffer(r: Run, set: Freestyle, t: number, impair = 0) {
+  if (set.caught || set.slipped || set.pending || set.moves.length >= linkLimit(r)) return false
+  const finish = set.at + set.duration
+  if (finish - t > linkWindow) return false
+  const next = set.moves.at(-1) !== 'pop' ? 'pop' : r.stop === 55 ? 'heel' : 'kick'
+  return max(t, finish) + freestyleMove(r, set.slide, next).ms * (1 + impair * 0.14) + 45 < set.end
 }
 export const loadCharge = (p: Rider, t: number) => (p.load ? clamp((t - p.load) / 530, 0, 1) : 0)
 export const trickTime = (r: Run, p: Rider, t: number) => (p.set && !p.set.caught ? max(0, p.set.end - t) : 0)
@@ -87,12 +105,14 @@ export function startSet(r: Run, p: Rider, t: number, a: number) {
   const slide = railRide(p.park)
   const prepared = p.queue && t - p.queue.at <= 890 ? p.queue : undefined
   const boost = Math.max(prepared?.power ?? 0, loadCharge(p, t))
+  const entry = clamp(p.speed / r.pace - 1, -0.28, 0.26)
   const duration = slide
-    ? min(obstacleTime(r), round(((railLength(r) + 2.24) / max(r.pace * 0.64, p.speed)) * 1000))
-    : obstacleTime(r) + round(boost * (r.stop === 55 ? 202 : 322))
+    ? round(((railLength(r) + runout) / max(r.pace * 0.64, p.speed)) * 1000)
+    : obstacleTime(r) + round(boost * (r.stop === 55 ? 202 : 322) + entry * 306)
   p.set = {
     end: p.jump + duration,
     boost,
+    entry,
     slide,
     balance: 0,
     at: 0,
@@ -103,16 +123,22 @@ export function startSet(r: Run, p: Rider, t: number, a: number) {
     slipped: false,
   }
   delete p.queue
+  delete p.load
   if (prepared) link(r, p, prepared.key, t, a)
   return p.set.moves.length > 0
 }
 function link(r: Run, p: Rider, key: Stroke, t: number, impair: number) {
   const set = p.set
-  if (!set || set.caught || set.slipped || t + 64 >= set.end || set.moves.length >= (r.stop === 55 ? 2 : 3))
+  if (!set || set.caught || set.slipped || t + 64 >= set.end || set.moves.length >= linkLimit(r)) return
+  if (set.moves.length && set.moves.at(-1) === key) return
+  const until = set.at + set.duration - t
+  if (until > 0) {
+    if (until <= linkWindow) set.pending ??= key
     return
-  if (set.moves.length && (t < set.at + set.duration - 18 || set.moves.at(-1) === key)) return
+  }
   const stunt = freestyleMove(r, set.slide, key)
   const duration = round(stunt.ms * (1 + impair * 0.14))
+  if (!set.moves.length && atPeak(set, p.jump, t)) set.value += 5
   set.moves.push(key)
   set.at = round(t)
   set.duration = duration
@@ -127,6 +153,8 @@ export function inputStyle(r: Run, p: Rider, seed: number, cmd: string, t: numbe
   }
   if (cmd === 'reset') {
     delete p.load
+    delete p.queue
+    if (p.set) delete p.set.pending
     return
   }
   if (!cmd.startsWith('style:')) return
@@ -151,7 +179,15 @@ export function inputStyle(r: Run, p: Rider, seed: number, cmd: string, t: numbe
 }
 // Settle once, when the board meets snow. A trick in progress is carried
 // through the actual landing. Starting a last spin too late costs the chain.
-export function landStyle(r: Run, p: Rider, t: number, dt: number, steer: number, locked: boolean) {
+export function landStyle(
+  r: Run,
+  p: Rider,
+  t: number,
+  dt: number,
+  steer: number,
+  locked: boolean,
+  impair: number,
+) {
   const set = p.set
   if ((p.load && t - p.load > 5400) || locked) {
     delete p.load
@@ -159,7 +195,17 @@ export function landStyle(r: Run, p: Rider, t: number, dt: number, steer: number
   }
   if (p.queue && t - p.queue.at > 950) delete p.queue
   if (!set || set.caught) return
-  if (set.slide && set.end > t) {
+  const distance = p.s - (r.length * p.next) / (r.count + 1)
+  if (set.slide) {
+    const left = railLength(r) + runout - distance
+    set.end = left > 0 ? Math.ceil(t + (left * 1000) / max(1, p.speed)) : t
+  }
+  if (set.pending && t >= set.at + set.duration && !locked) {
+    const key = set.pending
+    delete set.pending
+    link(r, p, key, set.at + set.duration, impair)
+  }
+  if (set.slide && distance < railLength(r)) {
     const age = (t - p.jump) * 0.001
     const drag = set.moves.length ? 1.74 : 1.13
     set.balance = clamp(
@@ -170,6 +216,7 @@ export function landStyle(r: Run, p: Rider, t: number, dt: number, steer: number
   if (p.hit >= p.jump || locked) set.slipped = true
   if (!set.slipped && t < set.end) return
   set.caught = true
+  delete set.pending
   if (!set.moves.length) return
   const last = set.moves.at(-1)!
   const missed = set.at + set.duration > set.end + 33 || set.slipped
@@ -181,11 +228,20 @@ export function landStyle(r: Run, p: Rider, t: number, dt: number, steer: number
     p.speed *= 0.79
     p.hit = round(t)
   } else {
-    const value = round((set.value + set.boost * 7) * (p.previous === last ? 0.86 : 1))
+    const edge = set.slide ? abs(set.balance) : abs(p.vx / r.steer)
+    const spare = set.end - (set.at + set.duration)
+    set.landing = edge < 0.25 && spare >= 92 ? 'stomp' : edge > 0.44 || spare < 41 ? 'skid' : 'steady'
+    const clean = set.landing === 'stomp'
+    const skid = set.landing === 'skid'
+    const value = round(
+      (set.value + set.boost * 7 + (clean ? 9 : skid ? -4 : 0)) * (p.previous === last ? 0.86 : 1),
+    )
+    if (clean) p.speed = min(r.pace * 1.35, p.speed * 1.036)
+    if (skid) p.speed *= 0.91
     p.previous = last
     p.gain = value
     p.points += value
-    if (!set.slide && set.moves.includes('laser')) p.switch = !p.switch
+    if (!set.slide && set.moves.filter((m) => m === 'laser').length % 2) p.switch = !p.switch
     p.tricks += set.moves.length
     p.moment = set.moves.length > 1 || value >= 32 ? 'perfect' : 'trick'
   }

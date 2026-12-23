@@ -17,7 +17,7 @@ export default function sports(): GameView<SportsState> {
     last = -1
   }
   return {
-    how: ['Climb 15 metres. Follow the mint grips.', 'Tap a hold or A, S, D. Time a double for a shortcut.'],
+    how: ['Climb 15 m. Tap GRIP or press A, S, D.', 'GO! gains 1 m. Six doubles at the top score 100.'],
     draw(f) {
       const d = f.event.data
       const active = (i: number) => i >= 0 && (d.mask & (1 << i)) !== 0

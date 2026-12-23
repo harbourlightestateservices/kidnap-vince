@@ -1,4 +1,4 @@
-import { covers, eye, stopX, type Action, type Driver, type World } from './sim.ts'
+import { covers, eye, stopX, visible, type Action, type Driver, type World } from './sim.ts'
 import { active, type RoomState } from './data.ts'
 import { intox } from './buzz.ts'
 
@@ -24,7 +24,9 @@ export function activityAction(w: World, i: number): Action | undefined {
     case 6:
       return p.carry === 6 ? direct('cast', p.work ? 'Hold to reel' : 'Cast line') : undefined
     case 8:
-      return !p.finish ? direct('brace', 'Hold grip') : undefined
+      if (p.finish) return
+      if (p.saddle?.locked) return direct('brace', p.saddle.recovering ? 'Recovering…' : 'Release grip')
+      return direct('brace', p.saddle?.gripping ? 'Gripping' : 'Hold grip')
   }
   if (p.tries < recipeLength)
     return direct('prepare', ['', 'Hold to pour', '', 'Lift', '', 'Drop scoop', '', 'Plain'][w.stop])
@@ -53,6 +55,7 @@ export interface LaserTrace {
   z: number
   target: number
   kind: 'wall' | 'cover' | 'hit' | 'shield' | 'drone'
+  correction?: 'left' | 'right' | 'higher' | 'lower'
 }
 export const laserCooldown = (p: Driver) => 350 + 520 * intox(p)
 export function laserSolo(w: World, s: RoomState) {
@@ -70,10 +73,14 @@ export function tagDrone(w: World, i: number, now: number) {
   const lane = stopX(w.trip)
   const side = i === 0 || i === 3 || i === 4 ? -1 : 1
   const k = (p.work + (i === 4 ? 1 : i === 5 ? 2 : 0)) % 4
+  // The opening flight stays level enough to practise the controls. Once
+  // the player has landed several tags the drone climbs and cuts more often.
+  const level = Math.min(3, Math.floor(p.work / 3))
+  const flight = t * (1 + level * 0.15)
   return {
-    x: lane + side * (14.95 + 1.08 * Math.sin(t * 1.26 + p.work)),
-    y: 1.57 + 0.48 * Math.sin(t * 2.06),
-    z: [-9.2, 4.7, -18.4, -2.9][k] + Math.sin(t * 1.62) * 1.4,
+    x: lane + side * (14.95 + 1.08 * Math.sin(flight * 1.26 + p.work)),
+    y: 1.57 + (0.48 + level * 0.09) * Math.sin(flight * 2.06),
+    z: [-9.2, 3.6, -16.1, -2.9][k] + Math.sin(flight * 1.62) * 1.4,
   }
 }
 
@@ -107,6 +114,8 @@ export function laserTrace(
   )
   let kind: LaserTrace['kind'] = 'wall',
     target = -1
+  let margin = 0.62,
+    correction: LaserTrace['correction']
   for (const [cx, cz] of covers) {
     const a = (cx - 1.36 - x) / dx,
       b = (cx + 1.36 - x) / dx
@@ -133,17 +142,36 @@ export function laserTrace(
       const along = (q.x - p.x) * side + (q.z - z) * forward
       const distance = along / flat
       if (along <= 0 || distance >= length) continue
-      const across = Math.abs((q.x - p.x) * forward - (q.z - z) * side)
+      const across = (q.z - z) * side - (q.x - p.x) * forward
       const height = y + distance * dy
       const top = eye(q, j) + 0.23,
-        bottom = (q.lift ?? 0) + 0.34
-      if (across > 0.46 + Math.min(0.5, along * 0.021) || height < bottom || height > top) continue
+        bottom = (q.lift ?? 0) + 0.34,
+        wide = Math.abs(across) - (0.46 + Math.min(0.5, along * 0.021)),
+        high = Math.max(bottom - height, height - top)
+      if (wide > 0 || high > 0) {
+        // Only coach actual near misses against an exposed target. A
+        // silhouette behind a wall or a shield must not reveal its position.
+        const miss = Math.hypot(Math.max(0, wide), Math.max(0, high))
+        if (miss < margin && q.extra <= now && visible(p, q, origin)) {
+          margin = miss
+          correction = wide > high ? (across > 0 ? 'right' : 'left') : height > top ? 'lower' : 'higher'
+        }
+        continue
+      }
       target = j
       length = distance
       kind = q.extra > now ? 'shield' : 'hit'
     }
   const round = (v: number) => Math.round(v * 1000) / 1000
-  return { kind, target, x: round(p.x + dx * length), y: round(y + dy * length), z: round(z + dz * length) }
+  const trace: LaserTrace = {
+    kind,
+    target,
+    x: round(p.x + dx * length),
+    y: round(y + dy * length),
+    z: round(z + dz * length),
+  }
+  if (correction && kind === 'wall') trace.correction = correction
+  return trace
 }
 
 export function targetHeight(tries: number, seconds: number) {
@@ -154,9 +182,14 @@ export function targetHeight(tries: number, seconds: number) {
 
 export const targetZ = -8.11
 export const throwZ = -18
+// Looking down the row or back at the entrance is a camera move. Restore
+// the lane on the first press instead of using up one of the nine axes.
+export const facingBoard = (yaw: number) => -Math.cos(yaw) > 0.35
 export const axeViewOffset = 0.16
 const throwSpeed = 14
 export type AxeThrow = {
+  startX?: number
+  startZ?: number
   dx: number
   dy: number
   height: number
@@ -167,14 +200,15 @@ export type AxeThrow = {
 
 // The reticle and the authoritative throw intersect the same plane. All times
 // here are seconds since the round began, so the shot survives a paused clock.
-export function axeImpact(p: Pick<Driver, 'x' | 'z' | 'pitch' | 'yaw'>, lane: number) {
+export function axeImpact(p: Pick<Driver, 'x' | 'z' | 'pitch' | 'yaw' | 'axeStep'>, lane: number) {
   const range = targetZ - p.z,
-    cos = -Math.cos(p.yaw),
-    speed = throwSpeed * Math.cos(p.pitch)
-  const flight = Math.min(1.15, range / (speed * Math.max(0.01, cos)))
-  const dx = p.x + Math.sin(p.yaw) * speed * flight - lane
+    speed = throwSpeed * Math.cos(p.pitch),
+    vx = Math.sin(p.yaw) * speed + (p.axeStep?.x ?? 0),
+    vz = -Math.cos(p.yaw) * speed + (p.axeStep?.z ?? 0)
+  const flight = Math.min(1.15, range / Math.max(0.01, vz))
+  const dx = p.x + vx * flight - lane
   const height = 1.68 + throwSpeed * Math.sin(p.pitch) * flight - 4.9 * flight ** 2
-  return { dx, height, flight, forward: speed * cos * flight >= range - 1e-6 }
+  return { dx, height, flight, forward: vz * flight >= range - 1e-6 }
 }
 
 /** Low ballistic arc from a marked throwing line to the target plane. */
@@ -186,7 +220,7 @@ export function axePitch(height: number, distance = targetZ - throwZ) {
 
 /** Preview and score the same contact. The board keeps moving while the axe flies. */
 export function axePreview(
-  p: Pick<Driver, 'x' | 'z' | 'pitch' | 'yaw' | 'tries'>,
+  p: Pick<Driver, 'x' | 'z' | 'pitch' | 'yaw' | 'tries' | 'axeStep'>,
   lane: number,
   seconds: number,
 ): AxeThrow {
@@ -195,8 +229,20 @@ export function axePreview(
   const dy = height - targetHeight(p.tries, landing)
   const radius = Math.hypot(dx, dy)
   const base = forward && radius < 1.04 ? 10 - 2 * Math.floor(radius / 0.208) : 0
-  return { dx, dy, height, flight, landing, points: base * (p.tries >= 6 ? 2 : 1) }
+  return {
+    startX: p.x - lane,
+    startZ: p.z,
+    dx,
+    dy,
+    height,
+    flight,
+    landing,
+    points: base * (p.tries >= 6 ? 2 : 1),
+  }
 }
+
+export const axeCorrection = ({ dx, dy }: AxeThrow) =>
+  Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'lower' : 'higher'
 
 export function boardHeight(p: Driver, seconds: number) {
   const last = p.throws?.at(-1)
@@ -207,6 +253,9 @@ export function boardHeight(p: Driver, seconds: number) {
 }
 
 export const sailingMs = 8000
+// Even the quickest shoal bite (1.34 s) and shortest reel (over 1.7 s)
+// need more than three seconds. Hooked fish still count until lines-in.
+export const stowMs = 3000
 export const dockZ = -11.1
 export function voyage(w: World, now: number) {
   const remaining = w.limit - now
@@ -214,11 +263,15 @@ export function voyage(w: World, now: number) {
   const underway = w.step === 'activity' && w.stop === 6 && !!w.goal
   const fraction = underway ? Math.max(0, Math.min(1, Math.min(elapsed, remaining) / sailingMs)) : 0
   const distance = 80 * fraction ** 2 * (3 - 2 * fraction)
+  const lineMs = Math.max(0, remaining - sailingMs)
+  const fishing = underway && elapsed >= sailingMs && lineMs > 0
   return {
     z: w.raid?.pursuit?.kind === 'sea' ? w.raid.pursuit.anchor : dockZ + distance,
     distance,
-    returning: underway && remaining < sailingMs,
-    fishing: underway && fraction === 1 && remaining > sailingMs,
+    returning: underway && remaining <= sailingMs,
+    fishing,
+    lineMs,
+    casting: fishing && lineMs > stowMs,
     wake: 4 * fraction * (1 - fraction),
   }
 }
@@ -231,9 +284,23 @@ export const remountMs = 2600
 export type Saddle = {
   gripping: boolean
   locked: boolean
+  recovering?: boolean
   side: number
   since: number
   longest: number
+  posture?: number
+  intent?: number
+  centred?: number
+}
+
+// A positive pitch calls for weight towards the horns. Each lunge eases
+// into the next, getting closer together as the motor winds up.
+export function bullShift(seconds: number, since = 0) {
+  const t = Math.max(0, seconds - 4.08)
+  const beat = t * 0.22 + t * t * 0.0017
+  const strength = Math.sin(Math.PI * beat) ** 2
+  const remount = Math.min(1, Math.max(0, (seconds - since - 0.64) / 1.1))
+  return (Math.floor(beat) % 2 ? -1 : 1) * strength * remount
 }
 
 // Time and the start of the current streak are both relative to the round.

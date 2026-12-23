@@ -100,7 +100,7 @@ export class Clay {
     this.geo.setIndex(faces)
     this.mesh.frustumCulled = false
   }
-  update(recipe: Recipe, s: Profile, coated: number, selected: number) {
+  update(recipe: Recipe, s: Profile, coated: number, selected: number, force = 0) {
     const { height: h, id } = recipe,
       outer = this.outer,
       n = this.x.length
@@ -121,6 +121,14 @@ export class Clay {
         const t = (i - outer - 6) / 12
         y = 0.973 - 0.575 * t
         r = (widthAt(s, y) - 0.094) * (1 - smoothstep(t, 0.76, 1))
+      }
+      // The ribs constrain the contact ring. A pinch pushes material up
+      // and down, a pull thins the surrounding wall. Apply the displacement
+      // to the inner surface and rolled rim too, preserving wall thickness.
+      if (force && selected >= 0 && selected < 3) {
+        const d = (Math.min(0.973, y) - bands[selected]) / 0.105
+        const bulge = d * d * Math.exp(1 - d * d)
+        r -= force * 0.032 * bulge * smoothstep(y, 0, 0.078) * smoothstep(r, 0, 0.167)
       }
       const facing = inside ? 0.56 - 0.51 * smoothstep(0.97 - y, 0.01, 0.57) : 1
       const mix = smoothstep(coated - y, -0.026, 0.025)

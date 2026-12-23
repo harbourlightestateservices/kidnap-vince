@@ -24,7 +24,7 @@
   }
 }
 body.learning
-  #fp:has(#cell:not([hidden]), #contents:not([hidden]), #streetDesk, #atlas)
+  #fp:has(#cell:not([hidden]), #contents:not([hidden]), #streetDesk, #roomService, #atlas)
   #lesson:not(.completed) {
   visibility: hidden;
 }

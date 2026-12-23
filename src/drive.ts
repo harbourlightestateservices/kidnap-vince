@@ -1,7 +1,11 @@
+import { photoFrame } from '../shared/album'
+import { photoHud } from './field-camera'
+import { WalkBack, canWalkBack } from '../shared/walkBack'
+import { preference, remember, lookSensitivity } from './preferences'
 import {roadAudio} from './road-audio'
 import {VisitHud} from './visitHud'
 import {restrooms} from '../shared/city'
-import {attendant,visiting,stallX,stallZ,stallBusy} from '../shared/visits'
+import {attendant,visiting,atDoor,stallX,stallZ,stallBusy} from '../shared/visits'
 import { ShopView,shopOpen } from './shops'
 import { Atlas,atlasOpen,localChart,cityGoal,cityTip,onFootGPS } from './atlas'
 import { place } from '../shared/city'
@@ -10,6 +14,7 @@ import { jailTarget } from '../shared/jail'
 import { jailHUD } from './jail'
 import { incidentTarget } from '../shared/incident'
 import { incidentHint } from './incident'
+import { pillHint } from '../shared/commerce'
 import { impaired, perceivedProp } from '../shared/buzz'
 import { buzzHUD } from './buzz'
 import { closestShop, shops } from '../shared/gifts'
@@ -19,7 +24,10 @@ import { enterMs, searchSpot, spotKey } from '../shared/hiding'
 import { pickupIcon } from './propIcon'
 import { PhoneView } from './phone'
 import { activityHUD, sportCue } from './activities'
-import { axePitch } from '../shared/activities'
+import { axePitch, facingBoard, targetZ } from '../shared/activities'
+import { updateScores } from './podium'
+import './podium.css'
+import { fishRun } from '../shared/charter'
 import { raidHUD } from './raid'
 import { bedroomHUD, bedroomHeading } from './bedrooms'
 import { bedroomTarget } from '../shared/bedrooms'
@@ -119,7 +127,7 @@ export function target(w: World, p: Driver, i: number): Point {
   return gate
 }
 export class Controls {
-  mirrorOn=localStorage.getItem('kvs.mirrorOn')==='1'
+  mirrorOn=preference('kvs.mirrorOn')==='1'
   atlas=new Atlas(this)
   visits=new VisitHud(this)
   shops=new ShopView(this)
@@ -142,7 +150,9 @@ export class Controls {
   deferredUntil = 0
   private touches = new Map<number, { x: number; y: number; role: string; zones?: PedalZone[] }>()
   private lookAt = 0
+  private walkBack = new WalkBack()
   private inputMode = ''
+  private disconnectedState?: RoomState
   private phone = new PhoneView((id) => this.act(id))
   private resetStick() {
     this.axis = [0, 0]
@@ -154,6 +164,7 @@ export class Controls {
     }
   }
   release(send = true) {
+    this.walkBack.cancel()
     this.axis = [0, 0]
     this.touches.clear()
     this.held.clear()
@@ -165,7 +176,15 @@ export class Controls {
     $('fp')?.querySelector('[data-role=more]')?.setAttribute('aria-expanded', 'false')
     if (send) this.flush()
   }
-  sensitivity = Number(localStorage.getItem('kvs.sensitivity') || 1)
+  disconnected() {
+    this.release(false)
+    this.disconnectedState = this.state ?? this.disconnectedState
+    this.state = undefined
+    // Even in the same seat a stand-in may have turned or aimed during
+    // the outage. The first fresh snapshot supplies the starting view.
+    this.mode = this.inputMode = this.lastSound = this.use = ''
+  }
+  sensitivity = lookSensitivity()
   constructor(
     public send: (type: string, value: Input) => void,
     public clock: () => number,
@@ -195,11 +214,22 @@ export class Controls {
     addEventListener('keydown', (e) => {
       if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock()
       if (!can() || e.repeat || e.ctrlKey || e.metaKey) return
-      if(shopOpen()){this.shops.key(e.code);e.preventDefault();return}
+      if ((e.code==='Space' || e.code==='Enter') && (e.target as Element)?.closest?.('#contents button, #pocket button')) return
+      if(shopOpen()){
+        if(['Enter','NumpadEnter','Space','Tab'].includes(e.code))return
+        this.shops.key(e.code)
+        e.preventDefault()
+        return
+      }
       if (!atlasOpen()&&this.visits.key(e.code)){e.preventDefault();return}
       if (atlasOpen()){
        if(e.code==='Escape'||e.code==='KeyM'){this.atlas.close();e.preventDefault()}
        return
+      }
+      if(e.code==='KeyN' && $('shutter') && !$('shutter').closest('[hidden],:disabled')) {
+        e.preventDefault()
+        $('shutter').click()
+        return
       }
       if(e.code==='KeyM'&&this.state?.world?.city&&!inFestival(this.state)){this.atlas.toggle();e.preventDefault();return}
       const timing = controlRing(this.state?.world, this.me)
@@ -240,6 +270,10 @@ export class Controls {
         if(e.code==='Tab'||e.metaKey||e.altKey)return
         e.preventDefault()
         if(!timing&&$('cell')?.hidden&&$('contents')?.hidden){
+          if(e.code==='KeyG'){
+            if(!e.repeat)this.act('item')
+            return
+          }
           this.held.add(e.code)
           festivalKey(e.code,true)
         }
@@ -294,6 +328,11 @@ export class Controls {
         e.preventDefault()
         audio()
         this.held.add(e.code)
+        // A quick key press can land between two network samples.
+        if (this.walkBack.running && /^(Key[WASD]|Arrow(?:Up|Down|Left|Right))$/.test(e.code)) {
+          this.walkBack.cancel()
+          this.flush()
+        }
         if (e.code === 'KeyE') this.act()
         if (e.code === 'KeyR') {
           if (p && (p.seat >= 0 || p.kart >= 0)) this.act('reset')
@@ -304,7 +343,8 @@ export class Controls {
         if (e.code === 'KeyX') {
           const w = this.state?.world
           const option = w && rideOption(w, this.me)
-          if (option) this.act(option.id)
+          if (!e.repeat && w && (this.walkBack.running || (!option && canWalkBack(w,this.me)))) this.act('walkBack')
+          else if (!e.repeat && option) this.act(option.id)
         }
         if (e.code === 'KeyQ') this.face()
       }
@@ -335,6 +375,7 @@ export class Controls {
         driving = fp.classList.contains('driving'),
         rail = fp.classList.contains('rail')
       this.axis = stickInput(dx, dy, rail, driving ? prefs.steering : 1)
+      if (this.walkBack.running && Math.hypot(...this.axis) > 0.08) this.walkBack.cancel()
       const span = ($('joystick').offsetWidth - $('stick').offsetWidth) / 2 - 3
       $('stick').style.transform = 'translate(' + this.axis[0] * span + 'px,' + -this.axis[1] * span + 'px)'
     }
@@ -523,6 +564,10 @@ export class Controls {
     document.addEventListener('pointercancel', up)
     document.addEventListener('lostpointercapture', up)
     document.addEventListener('click',e=>{
+      if (!e.detail && can()) {
+        const choice=(e.target as HTMLElement).closest<HTMLButtonElement>('#pocket button[data-role]')
+        if(choice?.dataset.role && !choice.disabled)this.act(choice.dataset.role)
+      }
       const b=(e.target as HTMLElement).closest<HTMLButtonElement>('#contents [data-role]')
       if(b&&!b.disabled&&b.dataset.role){this.act(b.dataset.role);togglePack(false)}
     })
@@ -530,7 +575,7 @@ export class Controls {
       const target = e.target as HTMLInputElement
       if (target.id === 'sensitivity') {
         this.sensitivity = +target.value
-        localStorage.setItem('kvs.sensitivity', target.value)
+        remember('kvs.sensitivity', target.value)
       }
     })
     setInterval(() => {
@@ -555,7 +600,7 @@ export class Controls {
     const w=this.state?.world,p=w?.people[this.me]
     if(!w||!p||w.raid||w.jail||w.incident||(p.seat<0&&p.kart<0))return
     this.mirrorOn=!this.mirrorOn
-    try{localStorage.setItem('kvs.mirrorOn',this.mirrorOn?'1':'0')}catch{}
+    remember('kvs.mirrorOn',this.mirrorOn?'1':'0')
     this.face(false)
     this.display()
   }
@@ -597,11 +642,18 @@ export class Controls {
        if(send)this.flush()
        return
     }
+    const shot=photoFrame(w,this.me,this.yaw,this.pitch)
+    if(shot && p.seat<0){
+      this.yaw=angle(this.yaw+shot.turn)
+      this.pitch=clamp(this.pitch+shot.tilt,-.3,.42)
+      if(send)this.flush()
+      return
+    }
     this.yaw = p.seat >= 0 || p.kart >= 0 ? 0 : toward(p, this.goal(w, p, this.me))
     this.pitch = p.seat >= 0 || p.kart >= 0 ? -0.12 : -0.2
     if (w.step === 'house' && p.inside) this.pitch = -0.42
     if (w.step==='activity'&&p.inside&&w.stop===6) {
-      this.yaw=p.work?p.angle:Math.PI
+      this.yaw = p.work ? fishRun(p, this.clock()).yaw : Math.PI
       this.pitch=p.work?(p.extra-11)/14:-.23
     }
     if (w.step==='activity'&&p.inside&&w.stop===8) {
@@ -609,14 +661,25 @@ export class Controls {
       this.pitch=-.36
     }
     if (w.step==='activity'&&p.inside&&w.stop===4) {
-      this.yaw=Math.PI
-      this.pitch=axePitch(1.65)
+      const dx = station(w, this.me).x - p.x
+      this.yaw = Math.atan2(dx, p.z - targetZ)
+      this.pitch = axePitch(1.65, Math.hypot(dx, targetZ - p.z))
     }
     if (send) this.flush()
   }
   act(id = '') {
     if (!this.active()) return
     const cmd=id||this.use
+    if (cmd==='walkBack' && this.state?.world) {
+      if (this.walkBack.running) this.walkBack.cancel()
+      else this.walkBack.start(this.state.world,this.me)
+      this.flush()
+      return
+    }
+    if (cmd === 'throw' && this.state?.world?.stop === 4 && !facingBoard(this.yaw)) {
+      this.face()
+      return
+    }
     if(cmd==='cast'){
       const w=this.state?.world
       const p=w?.people[this.me]
@@ -650,14 +713,23 @@ export class Controls {
       hold: !!match('KeyE', 'UsePointer'),
       use,
     }
+    if (w && this.walkBack.running) {
+      this.walkBack.drive(w,this.me,u,this.clock())
+      this.yaw=u.yaw
+      this.pitch=u.pitch
+    }
     this.send('control', u)
   }
   set(s: RoomState | undefined, id: string) {
+    if (s && s === this.disconnectedState) return
+    this.disconnectedState = undefined
     if(this.state?.lesson?.instance!==s?.lesson?.instance){
       this.atlas.close()
       this.shops.close()
       if($('contents'))togglePack(false)
     }
+    if (!s?.world || id!==names[this.me] || s.phase!=='WORLD' || !canWalkBack(s.world,this.me) || !active(s.players[this.me]))
+      this.walkBack.cancel()
     this.state = s
     this.me = names.indexOf(id)
     if (!s?.world || s.phase !== 'WORLD') {
@@ -708,6 +780,8 @@ export class Controls {
       // Restore the actual aim after check-in, a patrol interruption or a reconnect.
       const here=visiting(w,this.me)
       this.yaw = board ? 0 : (here?.yaw??p?.yaw ?? 0)
+      // The NPC can be looking into a shop when a late player claims Vince.
+      if (this.mode === 'watch' && this.me===5 && w.hunt && p) this.yaw=toward(p,w.van)
       this.pitch = board ? -0.15 : (here?.pitch??p?.pitch ?? 0)
       if (w.step === 'house' && p?.inside && this.pitch > -0.2) this.pitch = -0.27
       this.mode = mode
@@ -747,7 +821,8 @@ export class Controls {
     const cue = playing ? sportCue(w.stop,p) : ''
     const noise = playing ? [w.stop,p?.tag,p?.tries,w.stop===2?p?.extra:''].join('/') :
       [w.doors.join(), p?.seat, p?.kart, p?.held, w.disco, p?.tag, w.step, w.message].join('/')
-    if (this.lastSound && noise !== this.lastSound && (!playing || cue))
+    if (w.step==='places' && !$('scores').childElementCount) sound('podium')
+    else if (w.step!=='places' && this.lastSound && noise !== this.lastSound && (!playing || cue))
       sound(
         cue ? cue : w.message.includes('squeee') || p?.tag.includes('stirring')
           ? 'squeak'
@@ -769,6 +844,7 @@ export class Controls {
     this.atlas.update()
     this.shops.update()
     this.visits.update()
+    const frame=photoHud(this,!atlasOpen()&&!shopOpen()&&!inFestival(s)&&!$('overlay').textContent)
     crewStrip(s, this.me, this.portraits)
     updateCheck(s, this.me, $('fp').classList.contains('touch'))
     standins(s, this.me, this.portraits)
@@ -1017,7 +1093,9 @@ export class Controls {
     }
     if (w.step === 'park' && p.seat < 0 && p.z < w.van.z) tip = 'Walk around your ride to the gate'
     const waitingInRide = boarding && !chase && p.seat >= 0
-    const ride = this.active() ? rideOption(w, i) : undefined
+    const option = this.active() ? rideOption(w, i) : undefined
+    const ride = this.active() && canWalkBack(w,i) && (!option||this.walkBack.running)
+      ? {id:'walkBack', label:this.walkBack.running?'Stop walking':'Walk to ride'} : option
     const onRoad =
       !w.incident &&
       !w.jail &&
@@ -1122,6 +1200,13 @@ export class Controls {
       tip = p.gift ? 'Hand over your gift' : 'Find a gift before time runs out'
     }
     const here=visiting(w,i)
+    if (a?.id === 'visit:enter' && p.seat>=0 && !p.phone?.paused && !s.lesson && p.phone?.state!=='visit' && p.phone?.state!=='seeking') {
+      const door = w.city && atDoor(w,i)
+      if (door && door.kind==='shop') {
+        head=door.name
+        tip=(touch?'Tap Enter':'E to enter')+' · curbside orders in Pack'
+      }
+    }
     if(here&&!p.ring&&p.phone?.state!=='visit'){
       head=place(here.place).name
       tip=a?.label??(restrooms.includes(here.place)?'Walk to an open stall or the sinks':'Walk to '+attendant(here.place)[0]+' or a side shelf')
@@ -1133,6 +1218,14 @@ export class Controls {
         head='Next · '+place(regroup.place).game
         tip=(regroup.host===i?'Stay nearby · ':'')+'Waiting for '+wait.join(', ')+' · '+Math.ceil((regroup.until-now)/1000)+'s'
       }
+    }
+    if (ride?.id==='walkBack' && !p.phone?.paused && p.phone?.state!=='visit') {
+      if (this.walkBack.running) tip='Following the exit · Move to cancel'
+      else if (!w.city?.receipt || w.city.receipt.until<=now) tip=aboard + (touch?' · Tap Walk to ride':' · X to walk to ride')
+    }
+    if(frame && !regroup && !s.lesson && !p.phone?.paused){
+      head='Photo · '+place(frame.id).name
+      tip=frame.hint ? (/^(Look|Turn)/.test(frame.hint)?(touch?'Tap Aim':'Q to aim')+' · '+frame.hint:frame.hint) : (touch?'Tap Take photo':'N to take a photo')
     }
     set('task', head)
     set('goal', tip)
@@ -1162,6 +1255,11 @@ export class Controls {
       (!p.inside || w.stop === 2) &&
       this.active()
     $('joystick').classList.toggle('canRun', !!canRun)
+    const stickLabel = p.inside && w.step === 'activity' && w.stop === 4 ? 'Step within your throwing lane'
+      : p.inside && w.step === 'activity' && w.stop === 6 ? 'Steer your rod left or right'
+      : p.inside && w.step === 'activity' && w.stop === 8 ? 'Lean to stay balanced'
+      : vehicle ? 'Steer' : canRun ? 'Move, push to the edge to sprint' : 'Move'
+    if ($('joystick').getAttribute('aria-label') !== stickLabel) $('joystick').setAttribute('aria-label', stickLabel)
     $('joystick').classList.toggle('running', !!canRun && Math.hypot(...this.axis) >= 0.96)
     const watching = w.watch && w.watch.until > now && w.step !== 'squad' ? w.watch.warning : ''
     const news = watching || (w.voice?.alert && spoken) || (now < w.until ? w.message : '') || spoken
@@ -1182,7 +1280,10 @@ export class Controls {
       set('task', s.players.some(active) ? 'Watching ' + names[i] : 'Crew results')
       set('goal', s.players.some(active) ? w.sign + '  ·  ' + head : w.sign)
     }
-    if(a?.id==='brace')a.label=p.saddle?.locked?'Release grip':p.saddle?.gripping?'Gripping':'Hold grip'
+    if (a?.id === 'throw') {
+      if (!facingBoard(this.yaw)) a.label = 'Face the board'
+      else if (now < p.until) a.label = 'Next axe · ' + (Math.ceil((p.until - now) / 100) / 10).toFixed(1) + ' s'
+    }
     if (a?.id==='cast') {
       if(p.work&&now<p.until)a.label='Wait for a bite'
       else if(p.work&&p.energy>=.732)a.label='Release!'
@@ -1235,7 +1336,7 @@ export class Controls {
     $('use').classList.toggle('tracking', focusGrab && !reach)
     $('use').classList.toggle(
       'available',
-      (focusGrab && reach) || a?.id === 'alley' || a?.id === 'enterVenue',
+      (focusGrab && reach) || a?.id === 'alley' || a?.id === 'enterVenue' || a?.id === 'visit:enter',
     )
     set(
       'gauge',
@@ -1269,7 +1370,7 @@ export class Controls {
     $('fp').classList.toggle('seated', p.seat >= 0 || p.kart >= 0)
     $('fp').classList.toggle(
       'rail',
-      vehicle || (p.inside && w.step === 'activity' && [5, 7, 8].includes(w.stop)),
+      vehicle || (p.inside && w.step === 'activity' && [5, 6, 7].includes(w.stop)),
     )
     $('fp').classList.toggle('chasing', !!chase && i !== 5 && this.active())
     $('fp').classList.toggle('watch', !this.active())
@@ -1371,13 +1472,13 @@ export class Controls {
             ? button(
                 'item',
                 (touch ? '' : 'G · ') +
-                  pickupIcon(perceivedProp(p, p.held)) +
+                  (p.held===35?'Use · ':'') + pickupIcon(perceivedProp(p, p.held)) +
                   ' ' +
                   props[perceivedProp(p, p.held)] +
                   '<small>' +
-                  effectText(perceivedProp(p, p.held), p.buzz?.doses) +
+                  ((p.held===35 && pillHint(s,i)) || effectText(perceivedProp(p, p.held), p.buzz?.doses)) +
                   '</small>',
-              ) + (p.seat < 0 && !p.inside && p.kart < 0 ? button('drop', touch ? 'Drop' : 'V · Drop') : '')
+              ) + (p.seat < 0 && !p.inside && !here && p.kart < 0 ? button('drop', touch ? 'Drop' : 'V · Drop') : '')
             : '') +
           (stash
             ? button('stash', (touch ? 'Take ' : 'T · Take ') + props[perceivedProp(p, stash.id)])
@@ -1410,36 +1511,12 @@ export class Controls {
       controls.innerHTML=aux+boost
     }
     $('aux').classList.toggle('power', !!boost)
-    if (w.step !== 'places' && $('scores').childElementCount) $('scores').replaceChildren()
-    if (w.step === 'places' && !$('scores').childElementCount)
-      $('scores').innerHTML =
-        '<h2>' +
-        w.sign +
-        '</h2>' +
-        s.order
-          .map((id, j) => {
-            const index = names.indexOf(id)
-            const racer = w.people[index]
-            const { score, secondary } = s.players[index]
-            const result = w.festival?.results?.find(r=>r.i===index)?.detail??(
-              w.stop === 8
-                ? (score / 10).toFixed(1) + ' s · ' + Math.abs(secondary).toFixed(2) + ' lean error'
-                : w.stop === 6
-                  ? score + ' kg · ' + secondary + ' fish'
-                  : w.stop === 4
-                    ? score + ' pts · ' + Math.abs(secondary).toFixed(2) + ' m off'
-                    : w.stop === 2
-                      ? score + ' pts · ' + racer.tries + ' shots'
-                      : racer.finish
-                        ? (racer.finish / 1000).toFixed(2) + ' s'
-                        : 'Gate ' + Math.max(0, racer.gate))
-            return `<div><span>${j + 1}　${id}</span><b>${result}${w.city?.payday?.[index] ? " · +$"+w.city.payday[index]:""}</b></div>`
-          })
-          .join('')
+    updateScores($('scores'),s,names[this.me],now)
     const n = $('navpoint'),
       y = (this.active() ? this.yaw : p.yaw) + (p.seat >= 0 ? car.yaw : p.kart >= 0 ? p.angle : 0)
     const diff = angle(toward(p, t) - y)
     n.hidden =
+      !!(frame && frame.distance <= 22 && p.seat < 0) ||
       !this.active() ||
       !!missed ||
       (!!w.incident && !!a && p.seat < 0) ||

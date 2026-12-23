@@ -1,3 +1,4 @@
+import { effectsOutput } from '../audio'
 import { effectsContext, prefs } from '../audio'
 
 // Each cue is a short, self-ending voice on the game's unlocked effects bus.
@@ -37,7 +38,7 @@ export function cue(name: Cue) {
     gain.gain.setValueAtTime(0.0001, t)
     gain.gain.linearRampToValueAtTime(amp * master, t + 0.009)
     gain.gain.exponentialRampToValueAtTime(0.0001, t + duration)
-    osc.connect(gain).connect(ctx!.destination)
+    osc.connect(gain).connect(effectsOutput(ctx!))
     osc.start(t)
     osc.stop(t + duration + 0.02)
   }
@@ -56,7 +57,7 @@ export function cue(name: Cue) {
     gain.gain.setValueAtTime(0.0001, t)
     gain.gain.linearRampToValueAtTime(amp * master, t + duration * 0.17)
     gain.gain.exponentialRampToValueAtTime(0.0001, t + duration)
-    src.connect(filter).connect(gain).connect(ctx!.destination)
+    src.connect(filter).connect(gain).connect(effectsOutput(ctx!))
     src.start(t)
   }
   switch (name) {

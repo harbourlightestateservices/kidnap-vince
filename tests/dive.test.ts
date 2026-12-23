@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import dive, { readyAt } from '../shared/festival/dive'
+import dive, { flareTarget, flareClose, landingCall, readyAt, projectDiver } from '../shared/festival/dive'
 import {
   airRadius,
   clearance,
@@ -85,6 +85,89 @@ describe('Cloud Nine • a seeded descent', () => {
 })
 
 describe('Cloud Nine • controls and recovery', () => {
+  it.each([20, 80])('brakes into a gap and predicts the tracked path at %i ms', (step) => {
+    const run = (hold: boolean) => {
+      const { tick, p, a, m } = flight()
+      tick(steerAt)
+      a.pad.steer = 1
+      tick(320, step)
+      a.pad.hold = hold
+      const before = { ...p }
+      const estimate = projectDiver(p, 1, 0, m.elapsed, 480, 0, 0, hold)
+      expect(p).toEqual(before)
+      tick(480, step)
+      expect(p.x).toBeCloseTo(estimate.x, 1)
+      expect(p.z).toBeCloseTo(estimate.z, 1)
+      expect(!!p.braking).toBe(hold)
+      return p.x
+    }
+    expect(run(false) - run(true)).toBeGreaterThan(1.1)
+  })
+  it('cancels navigation without teleporting and keeps private taps out of other views', () => {
+    const { tick, command, d, p } = flight()
+    tick(steerAt)
+    command('aim:100:-140')
+    const own = dive.view!(d, 0)
+    const theirs = dive.view!(d, 1)
+    expect(own.crew[0].aim).toEqual(p.aim)
+    expect(theirs.crew[0].aim).toBeUndefined()
+    own.crew[0].aim!.x = -1
+    own.crew[0].vx = 13
+    expect(p.aim!.x).toBe(1)
+    expect(p.vx).toBe(0)
+    command('stop')
+    expect(p.aim).toBeUndefined()
+    tick(380)
+    expect(p.x).toBe(-2.724)
+  })
+  it('gives a shorter recharge only for a tight roll past a genuine near miss', () => {
+    const pass = (margin: number) => {
+      const { m, d, tick, command, p } = flight()
+      d.seed = 0
+      const w = waveAt(0, 0),
+        q = w.zones[0]
+      m.elapsed = w.at - 142
+      Object.assign(p, {
+        jump: 0,
+        x: q.x - Math.sin(q.angle) * (q.radius + margin),
+        z: q.z + Math.cos(q.angle) * (q.radius + margin),
+      })
+      command('roll')
+      tick(155)
+      return p
+    }
+    const close = pass(-0.08),
+      safe = pass(1),
+      hit = pass(-0.5)
+    expect(close.passed).toBe(1)
+    expect(hit.passed).toBe(0)
+    expect(readyAt(close, 0)).toBeLessThan(readyAt(safe, 0) - 700)
+    expect(readyAt(hit, 0)).toBe(readyAt(safe, 0))
+  })
+  it('allows a single timed flare after deployment while preserving the competitive winner', () => {
+    const { m, d, a, command, tick } = flight(71, 1)
+    command('flare')
+    tick(steerAt + 70)
+    expect(d.winner).toBe(0)
+    command('flare')
+    expect(d.flare).toBeUndefined()
+    tick(d.won + flareTarget - m.elapsed)
+    a.locked = true
+    command('flare')
+    a.locked = false
+    command('flare', 1)
+    expect(d.flare).toBeUndefined()
+    command('flare')
+    expect(d.flare).toBe(flareTarget)
+    tick(400)
+    command('flare')
+    expect(d.flare).toBe(flareTarget)
+    expect(dive.rank(d, m)[0].detail).toContain('Soft landing')
+    expect(landingCall(2350)).toMatch(/early/i)
+    expect(landingCall(flareClose - 20)).toMatch(/late/i)
+    expect(d.winner).toBe(0)
+  })
+
   it('brakes a radar tap on the server even when a client misses half a second of updates', () => {
     const { p, a, command, tick } = flight()
     tick(steerAt)

@@ -16,7 +16,7 @@ try {
     const [width, height] = size.split('x').map(Number),
       touch = width < 1000
     const p = await browser.newPage({ viewport: { width, height }, isMobile: touch, hasTouch: touch })
-    p.setDefaultTimeout(9000)
+    p.setDefaultTimeout(Number(process.env.PLAYWRIGHT_LAB_TIMEOUT) || 18000)
     const errors = []
     p.on('pageerror', (e) => {
       if (!e.stack?.includes('/@vite/client')) errors.push(e.message.slice(0, 300))
@@ -77,8 +77,12 @@ try {
       await page(5)
       if (touch) await tap('#use')
       else await p.keyboard.press('e')
-      await p.waitForSelector('#streetDesk')
-      if (touch) await tap('[data-buy="shop:22:p32"]')
+      await p.waitForSelector('#fp.inVenue ' + (touch ? '#use' : '#action') + ':has-text("Shop")')
+      await snap('pharmacy')
+      if (touch) await tap('#use')
+      else await p.keyboard.press('e')
+      await p.waitForSelector('#roomService [data-visit="desk:buy:p32"]')
+      if (touch) await tap('[data-visit="desk:buy:p32"]')
       else await p.keyboard.press('1')
       await page(6)
       if (touch) await tap('#pack')

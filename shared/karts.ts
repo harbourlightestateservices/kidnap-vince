@@ -7,13 +7,36 @@ export interface Circuit {
   drift: number
   charge: number
   split: number[]
+  sectors?: number[]
+  draft?: number
   turbo: number
   source?: 'pad' | 'drift'
   reset?: number
 }
 
 export const turboMs = { pad: 1380, drift: 870 }
+export const kartTime = (ms: number) => (ms / 1000).toFixed(3) + ' s'
 export const newCircuit = (): Circuit => ({ turn: 0, drift: 0, charge: 0, split: [], turbo: 0 })
+
+// Sector clocks are elapsed milliseconds from green, including the launch.
+// Compare each section to the driver's own best through those same two gates.
+export const sectorEnds = [3, 7, gates]
+export function lastSector(s: Circuit) {
+  const times = s.sectors
+  if (!times?.length) return
+  const i = times.length - 1
+  const duration = (k: number) => times[k] - (times[k - 1] ?? 0)
+  const time = duration(i)
+  let best = Infinity
+  for (let n = i - sectorEnds.length; n >= 0; n -= sectorEnds.length) best = Math.min(best, duration(n))
+  return {
+    at: times[i],
+    number: 1 + (i % sectorEnds.length),
+    time,
+    delta: best === Infinity ? undefined : time - best,
+  }
+}
+
 export const kartColors = [0xed482b, 0x3386ef, 0xffb72b, 0x17bc92, 0x9c69f7, 0xf35c9e]
 export const kartLap = (p: Driver) => Math.min(laps, 1 + Math.floor(Math.max(0, p.gate) / gates))
 export const padLeft = (p: Driver, elapsed: number) => {

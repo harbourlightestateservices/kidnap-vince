@@ -21,7 +21,7 @@ export async function solo(browser, size = '390x844', options = {}) {
   const [width, height] = size.split('x').map(Number),
     touch = options.touch ?? width < 1000
   const p = await browser.newPage({ viewport: { width, height }, isMobile: touch, hasTouch: touch })
-  p.setDefaultTimeout(15000)
+  p.setDefaultTimeout(Number(process.env.PLAYWRIGHT_LAB_TIMEOUT) || 15000)
   const errors = [],
     out = '.tmp/' + (options.name ?? 'city-lab')
   await mkdir(out, { recursive: true })

@@ -2,9 +2,9 @@ import type { GameView, TouchPoint } from './view'
 import { effectsContext, prefs } from '../audio'
 import { FlightAudio } from './dive-audio'
 import { airRadius, leapBy, steerAt } from '../../shared/festival/dive-course'
-import { readyAt, type DiveState } from '../../shared/festival/dive'
+import { flareOpen, flareClose, readyAt, type DiveState } from '../../shared/festival/dive'
 import { FlightScene, frameSize, type Flight } from './dive-scene'
-import { overlay, stickAt, type Steering } from './dive-ui'
+import { overlay, stickAt, brakeAt, type Steering } from './dive-ui'
 
 interface Contact {
   id: number
@@ -20,6 +20,7 @@ interface Contact {
 export default function create(): GameView<DiveState> {
   let scene: FlightScene | undefined
   let target: Contact | undefined
+  let brakeFinger: number | undefined
   let sent = -1000
   let aimed = -1000
   let previous:
@@ -29,17 +30,32 @@ export default function create(): GameView<DiveState> {
   const aim: Steering = { x: 0, z: 0 }
   const audio = new FlightAudio()
 
+  const braking = () => brakeFinger !== undefined || keys.has('KeyE')
+  function controls(f: Flight) {
+    aim.braking = braking()
+    f.axis(target ? aim.x : 0, target ? -aim.z : 0, aim.braking)
+  }
   function release(f: Flight) {
-    if (target) f.axis(0, 0)
+    const finger = target
     target = undefined
     aim.x = aim.z = 0
     aim.goal = undefined
+    if (finger) controls(f)
+  }
+  function cancelInputs(f: Flight) {
+    const p = f.event.data.crew[f.me]
+    if (p?.aim && !p.out && f.event.data.winner < 0) f.send('stop')
+    brakeFinger = undefined
+    keys.clear()
+    release(f)
+    controls(f)
   }
   function move(f: Flight) {
     const d = f.event.data,
       p = d.crew[f.me],
       finger = target
-    if (!p || p.out || p.locked || d.winner >= 0 || f.time < steerAt) {
+    if (!p || p.out || p.locked || d.winner >= 0 || f.time < steerAt || f.interrupted) {
+      if (target || braking() || keys.size) cancelInputs(f)
       release(f)
       return
     }
@@ -71,12 +87,20 @@ export default function create(): GameView<DiveState> {
     const length = Math.max(1, Math.hypot(aim.x, aim.z))
     aim.x /= length
     aim.z /= length
-    f.axis(aim.x, -aim.z)
+    controls(f)
   }
   function press(f: Flight) {
     const d = f.event.data,
       p = d.crew[f.me]
-    if (!p || p.out || p.locked || d.winner >= 0 || f.time - sent < 166 || f.time < 0) return
+    if (!p || p.out || p.locked || f.interrupted || f.time - sent < 166 || f.time < 0) return
+    if (d.winner >= 0) {
+      const age = f.time - d.won
+      if (d.winner === f.me && d.flare === undefined && age >= flareOpen && age <= flareClose) {
+        f.send('flare')
+        sent = f.time
+      }
+      return
+    }
     if (p.jump < 0 && f.time <= leapBy) {
       f.send('jump')
       sent = f.time
@@ -86,14 +110,28 @@ export default function create(): GameView<DiveState> {
     }
   }
   function pointer(f: Flight, e: TouchPoint) {
+    if (f.interrupted) return
+    if (e.id === brakeFinger) {
+      if (e.type === 'up' || e.type === 'cancel') {
+        brakeFinger = undefined
+        controls(f)
+      }
+      return
+    }
     if (e.type === 'down') {
       const p = f.event.data.crew[f.me]
-      if (!p || p.locked || p.out || f.event.data.winner >= 0) return
-      if (f.time < steerAt) {
+      if (!p || p.locked || p.out) return
+      if (f.time < steerAt || f.event.data.winner >= 0) {
         press(f)
         return
       }
       const l = scene?.frame ?? frameSize(f.w, f.h)
+      const brake = brakeAt(l)
+      if (Math.hypot(e.x - brake.x, e.y - brake.y) <= brake.r + 4) {
+        brakeFinger ??= e.id
+        controls(f)
+        return
+      }
       if (Math.hypot(e.x - l.rollX, e.y - l.rollY) <= l.buttonRadius + 9) {
         press(f)
         return
@@ -110,7 +148,7 @@ export default function create(): GameView<DiveState> {
             ? aim.goal
             : undefined
         release(f)
-        if (point && f.time - aimed >= 150) {
+        if (point && !braking() && f.time - aimed >= 150) {
           f.send('aim:' + Math.round(point.x * 100) + ':' + Math.round(point.z * 100))
           aimed = f.time
         }
@@ -144,10 +182,8 @@ export default function create(): GameView<DiveState> {
       }
   }
   return {
-    how: [
-      'Dodge red. Fly through green rings.',
-      'Steer with WASD, drag or tap the radar. Space jumps, then rolls.',
-    ],
+    cancelInputs,
+    how: ['Dodge red. Fly through green rings.', 'Steer with WASD or radar. Space rolls. Hold E to brake.'],
     draw(f) {
       scene ??= new FlightScene(f)
       const wave = scene.render(f)
@@ -158,7 +194,13 @@ export default function create(): GameView<DiveState> {
     },
     key(f, code, down) {
       if (!down) {
-        keys.delete(code)
+        if (keys.delete(code) && code === 'KeyE') controls(f)
+        return
+      }
+      if (f.interrupted) return
+      if (code === 'KeyE' && f.time >= steerAt && f.event.data.winner < 0) {
+        keys.add(code)
+        controls(f)
         return
       }
       if (code === 'Space' || code === 'Enter') {
@@ -177,6 +219,7 @@ export default function create(): GameView<DiveState> {
       audio.dispose()
       scene?.dispose()
       scene = target = previous = undefined
+      brakeFinger = undefined
       keys.clear()
     },
   }

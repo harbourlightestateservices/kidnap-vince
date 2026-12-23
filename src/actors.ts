@@ -1,8 +1,10 @@
 import { equipped } from '../shared/gear'
 import { asset } from './assets'
 import { CrewMotion } from './stylist-motion'
-import { freeSleeves } from './stylist-mesh'
+import { Celebration } from './stylist-celebration'
+import { freeSleeves, expression } from './stylist-mesh'
 import { dress, costume, extras } from './wardrobe'
+import { tailoredLayer } from './wardrobe-layers'
 import { decodeStyle } from '../shared/style'
 import { accessorize, releaseAccessories } from './stylist-accessories'
 import * as T from 'three'
@@ -104,6 +106,12 @@ export function ornament(g: T.Object3D, id: number) {
 }
 export class Actor {
   private motion = new CrewMotion()
+  private celebration?: Celebration
+  private phone?: T.Group
+  streetReach = false
+  get steps() {
+    return this.motion.legs
+  }
   private skin?: T.SkinnedMesh
   root: T.Group
   model: T.Object3D = new T.Group()
@@ -181,8 +189,8 @@ export class Actor {
     }
     this.root.add(this.model)
   }
-  fit(gear: number[], outfit = -1, style = '') {
-    const key = outfit + '-' + gear.join(',') + '/' + style
+  fit(gear: number[], outfit = -1, style = '', formal = false) {
+    const key = outfit + '-' + gear.join(',') + '/' + style + (formal ? '/formal' : '')
     if (key === this.look || !this.j.head) return
     this.look = key
     gear = equipped(gear)
@@ -202,9 +210,26 @@ export class Actor {
     if ([6, 7, 9].includes(outfit) || gear.some((id) => wear[id].slot === 'head')) personal.hat = 1
     if (outfit === 8 || gear.some((id) => wear[id].slot === 'face')) personal.glasses = 1
     if (gear.some((id) => wear[id].slot === 'hands')) personal.wrist = 0
-    dress(this.model, outfit, this.name, personal)
+    if ([1, 5, 9].includes(outfit) || gear.some((id) => wear[id].slot === 'neck')) personal.neck = 0
+    if (gear.some((id) => wear[id].slot === 'feet')) personal.footwear = 0
+    if (formal) {
+      // Only change the local copy for the group photo. Keep the crew's
+      // hair, features and original caps, with eyes clear of dark lenses.
+      personal.jacket = 4
+      personal.jacketColor = this.name === 'Vince' ? 2 : 1
+      personal.pants = personal.shoes = 1
+      personal.legs = personal.footwear = personal.wrist = personal.neck = 0
+      personal.metal = 0
+      if (personal.hat > 1) personal.hat = 0
+      if (personal.glasses > 2) personal.glasses = 2
+      if (personal.ears === 3) personal.ears = 0
+    }
+    this.motion.footwear = personal.footwear
+    const voted = dress(this.model, outfit, this.name, personal)
     accessorize(add, this.name, personal)
-    if (outfit !== -1)
+    const clothing = this.skin && tailoredLayer(this.skin, this.name, personal, voted, outfit, formal)
+    if (clothing) this.extras.push(clothing)
+    if ((!formal && outfit === 1) || outfit >= 5)
       costume(add('chest', 0, 0, this.name === 'Brody' ? 0.055 : 0), add('head', 0, 0, 0), outfit)
     const used: Record<string, number> = {}
     for (const id of gear) {
@@ -213,7 +238,11 @@ export class Actor {
       used[slot] = n + 1
       const cap = ['Vince', 'Brody', 'Grant'].includes(this.name)
       if (slot === 'feet') {
-        for (let d of ['L', 'R']) ornament(add('foot' + d, 0, -0.018, 0.065), id)
+        for (const d of ['L', 'R']) {
+          const shoe = add('foot' + d, 0, -0.018, 0.065)
+          shoe.userData.id = id
+          ornament(shoe, id)
+        }
         continue
       }
       let g =
@@ -248,6 +277,7 @@ export class Actor {
         g.position.y += 0.046
       }
       if (id === 2) g.scale.setScalar(0.77)
+      if (id === 3) g.position.y -= cap ? 0.046 : 0.023
       if (id === 5) {
         g.scale.set(0.91, 0.78, 0.96)
         g.position.y -= 0.06
@@ -289,11 +319,56 @@ export class Actor {
     const b = this.j
     if (!b.head) return
     for (const a of this.extras)
-      if (a.userData.id != null) {
+      if (a.userData.id != null && wear[a.userData.id].slot !== 'feet') {
         a.rotation.z = 0.059 * Math.sin(3 * t + a.userData.id)
         a.rotation.x = 0.024 * Math.sin(4.2 * t)
       }
-    this.motion.pose(b, this.model, names.indexOf(this.name), t, mode, dir, pace, lift)
-    if (this.skin) freeSleeves(this.skin, (mode !== 'idle' && mode !== 'portrait') || lift > 0)
+    const index = names.indexOf(this.name)
+    const reaction =
+      index >= 0 && (mode === 'cheer' || mode === 'blush')
+        ? (this.celebration ??= new Celebration(this, index))
+        : undefined
+    this.motion.pose(b, this.model, index, t, mode, dir, pace, lift, reaction)
+    this.holdPhone(mode === 'phone')
+    if (this.skin) {
+      freeSleeves(this.skin, this.streetReach || (mode !== 'idle' && mode !== 'portrait') || lift > 0)
+      expression(this.skin, t, index, mode)
+    }
+    this.streetReach = false
+  }
+  /** Apply after the base idle pose. Rank is zero-based, time in seconds. */
+  celebrate(seconds: number, rank: number, reduced: boolean) {
+    this.cameraPose(seconds, reduced, rank)
+  }
+  /** The formal lineup can be photographed on its first frame. */
+  photo(seconds: number, reduced: boolean) {
+    this.cameraPose(seconds, reduced)
+  }
+  private cameraPose(seconds: number, reduced: boolean, rank?: number) {
+    if (!this.j.head || !this.steps) return
+    const i = names.indexOf(this.name)
+    if (i < 0) return
+    this.celebration ??= new Celebration(this, i)
+    const look =
+      rank === undefined
+        ? this.celebration.photo(seconds, reduced)
+        : this.celebration.pose(seconds, rank, reduced)
+    if (this.skin) {
+      // Keep the reach weights on through the next base idle pose so that
+      // the same index buffer is not rebuilt twice per camera frame.
+      this.streetReach = true
+      freeSleeves(this.skin, true)
+      expression(this.skin, reduced || rank === undefined || seconds > 3.59 ? 0 : seconds, i, look)
+    }
+  }
+  holdPhone(enabled: boolean) {
+    if (enabled && !this.phone && this.j.handL) {
+      const phone = (this.phone = group(this.j.handL, -0.032, -0.093, 0.047))
+      box(phone, ink, 0, 0, 0, 0.085, 0.159, 0.015, 1)
+      box(phone, 0x71ded6, 0, 0, 0.008, 0.074, 0.137, 0.003, 1)
+      box(phone, snow, 0, 0.013, 0.01, 0.049, 0.023, 0.002)
+      ball(phone, 0x657f96, 0.025, -0.06, -0.008, 0.009)
+    }
+    if (this.phone) this.phone.visible = enabled
   }
 }

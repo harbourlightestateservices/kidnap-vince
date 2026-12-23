@@ -1,3 +1,4 @@
+import { effectsOutput } from '../audio'
 import { effectsContext, prefs, sound } from '../audio'
 import type { Contact } from '../../shared/festival/golf'
 
@@ -24,7 +25,7 @@ export function golfImpact(cue: Contact | 'putt', strength = 1, delay = 0) {
     gain.gain.setValueAtTime(0.0001, t)
     gain.gain.linearRampToValueAtTime(volume * prefs.effects * 0.0014, t + 0.002)
     gain.gain.exponentialRampToValueAtTime(0.0001, t + duration)
-    osc.connect(gain).connect(ctx.destination)
+    osc.connect(gain).connect(effectsOutput(ctx))
     osc.start(t)
     osc.stop(t + duration + 0.005)
   }

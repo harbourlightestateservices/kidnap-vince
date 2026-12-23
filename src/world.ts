@@ -5,6 +5,7 @@ import {RoadMotion} from './road-motion'
 import {Mirror} from './mirror'
 import {Districts} from './districts'
 import { homeCamera } from './bedroom-scene'
+import { releaseStreets } from './street-lifetime'
 import { Equipment } from './equipment'
 import { circuit } from './circuit'
 import { kart as buildKart, animateKart, kartCamera, kartPose, kartLineup } from './kart-model'
@@ -19,7 +20,7 @@ import { MotorPool } from './fleet'
 import { chairAt, seatHeight, vehicleIndex, vehicleOf } from '../shared/fleet'
 import { PartyView, posture } from './party'
 import { Patrol, wheelGrip } from './patrol'
-import { updateLighting } from './lighting'
+import { prepareLighting, updateLighting } from './lighting'
 import { axeViewOffset, voyage } from '../shared/activities'
 import { deckHeight } from './charter'
 import * as T from 'three'
@@ -46,6 +47,7 @@ import {
 import { group, box, ball, tube, shade, ring } from './art'
 import { plate, vanAsset, streets, metal, amber, cream, red } from './town'
 
+import { DialogueCamera, walkerScale, type FrameSubject } from './dialogue'
 import { GiftScene } from './giftScene'
 export class Simulator {
   scene = new T.Scene()
@@ -61,6 +63,7 @@ export class Simulator {
   districts=new Districts(this.scene)
   kartHall = group(this.scene)
   kartCourse?: ReturnType<typeof circuit>
+  private dialogue=new DialogueCamera()
   private mirror=new Mirror()
   private hills=new Mountain()
   private motion=new RoadMotion(this.scene)
@@ -84,6 +87,7 @@ export class Simulator {
   })
   equipment?: Equipment
   active = false
+  private streetSeason = -1
   key = ''
   mode = ''
   last = 0
@@ -114,9 +118,39 @@ export class Simulator {
         plate(this.vehicle, 'VAN • ASSET MISSING', 0, 1, 2.62, 1.9, 0.43)
       })
   }
+  private buildStreets(season: number) {
+    if (this.streetSeason === season) return
+    releaseStreets(this.town)
+    streets(this.town, season)
+    serviceAlleys(this.town)
+    this.streetSeason = season
+  }
+
+  // Prepare the real road, van flashers, mirror and skinned body shaders.
+  // No actors have to leave the lobby scene or become visible to do this.
+  async prepare(season: number) {
+    const { gl, economy, actors } = this.stage
+    this.buildStreets(season)
+    prepareLighting(this.scene, economy)
+    this.mirror.attach(this.cam)
+    this.response.prepare()
+    const before = gl.shadowMap.enabled
+    let ready
+    try {
+      gl.shadowMap.enabled = !economy
+      ready = Promise.all([
+        gl.compileAsync(this.scene, this.cam),
+        gl.compileAsync(actors[0].root, this.cam, this.scene),
+      ])
+    } finally {
+      gl.shadowMap.enabled = before
+    }
+    await ready
+  }
+
   enter(s: RoomState) {
     const w = s.world!,
-      code = [s.scene, s.season, s.ride, ...s.props].join()
+      code = [s.scene, s.props.length].join()
     if (this.equipment && this.equipment.full !== s.full) {
       this.equipment.release()
       this.equipment = undefined
@@ -131,12 +165,10 @@ export class Simulator {
       this.people[i].position.set(w.people[i].x, 0, w.people[i].z)
     })
     this.stage.canvas.style.background = 'none'
+    this.buildStreets(s.season)
     if (code !== this.key) {
       this.key = code
-      this.town.clear()
-      this.outside.clear()
-      streets(this.town, s.season)
-      serviceAlleys(this.town)
+      releaseStreets(this.outside)
       plate(this.outside, scenes[s.scene].toUpperCase(), 6.05, 2.41, -4.85, 3.52, 0.519, -pi / 2)
       const stall = group(this.outside, 5.44, 0.145, -3.93)
       if (s.scene === 0) {
@@ -196,7 +228,8 @@ export class Simulator {
       kart = p.kart >= 0
     const lineup = w.stop === 0 && w.step === 'places' && !w.raid
     this.banner.visible = w.join && w.step === 'meet'
-    this.districts.update(w,p,stage.economy,stage.reduced?0:ts)
+    const framing = !seated && w.city?.photoPins?.[subject] !== undefined
+    this.districts.update(w,p,stage.economy,stage.reduced?0:ts,framing)
     const dusk = w.stop === 9
     ;(this.scene.background as T.Color).setHex(dusk ? 0xd69b84 : 0xa5d6f5)
     this.sun.color.setHex(dusk ? 0xfea473 : 0xffebcd)
@@ -449,6 +482,13 @@ export class Simulator {
           a.j.forearmR.rotation.x=-.63
           a.j.chest.rotation.x=.28
         }
+        if (!stage.reduced && a.j.head) {
+          const posture = q.saddle?.posture ?? 0
+          a.j.chest.rotation.x += 0.24 * posture
+          a.j.head.rotation.x -= 0.14 * posture
+          a.j.upper_armL.rotation.x -= 0.17 * posture
+          if (q.saddle?.gripping) a.j.upper_armR.rotation.x -= 0.17 * posture
+        }
       } else if(off){
         g.rotation.x=stage.reduced?0:-.24*off.lift
         g.rotation.z=stage.reduced?0:off.tilt
@@ -479,6 +519,8 @@ export class Simulator {
         const swing = castFrame(q, now).swing
         a.j.upper_armL.rotation.x -= swing * 0.85
         a.j.forearmL.rotation.x -= swing * 0.55
+        a.j.upper_armL.rotation.y -= (q.line?.rod ?? 0) * 0.68
+        a.j.forearmL.rotation.y -= (q.line?.rod ?? 0) * 0.32
       }
     }
     if (seated) {
@@ -499,7 +541,8 @@ export class Simulator {
         this.arrivals.set(
           p.x - (mount&&!stage.reduced ? .168*p.energy+.043*p.work : 0),
           eye(p, subject) + (rodeo ? .56+(mount&&!stage.reduced?Math.abs(saddle.pitch)*.23:0) : fishing ? deck - 0.14 : 0),
-          fishing ? charter!.z : p.z-(rodeo?Math.max(.323,.931-.396*cam.aspect):0),
+          fishing ? charter!.z : p.z-(rodeo?Math.max(.323,.931-.396*cam.aspect):0)
+            + (mount && !stage.reduced ? 0.091 * (p.saddle?.posture ?? 0) : 0),
         ),
         fishing || dist(p, this.position) > 20 || u === 0 || ts - this.switchAt === 1000 ? 1 : f,
       )
@@ -516,24 +559,18 @@ export class Simulator {
       mount && !stage.reduced ? -0.37 * saddle.roll - 0.082 * p.energy : 0,
       'YXZ',
     )
-    const conversation=own&&w.step==='road'&&c.shops?.lookingAt()
-    if(conversation&&conversation.aside&&!w.raid&&!w.incident){
-      const {person,started}=conversation,dx=person.x-cam.position.x,dz=person.z-cam.position.z
-      const portrait=cam.aspect<1
-      const blend=stage.reduced?1:clamp((now-started)/255,0,1)
-      const dog=person.id===7103,stall=person.id>=40&&person.id<=45
-      const fov=portrait?clamp(92+(1.82-Math.hypot(dx,dz))*31+(dog?6:0),90,116):cam.fov
-      // At a street counter keep the contact in the upper half on narrow
-      // screens so the response card doesn't hide them.
-      const framed=stall&&portrait?clamp(301/Math.max(1,Math.hypot(dx,dz)),55,105):fov
-      cam.fov+=(framed-cam.fov)*blend
-      cam.updateProjectionMatrix()
-      const space=portrait?(dog?-.175:0):Math.atan(Math.tan(cam.fov*pi/360)*cam.aspect*.265)
-      const level=(dog?1.16:stall?(portrait?1.68:2.22):1.29)+(portrait?-.28:0)
-      const pitch=Math.atan2(level-cam.position.y,Math.max(.96,Math.hypot(dx,dz)))-(portrait?.193:0)
-      cam.rotation.y+=angle(-Math.atan2(dx,-dz)-space-cam.rotation.y)*blend
-      cam.rotation.x+=(pitch-cam.rotation.x)*blend
+    const canTalk = own && p.seat<0 && w.step==='road' && !w.raid && !w.incident && !w.jail && !w.city?.guests?.[subject]
+    const conversation=canTalk&&c.shops?.lookingAt()
+    let focus:FrameSubject | undefined
+    if(conversation){
+      const {person,story,edge,bottom,clerk}=conversation
+      const style='style' in person ? person.style : 0
+      const eye=clerk?1.86:(pavement(person)?.15:.012)+1.688*(walkerScale[style]??1)
+      const dog=person.id===7103
+      focus={id:person.id,x:person.x,z:person.z,story,edge,bottom,
+        eye:dog?eye-.43:eye, artist:clerk || (person.id>=7100&&person.id<=7104)}
     }
+    this.dialogue.follow(cam,focus,dt,!!stage.reduced||!canTalk)
     if(thrown?.pull){
       // Frame the rider and their own mat, then follow them back into the saddle.
       const side=p.saddle?.side||1

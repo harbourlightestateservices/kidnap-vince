@@ -14,6 +14,7 @@ export default function create(): GameView<PotteryState> {
   let studio: Studio | undefined
   let grip: Grip | undefined
   let pending: Pull | undefined
+  let cancelled = -1
   let last = -1000
   let prior: { seq: number; miss: number; player: number } | undefined
   const keys = new Set<string>()
@@ -37,6 +38,16 @@ export default function create(): GameView<PotteryState> {
     if (grip?.arrow) f.axis(0, 0)
     grip = undefined
   }
+  function cancelInputs(f: Frame) {
+    const p = f.event.data.crew[f.me]
+    if (p && p.band < 3 && (grip || pending || keys.size || p.aim >= 0 || p.velocity || p.hold)) {
+      cancelled = sequence(p)
+      f.send('lift:' + p.made + ':' + p.band)
+    }
+    pending = undefined
+    keys.clear()
+    release(f)
+  }
   function pointer(f: Frame, t: TouchPoint) {
     const p = f.event.data.crew[f.me]
     if (!p || p.locked || f.time < 0) {
@@ -48,6 +59,7 @@ export default function create(): GameView<PotteryState> {
       b = l.bar
     if (t.type === 'down') {
       if (grip) return
+      cancelled = -1
       if (p.band === 3) {
         stamp(f, p)
         return
@@ -65,7 +77,11 @@ export default function create(): GameView<PotteryState> {
       }
     }
     if (!grip || grip.id !== t.id) return
-    if (t.type === 'up' || t.type === 'cancel' || grip.seq !== sequence(p)) {
+    if (t.type === 'cancel') {
+      cancelInputs(f)
+      return
+    }
+    if (t.type === 'up' || grip.seq !== sequence(p)) {
       // A very quick tap may fit between two control packets.
       if (t.type === 'up' && grip.arrow && grip.seq === sequence(p) && f.time - grip.at < 110) {
         pending = { seq: grip.seq, value: axis(grip.start + grip.arrow * 8) }
@@ -106,6 +122,11 @@ export default function create(): GameView<PotteryState> {
       const p = d.crew[player],
         seq = sequence(p)
       if (!p) return
+      if (cancelled >= 0 && !f.interrupted) {
+        if (seq === cancelled && !p.locked && f.me >= 0 && (p.aim >= 0 || p.velocity || p.hold))
+          f.send('lift:' + p.made + ':' + p.band)
+        cancelled = -1
+      }
       if (p.locked || f.me < 0 || (grip && grip.seq !== seq)) {
         release(f)
         pending = undefined
@@ -128,6 +149,7 @@ export default function create(): GameView<PotteryState> {
       paint(f, l, p, q, studio.shape, order, slots, direction, marker)
     },
     pointer,
+    cancelInputs,
     key(f, code, down) {
       const p = f.event.data.crew[f.me]
       if (!down) {
@@ -135,6 +157,7 @@ export default function create(): GameView<PotteryState> {
         return
       }
       if (!p || p.locked || f.time < 0) return
+      cancelled = -1
       keys.add(code)
       if (code === 'Space' || code === 'Enter') stamp(f, p)
     },

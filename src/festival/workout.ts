@@ -1,6 +1,5 @@
 import {
   activeTime,
-  bell,
   flight,
   plans,
   score,
@@ -20,6 +19,7 @@ import { workoutMenu } from './workout-menu'
 import { menuLayout, wallPoint } from './workout-layout'
 import { gymHud, instruction, type Aim } from './workout-hud'
 import { GymAudio } from './workout-audio'
+import { available, GymInput, stationTime } from './workout-input'
 
 const pickHelp: [string, string] = [
   'Choose one exercise or try the full circuit.',
@@ -33,22 +33,6 @@ const strikeKey: Record<string, string> = {
   ArrowDown: 'S',
   KeyS: 'S',
   Space: 'S',
-}
-// The interpolated display clock can run ahead of the room by 100 ms.
-// Reveal actionable cues only once the server will accept that input.
-function clock(f: GymFrame) {
-  const start = bell(f.event.data)
-  return (f.event.elapsed < start ? f.event.elapsed : f.time) - start
-}
-const available = (f: GymFrame) => {
-  const d = f.event.data
-  return (
-    f.me >= 0 &&
-    d.mask & (1 << f.me) &&
-    !d.players[f.me].locked &&
-    f.event.elapsed >= 0 &&
-    (d.set < 0 || (clock(f) >= 0 && clock(f) < activeTime))
-  )
 }
 const bestKey = 'kvs.workout.best'
 function localBest() {
@@ -73,8 +57,7 @@ class WorkoutView implements GameView<Workout> {
   private set = -1
   private best = localBest()
   private lastLaunch = -2000
-  private lastMove = -2000
-  private lastStroke = -2000
+  private input = new GymInput()
 
   constructor(private readonly stop: number) {}
 
@@ -84,8 +67,9 @@ class WorkoutView implements GameView<Workout> {
     return end - Math.max(0, f.time)
   }
 
-  private cancel() {
-    if (this.finger !== undefined) this.frame?.axis(0, 0)
+  cancelInputs(f?: GymFrame) {
+    this.input.cancel(f)
+    if (this.finger !== undefined) (f ?? this.frame)?.axis(0, 0)
     this.finger = this.aim = this.held = undefined
     this.keys.clear()
   }
@@ -94,21 +78,14 @@ class WorkoutView implements GameView<Workout> {
     f.send('pick:' + plan)
     f.sound('tap')
   }
-  private strike(f: GymFrame, key: string) {
-    const d = f.event.data,
-      s = d.players[f.me].station
-    if (!key || s?.type !== 'box' || clock(f) < s.ready - 16 || f.time - this.lastMove < 130) return
-    f.send('box:' + d.set + ':' + key)
-    this.lastMove = f.time
-  }
-  private rowing(f: GymFrame, action: 'pull' | 'cancel' | 'release') {
-    this.lastStroke = f.time
-    f.send('row:' + f.event.data.set + ':' + action)
-  }
   private launch(f: GymFrame) {
     const d = f.event.data,
       s = d.players[f.me].station
-    if (s?.type !== 'wall' || clock(f) - s.at < throwCycle || f.time - this.lastLaunch < throwCycle - 48)
+    if (
+      s?.type !== 'wall' ||
+      stationTime(f) - s.at < throwCycle ||
+      f.time - this.lastLaunch < throwCycle - 48
+    )
       return
     const { x, y } = this.aim ?? { x: 0, y: 0 }
     if (Math.abs(x) > wallWidth || Math.abs(y) > wallHeight) return
@@ -129,7 +106,7 @@ class WorkoutView implements GameView<Workout> {
       this.keys.delete(code)
       if (this.held === code) {
         this.held = undefined
-        if (available(f)) this.rowing(f, 'release')
+        this.input.endRow(f, 'release')
       }
       return
     }
@@ -143,10 +120,10 @@ class WorkoutView implements GameView<Workout> {
       return
     }
     const fire = code === 'Space' || code === 'Enter'
-    if (s.type === 'box') this.strike(f, strikeKey[code])
+    if (s.type === 'box') this.input.punch(f, strikeKey[code])
     if (s.type === 'row' && fire && this.finger === undefined && !this.held) {
       this.held = code
-      this.rowing(f, 'pull')
+      this.input.startRow(f)
     }
     if (s.type === 'wall') {
       if (fire) this.launch(f)
@@ -160,7 +137,7 @@ class WorkoutView implements GameView<Workout> {
   pointer(f: GymFrame, q: TouchPoint) {
     const d = f.event.data
     if (!available(f)) {
-      if (q.id === this.finger) this.cancel()
+      if (q.id === this.finger) this.cancelInputs(f)
       return
     }
     const s = d.players[f.me].station
@@ -174,17 +151,17 @@ class WorkoutView implements GameView<Workout> {
       }
       if (s.type === 'box') {
         const pad = this.callAt?.(q.x, q.y) ?? this.scene?.box.padAt(f, q.x, q.y)
-        this.strike(f, pad ?? (q.x < f.w / 3 ? 'A' : q.x < (2 * f.w) / 3 ? 'S' : 'D'))
+        this.input.punch(f, pad ?? (q.x < f.w / 3 ? 'A' : q.x < (2 * f.w) / 3 ? 'S' : 'D'))
         return
       }
       if (this.finger !== undefined || this.held) return
       this.finger = q.id
-      if (s.type === 'row') this.rowing(f, 'pull')
+      if (s.type === 'row') this.input.startRow(f)
     }
     if (q.id !== this.finger || !s) return
     const end = q.type === 'up' || q.type === 'cancel'
     if (s.type === 'bench') f.axis(end ? 0 : q.x < f.w / 2 ? -1 : 1, 0)
-    if (s.type === 'row' && end) this.rowing(f, q.type === 'cancel' ? 'cancel' : 'release')
+    if (s.type === 'row' && end) this.input.endRow(f, q.type === 'cancel' ? 'cancel' : 'release')
     if (s.type === 'wall') {
       this.aim = wallPoint(f.w, f.h, q.x, q.y)
       if (q.type === 'up') this.launch(f)
@@ -203,9 +180,10 @@ class WorkoutView implements GameView<Workout> {
     }
     const p = d.players[i],
       s = p.station,
-      t = s ? clock(f) : f.time
-    if (d.set !== this.set || p.locked || t >= activeTime) this.cancel()
+      t = s ? stationTime(f, i) : f.time
+    if (d.set !== this.set || p.locked || t >= activeTime || f.interrupted) this.cancelInputs()
     this.set = d.set
+    if (f.me === i) this.input.update(f)
     const best = Math.max(this.best, f.s.world?.city?.scores?.[this.stop]?.[i]?.best ?? 0)
     this.scene.draw(f, s, t)
     if (!s) {
@@ -216,19 +194,8 @@ class WorkoutView implements GameView<Workout> {
     this.how = instruction(s, f.touch)
     if (s.type === 'wall') this.steer(clamp(f.time - this.previous, 0, 72))
     this.previous = f.time
-    this.callAt = gymHud(f, i, p, s, t, best, this.aim)
+    this.callAt = gymHud(f, i, p, s, t, best, this.aim, this.input)
     if (f.me !== i || t < 0) return
-    // Opening Settings clears local input while the room rejects commands.
-    // Drop an orphaned pull on resume, allowing a normal release to arrive first.
-    if (
-      s.type === 'row' &&
-      s.held >= 0 &&
-      !this.held &&
-      this.finger === undefined &&
-      f.time - this.lastStroke > 160 &&
-      available(f)
-    )
-      this.rowing(f, 'cancel')
     const total = score(p)
     this.audio.update(s, t, d.set, total)
     if (d.set === sets - 1 && t >= activeTime + flight && total > this.best) {
@@ -239,7 +206,7 @@ class WorkoutView implements GameView<Workout> {
     }
   }
   dispose() {
-    this.cancel()
+    this.cancelInputs()
     this.scene?.dispose()
     this.scene = undefined
     this.frame = undefined

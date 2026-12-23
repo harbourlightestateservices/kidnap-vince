@@ -16,7 +16,7 @@ import {
   track,
   type Input,
 } from '../shared/sim'
-import { bendAt, kartLap, padLeft, turboMs, wrongWay } from '../shared/karts'
+import { bendAt, kartLap, kartTime, lastSector, padLeft, turboMs, wrongWay } from '../shared/karts'
 import { atPlaza } from './plaza'
 
 const gas: Input = { go: 1, steer: 0, pitch: 0, yaw: 0, seq: 1 }
@@ -51,6 +51,103 @@ function lineUp(size = 1) {
 }
 
 describe('Harbour Circuit', () => {
+  it('shows two karts one millisecond apart as separate finishes', () => {
+    expect(kartTime(32999)).toBe('32.999 s')
+    expect(kartTime(33000)).toBe('33.000 s')
+  })
+
+  it('uses the actual line crossing to separate finishers within the same tick', () => {
+    const { g, t, w } = lineUp(2)
+    g.now += 33000
+    for (let i = 0; i < 2; i++) {
+      const p = w.people[i]
+      const progress = laps * loop - (i ? 0.48 : 0.12)
+      const pos = track(progress, i ? 9 : 13)
+      Object.assign(p, pos, { angle: pos.yaw, progress, gate: laps * gates - 1, speed: 15 })
+      p.circuit!.split = [11000, 11000]
+      t.race(i, gas, 0.04, false)
+      expect(p.finish).toBe(i ? 32992 : 32968)
+      expect(p.circuit!.split.reduce((a, b) => a + b)).toBe(p.finish)
+    }
+  })
+
+  it.each([20, 50, 80])('gives a slipstream only behind another aligned racing kart at %i ms', (ms) => {
+    for (const condition of ['tow', 'wide', 'backwards', 'parked', 'ahead', 'finished']) {
+      const { p, pulse, placeAt, w } = lineUp(2)
+      placeAt(-2, 8.6, 15)
+      const leader = w.people[1]
+      for (let age = 0; age < 540; age += ms) {
+        const q = track(p.progress + (condition === 'ahead' ? -5 : 5), condition === 'wide' ? 11.5 : 8.6)
+        Object.assign(leader, q, {
+          angle: q.yaw + (condition === 'backwards' ? Math.PI : 0),
+          finish: condition === 'finished' ? 1 : 0,
+          speed: condition === 'parked' ? 0 : 15,
+        })
+        pulse(gas, ms)
+      }
+      expect(p.circuit!.turbo).toBe(0)
+      if (condition === 'tow') {
+        expect(p.speed).toBeGreaterThan(16)
+        expect(p.circuit!.draft).toBeGreaterThan(0.7)
+        pulse({ ...gas, brake: true }, ms)
+        expect(p.circuit!.draft).toBe(0)
+      } else expect(p.speed).toBe(15)
+    }
+  })
+
+  it('compares a clean sector to the same stretch of the best previous lap, including after a reset', () => {
+    const { g, t, p, w, placeAt, pulse } = lineUp()
+    const splits = [4000, 8300, 11400, 15100, 19600, 22800, 26600]
+    for (const [n, at] of splits.entries()) {
+      const gate = Math.floor(n / 3) * gates + [3, 7, 10][n % 3]
+      placeAt((gate * loop) / gates - 0.3, 11, 15)
+      g.now = w.trackStart + at - 20
+      pulse()
+      const sector = lastSector(p.circuit!)
+      expect(sector?.number).toBe(1 + (n % 3))
+      expect(sector?.time).toBe(at - (splits[n - 1] ?? 0))
+      expect(sector?.delta).toBe([undefined, undefined, undefined, -300, 200, 100, 100][n])
+      resetKart(w, p, t.now)
+      expect(lastSector(p.circuit!)).toEqual(sector)
+    }
+  })
+
+  it.each(['inside', 'outside', 'boxed'])(
+    'a rival checks the %s passing lane before committing',
+    (choice) => {
+      const { g, t, w, p, placeAt } = lineUp(choice === 'boxed' ? 4 : 3)
+      t.s.skill = 2
+      g.now += 2000
+      placeAt(4, 11, 14)
+      w.people.slice(1, choice === 'boxed' ? 4 : 3).forEach((q, i) => {
+        const pos = track(8, [11, choice === 'outside' ? 8.8 : 13.2, 8.8][i])
+        Object.assign(q, pos, { angle: pos.yaw, speed: 6 })
+      })
+      t.race(0, gas, 0.05, true)
+      if (choice === 'boxed') {
+        expect(p.speed).toBeLessThan(13.2)
+        expect(p.angle).toBeCloseTo(Math.PI / 2)
+      } else {
+        expect(Math.sign(p.angle - Math.PI / 2)).toBe(choice === 'inside' ? 1 : -1)
+      }
+    },
+  )
+
+  it('tucks a fast rival into a distant tow, then pulls out before meeting a slower kart', () => {
+    const { g, t, w, p, placeAt } = lineUp(2)
+    t.s.skill = 2
+    g.now += 2000
+    placeAt(2, 9, 14)
+    const leader = w.people[1]
+    for (const gap of [8.5, 4]) {
+      const pos = track(p.progress + gap, 9)
+      Object.assign(leader, pos, { angle: pos.yaw, speed: 12 })
+      t.race(0, gas, 0.05, true)
+      if (gap > 6) expect(p.angle).toBeCloseTo(Math.PI / 2, 3)
+      else expect(p.angle).toBeLessThan(Math.PI / 2 - 0.02)
+    }
+  })
+
   it('locks the seated grid for the final countdown and restores step-out for the return', () => {
     const { p, w, t } = lineUp()
     t.step('grid', 30000)

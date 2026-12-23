@@ -146,7 +146,7 @@ body[data-styling] #world {
 }
 .stylist-tools nav {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   background: var(--ink);
 }
 .stylist-tools nav button {
@@ -308,6 +308,39 @@ body[data-styling] #world {
   grid-column: 1/-1;
   font-size: 16px;
   font-weight: 900;
+}
+.stylist-sets {
+  display: grid;
+  clear: both;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+.stylist-sets button {
+  display: flex;
+  flex-direction: column;
+  padding: 7px 2px;
+}
+.stylist-sets button:focus-visible {
+  outline: 3px solid var(--red);
+  outline-offset: 1px;
+}
+.stylist-sets i {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background:
+    linear-gradient(0deg, var(--pants) 27%, transparent 27%),
+    linear-gradient(90deg, var(--coat) 32%, var(--tee) 32% 68%, var(--coat) 68%);
+  border: 1px solid #132a4060;
+}
+@media (max-width: 460px), (max-height: 480px) {
+  .stylist-sets button {
+    font-size: 12px;
+  }
+  .stylist-sets i {
+    width: 24px;
+    height: 24px;
+  }
 }
 .stylist-save input {
   width: 100%;

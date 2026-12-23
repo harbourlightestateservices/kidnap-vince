@@ -8,21 +8,25 @@ export interface BumperKart extends Point {
   vz: number
   yaw: number
   wheel?: number
+  /** Angular velocity left by friction between the rubber skirts. */
+  spin?: number
   hp: number
   hits: number
   kos: number
   /** Times are in milliseconds on the pausable event clock. */
   turbo: number
   ready: number
+  brace?: number
   hurt?: number
   scored?: number
   outAt?: number
 }
-export type BumpEffect = 'ram' | 'out' | 'clash' | 'shield' | 'tide' | 'charge' | 'spring'
+export type BumpEffect = 'ram' | 'out' | 'clash' | 'shield' | 'tide' | 'charge' | 'spring' | 'block'
 export interface BumpEvent extends Point {
   id: number
   at: number
   kind: BumpEffect
+  perfect?: boolean
   /** Attacker is -1 for the tide and -2 for the arena hardware. */
   from: number
   to: number
@@ -55,6 +59,8 @@ export const hull = 1.065
 export const lives = 3
 export const shieldMs = 1620
 export const boostMs = 540
+export const braceWindow = 440
+const perfectWindow = 165
 export const pulseMs = 4750
 export const victoryMs = 1830
 const stun = 275
@@ -66,6 +72,38 @@ const speed = (q: BumperKart) => Math.hypot(q.vx, q.vz)
 export const protectedAt = (q: BumperKart, t: number) => q.hurt !== undefined && t - q.hurt < shieldMs
 export const stunned = (q: BumperKart, t: number) => q.hurt !== undefined && t - q.hurt < stun
 export const boosting = (q: BumperKart, t: number) => q.turbo > 0 && t >= 0 && q.turbo > t
+export const bracing = (q: BumperKart, t: number) => q.brace !== undefined && q.brace > t && t >= 0
+const alignment = (q: BumperKart, nx: number, nz: number) => Math.sin(q.yaw) * nx - Math.cos(q.yaw) * nz
+const canBlock = (q: BumperKart, nx: number, nz: number) => alignment(q, nx, nz) >= 0.48
+
+// Predict the first front-bumper crossing from the two visible velocities.
+// A turn or lifting the throttle can still sell a dummy after the warning.
+export function incoming(d: BumperState, i: number, t: number) {
+  const q = d.cars[i]
+  if (!q?.hp || t < 0 || d.finish || protectedAt(q, t)) return
+  let first: { seat: number; ms: number } | undefined
+  for (let seat = 0; seat < d.cars.length; seat++) {
+    const other = d.cars[seat]
+    if (seat === i || !other.hp || protectedAt(other, t) || bracing(other, t)) continue
+    const x = other.x - q.x,
+      z = other.z - q.z,
+      vx = other.vx - q.vx,
+      vz = other.vz - q.vz
+    const a = vx * vx + vz * vz,
+      b = x * vx + z * vz
+    if (b >= 0 || a < 2.72 ** 2) continue
+    const disc = b * b - a * (x * x + z * z - (2 * hull) ** 2)
+    if (disc < 0) continue
+    const seconds = (-b - Math.sqrt(disc)) / a
+    if (seconds < 0 || seconds > 0.62 || (first && seconds * 1000 >= first.ms)) continue
+    const nx = (x + vx * seconds) / (2 * hull),
+      nz = (z + vz * seconds) / (2 * hull)
+    if (!canBlock(q, nx, nz) || alignment(other, -nx, -nz) < 0.64 || -(other.vx * nx + other.vz * nz) < 2.86)
+      continue
+    first = { seat, ms: seconds * 1000 }
+  }
+  return first
+}
 export const waveAt = (n: number) => 43000 + n * pulseMs
 export const tideStarts = waveAt(0) - pulseMs
 export function radius(d: BumperState, t: number) {
@@ -124,11 +162,20 @@ function engine(m: Match): Engine {
     brain: m.people.map(() => ({ to: -1, rethink: 0, x: 0, z: 0 })),
   }
 }
-function event(d: BumperState, at: number, kind: BumpEffect, from: number, to: number, atPos: Point) {
+function event(
+  d: BumperState,
+  at: number,
+  kind: BumpEffect,
+  from: number,
+  to: number,
+  atPos: Point,
+  perfect?: boolean,
+) {
   d.events.push({
     id: ++d.serial,
     at: Math.round(at),
     kind,
+    perfect,
     from,
     to,
     x: Math.round(atPos.x * 100) / 100,
@@ -142,6 +189,7 @@ function damage(d: BumperState, t: number, to: number, from: number, point: Poin
   q.hp--
   q.hurt = t
   q.turbo = 0
+  delete q.brace
   if (from >= 0) {
     const attacker = d.cars[from]
     attacker.hits++
@@ -169,11 +217,27 @@ function boost(d: BumperState, t: number, p: Entrant) {
   d.engine!.driving[p.i] = t
 }
 
+// The battery powers either a boost or a short front brace. A perfect
+// deflection feeds the charge straight back for an immediate counter.
+function brace(d: BumperState, t: number, p: Entrant) {
+  const q = d.cars[p.i]
+  if (!p.active || p.locked || !q.hp || q.ready > t || d.finish || protectedAt(q, t)) return
+  q.brace = t + braceWindow
+  q.ready = t + 1930
+  d.engine!.driving[p.i] = -1e4
+}
+
 // One chassis, steering lock, throttle response and boost vector for
 // everyone. Bots plan intercepts, but have to steer into them first.
 function wheelDrive(d: BumperState, p: Entrant, t: number, dt: number, aim?: Brain) {
   const q = d.cars[p.i],
     burst = boosting(q, t)
+  if (q.brace !== undefined && (p.locked || q.brace <= t)) delete q.brace
+  if (q.spin) {
+    q.yaw = short(q.yaw + q.spin * dt)
+    q.spin *= Math.exp(-5.6 * dt)
+    if (Math.abs(q.spin) < 0.018) delete q.spin
+  }
   if (stunned(q, t) || p.locked) {
     q.wheel = 0
     const drag = Math.exp(-(stunned(q, t) ? 1.5 : 3.77) * dt)
@@ -190,7 +254,7 @@ function wheelDrive(d: BumperState, p: Entrant, t: number, dt: number, aim?: Bra
   const speedNow = speed(q)
   const steering = (q.wheel ?? 0) + (to - (q.wheel ?? 0)) * (1 - Math.exp(-dt * (to === 0 ? 21 : 14)))
   q.wheel = Math.abs(steering) < 0.001 ? 0 : steering
-  const gas = aim ? power * clamp(Math.cos(turn) + 0.16, 0.03, 1) : clamp(p.pad.go, -1, 1)
+  const gas = bracing(q, t) ? 0 : aim ? power * clamp(Math.cos(turn) + 0.16, 0.03, 1) : clamp(p.pad.go, -1, 1)
   const turnRate =
     (burst ? 1.69 : 3.19 - 0.64 * clamp(speedNow / 8)) * (1 - 0.088 * p.impairment + 0.035 * p.edge)
   q.yaw = short(q.yaw + turnRate * q.wheel * dt)
@@ -260,7 +324,7 @@ function walls(d: BumperState, i: number, t: number) {
 }
 function charge(d: BumperState, i: number, t: number) {
   const q = d.cars[i]
-  if (t + 650 >= q.ready || boosting(q, t) || stunned(q, t)) return
+  if (t + 650 >= q.ready || boosting(q, t) || stunned(q, t) || bracing(q, t)) return
   for (let j = 0; j < 3; j++) {
     if (t < d.pads[j]) continue
     const pos = pad(d, j, t)
@@ -277,7 +341,7 @@ function charge(d: BumperState, i: number, t: number) {
 function force(d: BumperState, i: number, t: number, nx: number, nz: number) {
   const q = d.cars[i]
   const v = q.vx * nx + q.vz * nz
-  const aim = Math.sin(q.yaw) * nx - Math.cos(q.yaw) * nz
+  const aim = alignment(q, nx, nz)
   if (aim < 0.64 || v < 2.86 || t - d.engine!.driving[i] > 190 || t - (q.scored ?? -1e4) < 380) return 0
   return v * aim + (boosting(q, t) ? 2.2 : 0)
 }
@@ -306,6 +370,8 @@ function contact(d: BumperState, i: number, j: number, t: number) {
   if (closing <= 0.0001) return
   const centre = { x: (a.x + b.x) * 0.5, z: (a.z + b.z) * 0.5 }
   let kick = closing * (closing > 1.7 ? 0.894 : 0.52)
+  let throwA = 1,
+    throwB = 1
   if (fresh && closing > 2.72) {
     const towardA = force(d, j, t, -nx, -nz),
       towardB = force(d, i, t, nx, nz)
@@ -314,22 +380,49 @@ function contact(d: BumperState, i: number, j: number, t: number) {
     if (!shield && !deadHeat && (towardA || towardB)) {
       const from = towardA > towardB ? j : i,
         to = from === i ? j : i
-      damage(d, t, to, from, centre)
-      e.pair[key] = t + 2370
-      kick += 2.15
+      const defender = d.cars[to],
+        sign = to === i ? 1 : -1
+      if (bracing(defender, t) && canBlock(defender, nx * sign, nz * sign)) {
+        const perfect = defender.brace! - t >= braceWindow - perfectWindow
+        delete defender.brace
+        defender.ready = t + (perfect ? 0 : 540)
+        const bounce = perfect ? 1.95 : 1.65
+        throwA = to === i ? 0.27 : bounce
+        throwB = to === j ? 0.27 : bounce
+        event(d, t, 'block', to, from, centre, perfect)
+      } else {
+        damage(d, t, to, from, centre)
+        e.pair[key] = t + 2370
+        kick += 2.15
+      }
     } else {
       event(d, t, shield ? 'shield' : 'clash', i, j, centre)
       if (deadHeat) kick += 0.881
     }
     a.turbo = b.turbo = 0
   }
+  // Equal and opposite tangential impulses drain the slip. Since the two
+  // contact radii also point opposite ways both chassis spin the same way.
+  if (fresh && closing > 1.7) {
+    const slip = (a.vz - b.vz) * nx - (a.vx - b.vx) * nz
+    const friction = clamp(0.18 * slip, -0.21 * closing, 0.21 * closing)
+    if (Math.abs(friction) > 0.02) {
+      for (const q of [a, b]) {
+        if (!q.hp) continue
+        const sign = q === a ? 1 : -1
+        q.vx += sign * nz * friction
+        q.vz -= sign * nx * friction
+        q.spin = clamp((q.spin ?? 0) - friction * 1.1, -2.2, 2.2)
+      }
+    }
+  }
   if (a.hp) {
-    a.vx -= nx * kick
-    a.vz -= nz * kick
+    a.vx -= nx * kick * throwA
+    a.vz -= nz * kick * throwA
   }
   if (b.hp) {
-    b.vx += nx * kick
-    b.vz += nz * kick
+    b.vx += nx * kick * throwB
+    b.vz += nz * kick * throwB
   }
 }
 
@@ -354,6 +447,10 @@ function bot(d: BumperState, m: Match, i: number, ids: number[], t: number) {
     b.x = Math.sin(q.yaw) * 0.52
     b.z = -Math.cos(q.yaw) * 0.52
     return b
+  }
+  if (!rescue && level > 0 && t >= Math.max(q.ready, launch + 850)) {
+    const threat = incoming(d, i, t)
+    if (threat && threat.ms <= braceWindow - 30 && rnd() < 0.23 * level) brace(d, t, m.people[i])
   }
   if (rescue) {
     target = island(d)
@@ -440,6 +537,8 @@ function finish(d: BumperState, i: number, t: number) {
   const q = d.cars[i]
   if (q) {
     q.vx = q.vz = q.turbo = 0
+    delete q.brace
+    delete q.spin
   }
 }
 function tick(d: BumperState, m: Match, dt: number) {
@@ -535,9 +634,10 @@ const bumper: Competition<BumperState> = {
   tick,
   act(d, m, i, command) {
     const p = m.people[i]
-    if (command !== 'boost' || !p?.active || p.locked || p.bot || m.elapsed < 0 || d.finish) return
+    if (!p?.active || p.locked || p.bot || m.elapsed < 0 || d.finish) return
     d.engine ??= engine(m)
-    boost(d, m.elapsed, p)
+    if (command === 'boost') boost(d, m.elapsed, p)
+    if (command === 'brace') brace(d, m.elapsed, p)
   },
   rank(d, m) {
     const seats = m.people.filter((p) => p.active).map((p) => p.i)
@@ -557,8 +657,12 @@ const bumper: Competition<BumperState> = {
     return {
       ...d,
       engine: undefined,
+      events: d.events.map((e) => ({ ...e })),
+      out: d.out.slice(),
+      pads: d.pads.slice(),
       cars: d.cars.map((q) => ({
         ...q,
+        spin: undefined,
         x: rounded(q.x),
         z: rounded(q.z),
         wheel: rounded(q.wheel ?? 0),

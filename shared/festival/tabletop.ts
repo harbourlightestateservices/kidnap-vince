@@ -1,6 +1,7 @@
 import type { Competition, Match } from './index.ts'
 import {
   boardNames,
+  boardRating,
   choices,
   deal,
   drop,
@@ -9,9 +10,11 @@ import {
   sailing,
   seats,
   shuffle,
+  stackPlan,
   touching,
   unit,
   type Pairs,
+  type Stack,
   type Tabletop,
 } from './tabletop-rules.ts'
 
@@ -145,13 +148,32 @@ function recall(b: Pairs, options: number[], m: Match) {
   return pick(hidden.length ? hidden : options, m)
 }
 
+// Look one turn ahead across all six columns, including the opportunity
+// to interrupt a tower. Bound the search to at most 36 replies per move.
+function stackValue(b: Stack, k: number, i: number, rival: number, reply: boolean, skill: number) {
+  const plan = stackPlan(b, k, i, rival)
+  const weight = [0.33, 0.41, 0.44][skill]
+  const value = plan.points + (plan.block - plan.feed) * weight - Math.abs(k - 2.5) * 0.045
+  if (!reply) return value
+  let best = 0
+  for (let j = 0; j < 6; j++) {
+    if (drop(plan.after, j) >= 0) best = Math.max(best, stackValue(plan.after, j, rival, i, false, skill))
+  }
+  return value - [0.74, 0.84, 0.86][skill] * best
+}
+
 function choose(d: Tabletop, m: Match) {
   const i = d.turn,
     b = d.board!,
     options = choices(d)
   if (b.kind === 'Match Catch') return recall(b, options, m)
   const skill = m.difficulty
-  if (m.random() < [0.43, 0.19, 0.035][skill]) return pick(options, m)
+  const stack = b.kind === 'Star Stack'
+  // Even expert Reese can miss a diagonal. Vary close calls so a
+  // memorised opening doesn't decide the entire match.
+  const miss = (stack ? [0.36, 0.19, 0.12] : [0.43, 0.19, 0.035])[skill]
+  const spread = (stack ? [2.2, 1.02, 0.66] : [2.4, 1.15, 0.23])[skill]
+  if (m.random() < miss) return pick(options, m)
   const rival = d.order[(d.order.indexOf(i) + 1) % d.order.length]
   function evaluate(k: number) {
     switch (b.kind) {
@@ -164,13 +186,8 @@ function choose(d: Tabletop, m: Match) {
         return b.pearls[k] + path * 0.34 + future.length * 0.1 + Number(cutoff) * 0.29
       }
       case 'Star Stack': {
-        // Block a strong reply, but avoid setting up a better one on top.
-        const score = gain(b, k, i).points
-        const block = gain(b, k, rival).points
-        const after = { ...b, slots: b.slots.slice() }
-        after.slots[drop(b, k)] = i
-        const feed = gain(after, k, rival).points
-        return score + block * 0.56 - feed * 0.42 - Math.abs(k - 2.5) * 0.1
+        if (d.plays[rival] >= d.rounds) return gain(b, k, i).points
+        return stackValue(b, k, i, rival, true, skill)
       }
       case 'Lantern Lane':
         return touching(b, k).reduce((score, lot) => {
@@ -184,7 +201,7 @@ function choose(d: Tabletop, m: Match) {
   let best = -Infinity,
     move = options[0]
   for (const k of options) {
-    const value = evaluate(k) + m.random() * [2.4, 1.15, 0.23][skill]
+    const value = evaluate(k) + m.random() * spread
     if (value > best) {
       best = value
       move = k
@@ -204,15 +221,6 @@ function leave(d: Tabletop, m: Match) {
   }
   d.order = d.order.filter((i) => seated(d, m, i))
   if (d.phase === 'turn' && !d.order.includes(d.turn)) next(d, m)
-}
-
-function score(d: Tabletop, i: number) {
-  const n = d.points[i]
-  if (!n) return 0
-  return Math.min(
-    100,
-    Math.round(n <= d.clear ? (60 * n) / d.clear : 60 + (30 * (n - d.clear)) / (d.gold - d.clear)),
-  )
 }
 
 const tabletop: Competition<Tabletop> = {
@@ -283,7 +291,7 @@ const tabletop: Competition<Tabletop> = {
       .filter((a) => a.active)
       .map(({ i }) => {
         const n = d.points[i],
-          value = score(d, i),
+          value = boardRating(d, i),
           kind = d.board?.kind
         const label = kind ? unit(kind) : 'points'
         const extra =

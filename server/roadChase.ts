@@ -303,6 +303,13 @@ export function roadPursuit(t: Street, r: RaidState, dt: number) {
         done[i] = true
       }
     }
+    // A driver's pursuit can finish several seconds before the passengers'.
+    // While the ride is parked, following traffic must see its actual speed.
+    // Keep the reverse movement when a crew is backing out of an alley.
+    if (intro || driver < 0 || (done[driver] && h?.exit === undefined)) {
+      v.speed = 0
+      v.slide = 0
+    }
     if (crew.every((i) => done[i] || !active(s.players[i]))) {
       if (h) {
         if (driver < 0) {
@@ -321,7 +328,7 @@ export function roadPursuit(t: Street, r: RaidState, dt: number) {
           Object.assign(v, h.from, { speed: 0, slide: 0 })
           delete a.hide
         }
-      } else v.speed = 0
+      }
     }
   })
   return now >= r.until || (!roads.some((a) => a?.hide) && done.every((d, i) => d || !active(s.players[i])))

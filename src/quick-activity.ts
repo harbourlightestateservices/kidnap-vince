@@ -16,6 +16,7 @@ import {
   place,
   isEvent,
 } from '../shared/city'
+import { kartTime } from '../shared/karts'
 import type { RoomState } from '../shared/data'
 import type { Game } from '../server/game'
 import { select } from '../server/city'
@@ -133,7 +134,7 @@ export function practiceReport(s: RoomState, id: number, me: string) {
           w.festival?.results?.find((r) => r.i === j)?.detail ??
           (id === 0
             ? p.finish
-              ? (p.finish / 1000).toFixed(2) + ' s'
+              ? kartTime(p.finish)
               : 'Gate ' + Math.max(0, p.gate)
             : id === 6
               ? a.score + ' kg · ' + a.secondary + ' fish'

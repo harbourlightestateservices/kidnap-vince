@@ -7,6 +7,7 @@ import {
   depth,
   dist,
   face,
+  fakeThreat,
   hoop,
   jumping,
   offset,
@@ -102,8 +103,12 @@ function route(d: CourtState, m: Match, all: Athlete[], p: Athlete, t: number, l
     const onBall = mark === owner
     const goal = guardSpot(mark, onBall ? 1.38 : 1.54)
     if (onBall) {
-      // Read the shooting shoulder and crowd the lane. A defender takes a
-      // beat to recover after a change of direction.
+      // Finish the current step before planting to follow a crossover.
+      // A guard still in the lane can block, but one chasing from behind
+      // cannot cut straight through the handler as the ball changes hands.
+      if (current(mark, 'cross', t, 715 - skill * 106)) return zero
+      if (Math.cos(face(mark, p) - face(mark)) < 0.24 && dist(mark, p) < 2.7)
+        return closeOut(p, mark, 2.35 + 0.44 * skill)
       goal.x += 0.31 * Math.sin(t / 660 + p.i) + mark.vx * 0.066
       goal.z += mark.vz * 0.066
     } else {
@@ -134,10 +139,41 @@ export function decision(d: CourtState, m: Match, p: Athlete, t: number) {
   if (p === q) {
     const n = d.seed + p.i + p.shots + d.checks[team(p.i)]
     if (p.held >= 0) {
-      if (t - p.held >= windup(d, p, skill) || d.until - t < 90) return 'shoot'
+      const remaining = p.held + windup(d, p, skill) - t
+      if (remaining <= 0 || d.until - t < 90) return 'shoot'
+      const guard = d.players[d.crew[0]]
+      // He needs 210 ms to react to a jump. After the wrists turn over
+      // the release is committed and a late, well-timed block will stick.
+      if (
+        guard &&
+        remaining > 135 &&
+        current(guard, 'block', t, 470) &&
+        t - guard.at >= 210 &&
+        fakeThreat(d, p, guard, skill, t) &&
+        canBlock(guard, p, t)
+      )
+        return 'cross'
       return
     }
+    if (current(p, 'cross', t, 336)) return
     const mate = receiver(d, p, t)
+    // Let the opening check teach a closeout. On later possessions a
+    // defender camping on the dribble must also read the shooting shoulder.
+    // A change of hand takes a real plant and the usual shot windup, so a
+    // well-positioned defender can still time the block.
+    if (p.i === captain && d.checks[1] > 1 && mate < 0) {
+      const play = (d.seed + d.checks[1] + Math.floor(p.shots / 3)) % 6
+      const ready = 615 - 98 * skill
+      if (d.play === 'board' && dist(p) < 3.25 && age > ready) return 'load'
+      if (play < (skill === 0 ? 1 : 2) && age > ready) return 'load'
+      if (play >= 2 && play < 3 + skill) {
+        if (current(p, 'cross', t, 1380)) {
+          if (t - p.at >= 336) return 'load'
+          return
+        }
+        if (age > ready && age < 1320 && p.ready <= t && pressure(d, p, t) > 0.29) return 'cross'
+      }
+    }
     if (
       mate >= 0 &&
       d.assist < 0 &&
@@ -224,10 +260,14 @@ export function move(d: CourtState, m: Match, all: Athlete[], t: number, dt: num
     const response = 1 - Math.exp(-dt * 18)
     p.vx += (v.x * pace - p.vx) * response
     p.vz += (v.z * pace - p.vz) * response
+    const x = p.x,
+      z = p.z
     p.x += p.vx * dt
     p.z += p.vz * dt
-    p.distance += Math.hypot(p.vx, p.vz) * dt
     contain(d, p)
+    // Count footwork, excluding both motion into the boundary and a
+    // displacement caused by another player in the contact pass below.
+    p.distance += Math.hypot(p.x - x, p.z - z)
   }
   for (let i = 0; i < all.length; i++)
     for (let j = i + 1; j < all.length; j++) {

@@ -13,6 +13,10 @@ export type Climber = {
   miss: number
   misses: number
   wait: number
+  // Optional for rounds restored from a save made before timed pulls.
+  prevHand?: number
+  doubles?: number
+  feedback?: 'steady' | 'double' | 'perfect' | 'early' | 'late' | 'loose'
 }
 export type Round = Climber
 export interface SportsState {
@@ -22,7 +26,9 @@ export interface SportsState {
   players: Round[]
 }
 export const goals = { 61: 30 }
-const perfect = { 61: 46 }
+export const goldHeight = 46,
+  summit = 48,
+  bonusDoubles = 6
 export const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 export const sample = (seed: number, j: number, channel = 0) => {
   let n = seed ^ Math.imul(j + 373, 0x45d9f3b) ^ Math.imul(channel + 113, 0x33d19)
@@ -33,16 +39,18 @@ export const sample = (seed: number, j: number, channel = 0) => {
 export const raw = (p: Round) => p.height
 export function rating(p: Round) {
   const target = goals[p.game],
-    great = perfect[p.game],
     value = raw(p)
-  return Math.min(
-    100,
-    Math.floor(value < target ? (value * 60) / target : 60 + ((value - target) * 30) / (great - target)),
-  )
+  if (value < target) return Math.floor((value * 60) / target)
+  if (value < goldHeight) return 60 + Math.floor(((value - target) * 30) / (goldHeight - target))
+  // Anyone can reach gold with steady holds. Only a summit run cashes
+  // in the extra points for timed doubles.
+  if (value < summit) return 90 + (value - goldHeight) * 2
+  return 100 - bonusDoubles + Math.min(p.doubles ?? 0, bonusDoubles)
 }
 
-export const summit = 48,
-  reachTime = 970
+export const reachTime = 970,
+  perfectTime = 790,
+  perfectWidth = 0.066
 export function climbingRoute(seed: number, n: number) {
   const steady = Math.floor(sample(seed, n, 3) * 3)
   const fast = (steady + 1 + Math.floor(sample(seed, n, 4) * 2)) % 3
@@ -68,6 +76,7 @@ export function fresh(game: Sport): Round {
     held: -2000,
     miss: -2000,
     misses: 0,
+    doubles: 0,
     wait: 0,
   }
 }

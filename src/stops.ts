@@ -5,6 +5,9 @@ import { stopX, pi, stops, covers } from '../shared/sim'
 import { laserBack, laserWidth, targetZ } from '../shared/activities'
 import { scoringFace } from './axes'
 import { buildCharter } from './charter'
+import { dressStop } from './venue-stops'
+import { stopFront } from './venue-marquee'
+import { fixtureLights } from './ambience-surfaces'
 const wood = 0x986039,
   walnut = 0x503626,
   blue = 0x163954,
@@ -141,26 +144,6 @@ function shop(a: T.Group, sign: T.Group, k: number) {
   takeaway(group(tray, 0, fry ? 0.09 : ice ? 0.16 : 7 === k ? 0.139 : 0.127, 0), k)
   plate(
     sign,
-    [
-      '',
-      'HOUSE ROAST   /   DOUBLE DOUBLE',
-      '',
-      'COD & CHIPS   /   EXTRA CRISPY',
-      '',
-      'VANILLA   /   BLUEBERRY SWIRL',
-      '',
-      'HOT TOUTONS   /   FRESH BREAD',
-    ][k],
-    0,
-    3.32,
-    -12.92,
-    6.1,
-    0.834,
-    pi,
-    coffee ? '#17332e' : fry ? '#143c55' : ice ? '#763753' : '#582f20',
-  )
-  plate(
-    sign,
     ['', 'BREW', '', 'FRY', '', 'SCOOP', '', 'PACK'][k],
     0,
     0.802,
@@ -206,7 +189,6 @@ function shop(a: T.Group, sign: T.Group, k: number) {
           0.274,
           0.434,
           0.26,
-          1,
         )
     }
   } else if (fry) {
@@ -352,7 +334,6 @@ function dock(a: T.Group, sign: T.Group) {
   }
   ring(a, metal, 8, 9.961, 27, 1.285, 0.043).rotation.x = pi / 2
   tube(a, metal, 8, 11.514, 27, 0.041, 0.867)
-  plate(sign, 'GULL POINT   /   CHARTERS', 0, 3.569, -24.58, 7.53, 0.86, pi, '#1a4665')
   return buildCharter(sign)
 }
 export function buildBlock(parent: T.Object3D, trip: number, k: number) {
@@ -450,7 +431,7 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
       box(a, metal, d * 6.629, 4.806, -25.054, 7.2, 0.232, 0.881)
     }
     box(a, paint, 0, 4.433, -24.602, 20.3, 1.674, 0.59)
-    plate(sign, stops[k].toUpperCase(), 0, 4.42, -24.937, 8.69, 1.227, pi, '#18323b')
+    if(k===9)plate(sign, stops[k].toUpperCase(), 0, 4.42, -24.937, 8.69, 1.227, pi, '#18323b')
     if (k === 9) plate(sign, 'QUIET PLEASE', 0, 3.79, -4.29, 4.2, 0.65, pi, '#405878')
     else if (k % 2) shop(a, sign, k)
     else if (k === 2) {
@@ -603,7 +584,7 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
         }
         for (let j = 0; j < 5; j++) {
           const z = -6 - j * 3.836
-          box(a, walnut, 0, 4.875, z, 19.91, 0.37, 0.296)
+          if(d===1)box(a, walnut, 0, 4.875, z, 19.91, 0.37, 0.296)
           tube(a, metal, d * 6.54, 4.252, z, 0.023, 1.019)
           tube(a, 0xac7743, d * 6.54, 3.721, z, 0.423, 0.37, 0.341)
           tube(a, 0xffdf96, d * 6.54, 3.512, z, 0.385, 0.059)
@@ -616,10 +597,12 @@ export function buildBlock(parent: T.Object3D, trip: number, k: number) {
         box(a,walnut,x,y,-4.395,.778,.029,.033)
         box(a,j%3===0?cream:j%3===1?0x31758c:0xc35136,x,y-.156,-4.4,.278,.278,.028).rotation.z=pi/4
       }
-      plate(sign, 'THE BUCKING COD', 0, 3.22, -4.255, 10.3, 1.826, pi, '#622c1e')
     }
   }
+  dressStop(a,sign,k)
+  stopFront(a,sign,k)
   finish(a)
+  if(k!==9)fixtureLights(a)
   root.position.x = stopX(trip)
   return { root, bulls, targets, charter }
 }

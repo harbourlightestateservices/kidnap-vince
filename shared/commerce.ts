@@ -80,12 +80,31 @@ export const procured = (s: RoomState, i: number, q: Product) => {
   if (!p.phone) return 'No partner'
   return p.gift ? 'Gift packed' : ''
 }
+export function pillHint(s: RoomState, i: number) {
+  const p = s.world?.people[i]
+  if (p?.buzz?.blackout) return 'Use after blackout'
+  return !p?.buzz?.units && s.players[i].status !== 'Brain Freeze' ? 'Already sober · keep for later' : ''
+}
+
 export const usableBag = (w: World, i: number) =>
   !w.jail &&
   !w.incident &&
   !w.people[i].ring &&
   !['morning', 'places', 'prizes', 'house'].includes(w.step) &&
   w.zone !== 3
+// One round between competitions. Split personal costs and cap the crew benefit.
+export const slicePrice = 9
+export function pizzaRound(s: RoomState, i: number) {
+  const w = s.world, c = w?.city, a = s.players[i]
+  if (!c || !w || !a?.online || !active(a) || w.step !== 'road' || w.raid || w.incident ||
+      w.jail || c.guests?.[i] || w.people[i].ring || w.people[i].phone?.talk) return
+  return {
+    id: 'pizza:' + c.done.length,
+    bought: !!c.slices?.includes(i),
+    count: c.slices?.length || 0,
+    relief: c.slices?.length ? 2 : 5
+  }
+}
 export const canSendCash = (s: RoomState, i: number, j: number) => {
   const w = s.world,
     a = s.players[i],
@@ -108,7 +127,7 @@ export const canSendCash = (s: RoomState, i: number, j: number) => {
   return Math.hypot(p.x - q.x, p.z - q.z) <= 6.5
 }
 export const limitUse = (w: World, i: number, id: number) =>
-  family(id) === 'push' && (w.people[i].seat >= 0 || w.people[i].inside || w.people[i].kart >= 0)
+  family(id) === 'push' && (w.people[i].seat >= 0 || w.people[i].inside || w.people[i].kart >= 0 || !!w.city?.guests?.[i])
 export const within = (p: Point, q: Place, riding: boolean) =>
   riding ? Math.abs(p.x - q.x) < 10.7 && Math.abs(p.z - q.road) < 7.6 : Math.hypot(p.x - q.x, p.z - q.z) < 4.7
 export function counter(w: World, i: number) {
@@ -130,7 +149,7 @@ export function neighbour(w: World, p: Driver, r = 2.65) {
     const d = Math.hypot(p.x - a.x, p.z - a.z)
     if (d >= r) continue
     if (partner === a.id) return a
-    const priority = artist(a.id) && d < 2.75 ? 0.82 : 0
+    const priority = artist(a.id) && d < 2.65 ? 2.65 : 0
     if (d - priority < best) {
       best = d - priority
       first = a
@@ -149,6 +168,7 @@ export function risk(s: RoomState, i: number, q: Crossing) {
 }
 export const services = ['Dance for tips', 'Ask about the area', 'Pick a pocket']
 export type Errand = {
+  source?: number
   from: number
   to: number
   ms: number
@@ -166,7 +186,7 @@ export const assignments = (c: import('./city.ts').City): Errand[] =>
   c.job ? [c.job, ...(c.otherJobs ?? [])] : (c.otherJobs ?? [])
 export const jobFor = (c: import('./city.ts').City, i: number) =>
   assignments(c).find((a) => a.owner === i || a.members?.includes(i))
-export type Offer = { from: number; to: number; kind: number; code: number }
+export type Offer = { from: number; to: number; kind: number; code: number; source?: number }
 export const jobs = [
   {
     clerk: 'Ada',
@@ -203,6 +223,12 @@ export const jobs = [
     ask: 'The tailor is stuck. Bring him a disguise from the market in your pack or hand.',
     goal: 'Deliver a disguise',
     pay: 42,
+  },
+  {
+    clerk: 'Local',
+    ask: 'Remember what they asked for. Choose the right order at the shop.',
+    goal: 'Pass on the request',
+    pay: 18,
   },
 ]
 export const ribbon = ['Coral', 'Gold', 'Mint']

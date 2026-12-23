@@ -14,6 +14,7 @@ export const swatches = {
   hair: dye,
   whiskers: dye,
   hatColor: fabric,
+  jacketColor: fabric,
   metal: [0xf7b72c, 0xc4d0d9, 0x202235, 0xdc806b, 0x417896],
   shirt: fabric,
   pants: fabric,

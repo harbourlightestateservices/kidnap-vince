@@ -30,6 +30,23 @@ describe('stage presentation clock', () => {
     })
   }
 
+  it('leaves time for live input and the dial when drawing software graphics', () => {
+    const b = new FrameBudget()
+    let count = 0
+    for (let i = 0; i < 120; ++i) {
+      const ts = i * 1000 / 60
+      if (b.due(ts, 'city', true, true)) {
+        b.record(ts, 5)
+        count++
+      }
+    }
+    expect(count).toBe(30)
+    expect(b.scale).toBe(1)
+    expect(b.due(2000, 'city', true)).toBe(true)
+    expect(b.target).toBe(30)
+    expect(b.due(2034, 'city', true)).toBe(true)
+  })
+
   it('spends at most 30 fps on menus and leaves a 30 Hz browser alone', () => {
     const { budget, run } = fixture()
     expect(run(16, 30)).toHaveLength(480)

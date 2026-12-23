@@ -66,7 +66,6 @@ export function atDoor(w: World, i: number) {
   return places.find(
     (q) =>
       publicRoom(q) &&
-      (!riding || q.kind !== 'shop') &&
       (riding
         ? Math.abs(b.x - q.x) < 12 && Math.abs(b.z - q.road) <= 8.5
         : Math.hypot(b.x - q.x, b.z - q.z) < 4.75),

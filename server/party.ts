@@ -131,13 +131,15 @@ export class Party {
   consume(i: number) {
     const p = this.w.people[i],
       id = p.held
-    if (id < 0 || this.now < (p.itemAt || 0)) return
+    if (id < 0 || (id !== 35 && this.now < (p.itemAt || 0))) return
     const l = this.w.loot.find((l) => l.who === i && l.id === id)
     if (!l) return
+    if (id === 35 && !p.buzz?.units && this.t.s.players[i].status !== 'Brain Freeze')
+      return this.feed(i, 'Already sober · pill saved for later')
     if (id === 31 && p.buzz?.heroUntil) return this.feed(i, 'Already on a Hero Trip')
     const prop=propsById[id]
     if(!prop)return
-    if (prop.kind === 'push' && (p.seat >= 0 || p.kart >= 0 || p.inside))
+    if (prop.kind === 'push' && (p.seat >= 0 || p.kart >= 0 || p.inside || this.w.city?.guests?.[i]))
       return this.feed(i, 'Use on foot near a rival')
     p.itemAt = this.now + 620
     p.held = -1
@@ -233,6 +235,7 @@ export class Party {
       this.t.say(names[i] + ' · HERO TRIP · Group Sus reset to zero')
       return
     }
+    if (id === 35) this.feed(i, 'Sober pill used · clear head')
     this.t.game.log(names[i] + ' · ' + props[id], sus)
     this.t.say(names[i] + ' · ' + prop.name + (sus ? ' · ' + (sus > 0 ? '+' : '') + sus + ' Sus' : ''))
   }

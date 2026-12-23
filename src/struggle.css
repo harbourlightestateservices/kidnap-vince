@@ -158,3 +158,12 @@
     bottom: 56px;
   }
 }
+
+#standins .awaitCrew {
+  padding: 8px 14px;
+  background: #102337ef;
+  color: #fff4d5;
+  border-radius: 12px;
+  font-weight: 800;
+  font-size: clamp(12px, 2.8vw, 16px);
+}

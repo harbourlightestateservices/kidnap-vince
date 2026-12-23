@@ -10,6 +10,55 @@ export class Rings {
   private outcomes = new Map<number, { kind: Challenge; ok: boolean }>()
   private seed = 1
   constructor(private t: Street) {}
+  private deliveries = new WeakMap<Ring, { turn: number; from: number; until: number }>()
+  private frameTarget = 0
+
+  // One brief connection stall can cover the entire target. A replay
+  // changes the turn id, never awards points and cannot hold up play forever.
+  private receipts = new Set<number>()
+  private observed = new WeakMap<Ring, number>()
+  private retries = new WeakMap<Ring, number>()
+  received(i: number) {
+    this.receipts.add(i)
+    const r = this.t.w.people[i]?.ring
+    if (r && inArc(r, this.t.now)) this.observed.set(r, r.turn)
+  }
+
+  /** Before replaying a delayed server tick, keep the affected sweep
+   * open for packets already in the socket queue. The target arc and
+   * original press time still decide the hit. Nothing is sent to clients. */
+  beforeFrame(target: number) {
+    const now = this.t.now
+    if (target - now < 120) return
+    this.frameTarget = target
+    for (const [i, p] of this.t.w.people.entries()) {
+      if (!this.t.s.players[i].online) continue
+      const ring = p.ring ?? p.phone?.talk?.ring
+      if (!ring || target < ring.center - ring.half) continue
+      const old = this.pending(ring)
+      if (!old && now > ring.center + ring.half + 190) continue
+      this.deliveries.set(ring, {
+        turn: ring.turn,
+        from: old?.from ?? now - 185,
+        until: Math.min(target + 225, ring.center + 3600),
+      })
+    }
+  }
+  get visibleAt() {
+    return Math.max(this.t.now, this.frameTarget)
+  }
+  pending(r: Ring) {
+    const span = this.deliveries.get(r)
+    return span?.turn === r.turn && this.t.now <= span.until ? span : undefined
+  }
+  hit(r: Ring, at?: number) {
+    const now = this.t.now
+    if (!Number.isFinite(at)) return inArc(r, now)
+    const stalled = this.pending(r)
+    if (stalled && at! < now - 185)
+      return at! >= stalled.from && inArc(r, at!)
+    return inArc(r, clamp(at!, now - 185, now + 25))
+  }
   private random() {
     // Independent skill-check draws keep room layouts and rewards
     // reproducible when one player needs a different number of sweeps.
@@ -39,9 +88,9 @@ export class Rings {
   }
   private sweep(i: number, r: Ring) {
     const t = this.t
-    r.start = t.now
+    r.start = this.visibleAt
     r.period = 1960 - 300 * Math.min(1, r.difficulty) - 180 * intox(t.w.people[i])
-    r.center = t.now + (r.turn === 0 ? 1020 : 730) + Math.floor(this.random() * 320)
+    r.center = r.start + (r.turn === 0 ? 1020 : 730) + Math.floor(this.random() * 320)
     r.angle = 40 + Math.floor(this.random() * 280)
     this.assist(i, r.helpers)
   }
@@ -62,8 +111,7 @@ export class Rings {
     const r = this.t.w.people[i].ring,
       now = this.t.now
     if (!r || use !== ringInput(r) || now < r.start + 145) return
-    const press = Number.isFinite(at) ? clamp(at!, now - 185, now + 25) : now
-    this.resolve(i, r, inArc(r, press))
+    this.resolve(i, r, this.hit(r, at))
   }
   private resolve(i: number, r: Ring, ok: boolean) {
     if (ok) r.hits++
@@ -84,7 +132,20 @@ export class Rings {
       if (!this.t.s.players[i].online && !this.t.s.players[i].nick && this.t.now >= r.center) {
         const chance = clamp(0.105 + this.t.s.skill * 0.145 + r.half * 0.0011, 0.16, 0.91)
         this.resolve(i, r, this.random() < chance)
-      } else if (this.t.now > r.center + r.half + 190) this.resolve(i, r, false)
+      } else if (this.t.now > r.center + r.half + 190 && !this.pending(r)) {
+        const retries = this.retries.get(r) ?? 0
+        if (
+          this.t.s.players[i].online &&
+          this.receipts.has(i) &&
+          this.observed.get(r) !== r.turn &&
+          retries < 2
+        ) {
+          this.retries.set(r, retries + 1)
+          r.turn++
+          r.last = 'retry'
+          this.sweep(i, r)
+        } else this.resolve(i, r, false)
+      }
     }
   }
   result(i: number, kind?: Challenge) {

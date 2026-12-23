@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { practice } from '../shared/festival'
 import brawl, { arena, buoy, pickup } from '../shared/festival/brawl'
+import { placeCallout } from '../src/festival/brawl-fighters'
 
 function match(count = 6, seed = 7) {
   const m = practice(12, brawl.duration, seed)
@@ -23,6 +24,168 @@ function match(count = 6, seed = 7) {
 }
 
 describe('Quarterdeck feet and fists', () => {
+  it.each([
+    [320, 54, 126],
+    [390, 86, 414],
+    [568, 51, 130],
+    [1360, 91, 462],
+  ])('separates simultaneous hit numbers and the player marker at %i pixels', (w, hud, y) => {
+    const size = w > 1000 ? 22 : 14
+    const spots = [{ x: w / 2, y, size: size * 0.82 }]
+    for (let n = 0; n < 6; n++) {
+      const p = placeCallout(spots, w, hud, { x: w / 2 + (n % 2) * 4, y: y + 6, size })
+      expect(p).toBeDefined()
+      // With free vertical space, keep the number over the fighter who took the hit.
+      if (n === 0) expect(p!.x).toBeCloseTo(w / 2, 1)
+      expect(p!.x).toBeGreaterThanOrEqual(size * 1.35)
+      expect(p!.x).toBeLessThanOrEqual(w - size * 1.35)
+      expect(p!.y).toBeGreaterThanOrEqual(hud + size * 0.82)
+      for (const q of spots) {
+        const s = (p!.size + q.size) / 2
+        expect(Math.abs(p!.y - q.y) >= s * 1.18 || Math.abs(p!.x - q.x) >= s * 2.75).toBe(true)
+      }
+      spots.push(p!)
+    }
+  })
+  it.each([10, 40, 75])(
+    'rewards a well timed dodge through a swing, then spends that counter once (%ims)',
+    (dt) => {
+      const {
+        actors: [a, b],
+        act,
+        tick,
+        m,
+      } = match(2)
+      a.x = -32
+      b.x = 45
+      act('smash')
+      tick(190, dt)
+      m.people[1].pad.steer = -1
+      act('dash', 1)
+      tick(100, dt)
+      expect(b.damage).toBe(0)
+      expect(b.counterUntil).toBeGreaterThan(m.elapsed + 500)
+      m.people[1].pad.steer = 1
+      tick(195, dt)
+      act('jab', 1)
+      tick(125, dt)
+      expect(a.damage).toBe(14)
+      expect(b.counterUntil).toBeUndefined()
+      expect(b.counterAt).toBeGreaterThan(500)
+      tick(325, dt)
+      act('jab', 1)
+      tick(125, dt)
+      expect(a.damage).toBe(23)
+    },
+  )
+
+  it('dodge immunity alone does not win a counter and being interrupted drains one', () => {
+    const {
+      actors: [a, b],
+      act,
+      tick,
+      m,
+    } = match(2)
+    a.x = -55
+    b.x = 54
+    act('smash')
+    tick(115)
+    m.people[1].pad.steer = -1
+    act('dash', 1)
+    tick(160)
+    expect(b.damage).toBe(0)
+    expect(b.counterUntil).toBeUndefined()
+    b.counterUntil = m.elapsed + 800
+    m.people[1].locked = true
+    tick(30)
+    expect(b.counterUntil).toBeUndefined()
+  })
+
+  it('uses a jab as a setup only when the same opponent is caught in the follow-up', () => {
+    const {
+      actors: [a, b, c],
+      act,
+      tick,
+    } = match(3)
+    a.x = -64
+    b.x = -14
+    c.x = 47
+    act('jab')
+    tick(345)
+    expect(b.damage).toBe(9)
+    expect(c.damage).toBe(0)
+    act('smash')
+    tick(327)
+    expect(b.damage).toBe(34)
+    expect(c.damage).toBe(20)
+    expect(a.dealt).toBe(54)
+    expect(a.comboAt).toBeGreaterThan(560)
+  })
+
+  it.each([-1, 1])('vaults only with a jump steered back into the dock, once per fall on side %i', (sign) => {
+    const {
+      actors: [a],
+      tick,
+      act,
+      m,
+    } = match(2)
+    tick(400)
+    const reach = arena(m.elapsed).decks[0].half + 17
+    Object.assign(a, { x: sign * reach, y: -32, vy: -173, deck: -1, air: false, airDash: false })
+    m.people[0].pad.steer = sign
+    act('jump')
+    expect(a.vy).toBeLessThan(0)
+    m.people[0].pad.steer = -sign
+    act('jump')
+    expect(a.vy).toBeGreaterThan(350)
+    expect(a.vx * sign).toBeLessThan(-180)
+    expect(a.air).toBe(false)
+    expect(a.airDash).toBe(false)
+    expect(a.vaultAt).toBe(m.elapsed)
+    tick(640)
+    expect(a.deck).toBe(0)
+    expect(a.air && a.airDash).toBe(true)
+  })
+
+  it('cannot chain vaults without finding footing even if blown back into reach', () => {
+    const {
+      actors: [p],
+      tick,
+      act,
+      m,
+    } = match(2)
+    tick(500)
+    const falling = { x: arena(m.elapsed).decks[0].half + 19, y: -18, vy: -160, deck: -1, air: false }
+    Object.assign(p, falling)
+    m.people[0].pad.steer = -1
+    act('jump')
+    expect(p.vy).toBeGreaterThan(350)
+    tick(216)
+    Object.assign(p, falling)
+    act('jump')
+    expect(p.vy).toBe(falling.vy)
+  })
+
+  it('does not rescue a far fall and detaches spectator arrays from the running event', () => {
+    const {
+      d,
+      actors: [p],
+      tick,
+      act,
+      m,
+    } = match(2)
+    tick(480)
+    Object.assign(p, { x: arena(m.elapsed).decks[0].half + 87, y: -25, vy: -180, deck: -1, air: false })
+    m.people[0].pad.steer = -1
+    act('jump')
+    expect(p.vy).toBeLessThan(0)
+    const v = brawl.view!(d, -1)
+    v.springs[0] = 1500
+    v.order.push(0)
+    expect(d.springs).toEqual([0, 0])
+    expect(d.order).toEqual([])
+  })
+
   it('lets a fighter jump, double jump, land on a one-way platform and drop through it', () => {
     const {
       actors: [p],
@@ -348,8 +511,19 @@ describe('brawl controls', () => {
     view.key!(f, 'KeyF', true)
     view.key!(f, 'Space', true)
     expect(commands.slice(2)).toEqual(['smash', 'dash', 'jump'])
+    down(jab, 22)
+    expect(held).toBe(true)
+    f.interrupted = true
+    view.cancelInputs?.(f)
+    expect(held).toBe(false)
+    view.key!(f, 'KeyE', true)
+    down(jump, 23)
+    expect(commands).toHaveLength(6)
+    f.interrupted = false
+    view.key!(f, 'KeyK', true)
+    expect(commands.at(-1)).toBe('smash')
     d.fighters[0].out = 200
     down(dash, 3)
-    expect(commands.length).toBe(5)
+    expect(commands.length).toBe(7)
   })
 })

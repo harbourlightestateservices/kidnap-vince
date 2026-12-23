@@ -1,6 +1,14 @@
 import { flickKeys, type Stroke } from '../../shared/festival/flick'
-import { freestyleMove, loadCharge, type Freestyle } from '../../shared/festival/freestyle'
-import { marker, parkFeature, railRide, runAt, type Run } from '../../shared/festival/alpine-course'
+import { atPeak, freestyleMove, linkOffer, loadCharge, type Freestyle } from '../../shared/festival/freestyle'
+import {
+  marker,
+  parkFeature,
+  railRide,
+  runAt,
+  curve,
+  clamp,
+  type Run,
+} from '../../shared/festival/alpine-course'
 import type { Rider } from '../../shared/festival/alpine'
 import { FlickPad, gesturePad, within, type Wheel } from './flick-pad'
 import { panel, text, cream, gold, aqua, warn, dark, deep, loading } from './sports-hud'
@@ -136,7 +144,7 @@ export class FreestylePad {
     if (!flat)
       text(
         c,
-        'Hold for height. Link different moves before landing.',
+        'Hold for height. Link ' + (r.stop === 55 ? 'two' : 'three') + ' moves. Level out to land.',
         x,
         top + height - 39,
         width - 31,
@@ -157,7 +165,7 @@ export class FreestylePad {
   }
   draw(f: MountainFrame, r: Run, p: Rider, o: Wheel) {
     if (this.reset && !f.interrupted && f.time > 0) {
-      if (p.load && !this.charging && this.wheel.finger < 0) f.send('reset')
+      if ((p.load || p.queue || p.set?.pending) && !this.charging && this.wheel.finger < 0) f.send('reset')
       this.reset = false
     }
     const { ctx: c, time: t } = f,
@@ -197,20 +205,37 @@ export class FreestylePad {
     const queued = p.queue
     const begun = active && set!.moves.length
     const late = begun && set!.at + set!.duration > set!.end + 33
-    const free = active && t >= set!.at + set!.duration && set!.end - t > (rail ? 233 : 395)
+    const free = active && set && linkOffer(r, set, t)
     let status = '',
       tint = cream
-    if (active) {
+    if (active && set) {
       if (late) {
         status = small ? 'Too late' : 'Too late to finish'
         tint = warn
-      } else if (free) {
-        status = begun ? (small ? 'Link!' : 'Link another trick') : rail ? 'Press' : 'Flick now'
-        tint = gold
-      } else if (begun) {
-        status = moveName(r, rail, set!.moves.at(-1)!)
+      } else if (set.pending) {
+        status = (small ? '+ ' : 'Next  ') + moveName(r, rail, set.pending)
         tint = aqua
-      } else status = rail ? 'Balance' : 'Land'
+      } else if (rail && abs(set.balance) > 0.6) {
+        status = set.balance > 0 ? 'Lean left' : 'Lean right'
+        tint = warn
+      } else if (!rail && set.end - t < 422 && abs(p.vx / r.steer) > 0.44) {
+        status = small ? 'Level out' : 'Level out to land'
+        tint = warn
+      } else if (free) {
+        status = begun
+          ? small
+            ? 'Link!'
+            : 'Link a different trick'
+          : rail
+            ? 'Press'
+            : atPeak(set, p.jump, t)
+              ? 'Peak!'
+              : 'Flick now'
+        tint = gold
+      } else if (begun && t < set.at + set.duration) {
+        status = moveName(r, rail, set.moves.at(-1)!)
+        tint = aqua
+      } else status = rail ? 'Balance' : 'Land flat'
     } else if (queued) {
       status = moveName(r, rail, queued.key)
       tint = aqua
@@ -219,7 +244,8 @@ export class FreestylePad {
       tint = gold
     } else if (t - this.recent < 650 && t - p.move > 850 && t - p.at > 550)
       status = small ? 'Early' : 'Wait for the lip'
-    else if (!small && t < r.start + 4300) status = f.touch ? '↖ Grab    → Spin' : 'J  Grab    L  Spin'
+    else if (!small && p.next === 0 && t < r.start + 4300)
+      status = f.touch ? '↖ Grab    → Spin' : 'J  Grab    L  Spin'
     if (status) {
       panel(c, x, y, w, active ? 41 : 29, deep, 10)
       text(c, status, x, y - (active ? 6 : 0), w - 8, small ? 13 : 16, tint, true)
@@ -239,19 +265,26 @@ export class FreestylePad {
 // the snow. Keep a level horizon in first person, even during a cork.
 export function snowPose(r: Run, p: Rider, t: number, first: boolean, reduced: boolean) {
   const set = p.set
-  const active = set && !set.caught && set.moves.length
-  const stance = p.switch ? Math.PI : 0
+  const safe = first || reduced
+  const stance = p.switch && !safe ? Math.PI : 0
+  const landing = set?.caught && !set.slipped ? clamp((t - set.end) / 383, 0, 1) : 0
+  const compression = Math.sin(Math.PI * Math.sqrt(landing)) * (1 - landing)
+  const loaded = max(loadCharge(p, t), p.queue?.power ?? 0)
+  const approach = set && !set.caught ? set.boost * (1 - curve((t - p.jump) / 117)) : loaded
+  const skate = set?.landing === 'skid' ? compression : 0
   const resting = {
-    yaw: stance,
+    yaw: stance - Math.sign(p.vx) * skate * (safe ? 0.065 : 0.28),
     tilt: 0,
     bank: 0,
     grip: 0,
     side: 0,
     splay: 0,
-    crouch: loadCharge(p, t) * 0.76,
+    crouch: max(approach * 0.78, compression * 0.67 + skate * 0.21),
+    twist: 0,
+    impact: compression,
     fall: 0,
   }
-  if (!set || !active) {
+  if (!set || set.caught || !set.moves.length) {
     if (set?.slipped && p.moment === 'bail') {
       const down = Math.sin(Math.PI * Math.min(1, max(0, (t - p.hit) / 730)))
       resting.fall = down
@@ -263,25 +296,47 @@ export function snowPose(r: Run, p: Rider, t: number, first: boolean, reduced: b
   const key = set.moves.at(-1)!
   const m = freestyleMove(r, set.slide, key)
   const u = min(1, max(0, (t - set.at) / set.duration))
-  const ease = u * u * (3 - 2 * u),
-    swing = Math.sin(Math.PI * ease)
-  const snap = min(1, max(0, (set.end - t) / 140))
-  const hold = set.slide ? Math.sin(Math.PI * 0.5 * min(1, u * 2)) * snap : swing
-  const prior = set.moves.slice(0, -1).includes('laser') && !set.slide ? Math.PI : 0
+  const ease = curve(u)
+  const swing = curve(u / 0.428) * curve((1 - u) / 0.324)
   const rotation = 2 * Math.PI
-  const safe = first || reduced
-  const flip = safe ? m.flip * 0.38 * hold : m.flip * rotation * ease
-  const roll = abs(m.roll) < 0.5 || safe ? m.roll * (safe ? 0.49 : rotation) * hold : m.roll * rotation * ease
-  const spin = set.slide ? m.spin * rotation * hold : safe ? m.spin * 0.61 * hold : m.spin * rotation * ease
-  const grabbing = ['pop', 'kick', 'heel'].includes(key) && !set.slide
+  if (set.slide) {
+    // Keep pressure on the old end through the start of the transfer.
+    // A 270 only needs a quarter-turn to ride away.
+    const prior = set.moves.at(-2)
+    const old = prior ? freestyleMove(r, true, prior) : undefined
+    const blend = curve(u / 0.76)
+    const out = curve((set.end - t) / 171)
+    const mix = (a: number | undefined, b: number) => (a ?? 0) * (1 - blend) + b * blend
+    const turn = mix(old?.spin, m.spin)
+    const yaw = safe ? turn * 0.67 * out : (turn - (turn - Math.round(turn)) * (1 - out)) * rotation
+    return {
+      ...resting,
+      yaw: stance + yaw,
+      tilt: mix(old?.press, m.press) * out,
+      bank: (mix(old?.roll, m.roll) * (safe ? 0.5 : rotation) + set.balance * 0.22) * out,
+      twist: -Math.sin(yaw) * 0.41,
+      crouch: max(resting.crouch, (0.48 + 0.16 * abs(set.balance)) * out * (prior ? 1 : blend)),
+    }
+  }
+  const prior = !safe && (set.moves.at(-2) === 'laser' || set.moves.at(-3) === 'laser') ? Math.PI : 0
+  const flip = safe ? m.flip * 0.38 * swing : m.flip * rotation * ease
+  const roll =
+    abs(m.roll) < 0.5 || safe ? m.roll * (safe ? 0.49 : rotation) * swing : m.roll * rotation * ease
+  const spin = safe ? m.spin * 0.337 * swing : m.spin * rotation * ease
+  const star = key === 'pop' && r.stop === 55
+  const grabbing = !star && (key === 'kick' || key === 'heel' || key === 'pop')
   return {
+    ...resting,
     yaw: stance + prior + spin,
-    tilt: flip + m.press * hold,
-    bank: roll + set.balance * 0.23,
+    tilt: flip + m.press * swing,
+    bank: roll,
     grip: grabbing ? swing : 0,
     side: key === 'kick' ? -1 : 1,
-    splay: key === 'pop' && r.stop === 55 ? swing : 0,
-    crouch: (grabbing ? 0.85 : 0.48) * hold,
-    fall: 0,
+    splay: star ? swing : 0,
+    // Shoulders lead into the spin and open before the bindings catch up.
+    twist:
+      Math.sign(m.spin) * 0.47 * Math.sin(rotation * u) +
+      (key === 'heel' ? 0.38 : key === 'kick' ? -0.25 : 0) * swing,
+    crouch: max(resting.crouch, (grabbing ? 0.95 : star ? 0.12 : 0.62) * swing),
   }
 }

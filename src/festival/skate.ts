@@ -4,6 +4,8 @@ import { cap, entries, groundAt, nearby, across, forward, direction } from '../.
 import {
   holdPower,
   closestSpin,
+  gravity,
+  pumpWindow,
   spinError,
   cleanAngle,
   comboMs,
@@ -17,9 +19,29 @@ import { cream, aqua, gold, warn, deep, dark, panel, loading, text } from './spo
 
 type Frame = ViewFrame<ParkState>
 const { abs, cos, sin, max, min, PI } = Math
-export function approach(p: Rider) {
+export function approach(p: Rider, touch = false) {
   const at = groundAt(p.x, p.z)
-  if (at.part?.kind === 'pipe' || at.part?.kind === 'quarter') return at.part.name + ' · pop up the wall'
+  if (at.part?.kind === 'pipe' || at.part?.kind === 'quarter') {
+    const q = at.part
+    if (p.speed > 2.3) {
+      if (pumpWindow(q, at.d, p.yaw))
+        return p.driving
+          ? touch
+            ? 'Release and push up'
+            : 'Release and tap W'
+          : touch
+            ? 'Push up to pump!'
+            : 'Tap W to pump!'
+      const ahead = at.d + cos(p.yaw - direction(q)) * p.speed * 0.29
+      if (pumpWindow(q, ahead, p.yaw))
+        return p.driving
+          ? touch
+            ? 'Ease off the pad to pump'
+            : 'Release W to set up a pump'
+          : 'Pump at the bottom'
+    }
+    return at.part.name + ' · pop up the wall'
+  }
   if (at.part?.kind === 'stairs' && at.d < 0) return at.part.name + ' · pop off the top'
   if (at.part?.kind === 'gap') return 'Dock gap · pop before the stripe'
   for (let d = 1; d < 10; d += 1) {
@@ -73,9 +95,18 @@ function summary(f: Frame, p: Rider) {
           ? touch
             ? 'Hold POP • flick ↖ to kickflip'
             : 'Hold Space, tap J to kickflip'
-          : approach(p)
+          : approach(p, touch)
+  // Aim for the deck's next contact, including uneven terrain. Start the
+  // prompt just before the release window to allow for human reaction time.
+  let release = false
+  if (p.air && p.grab && !p.released && p.held > 55) {
+    const d = p.speed * 0.23
+    const floor = groundAt(p.x + d * sin(p.yaw), p.z - d * cos(p.yaw)).h
+    const eta = (p.vy + Math.sqrt(p.vy ** 2 + 2 * gravity * max(0, p.y - floor))) / gravity
+    release = eta < 0.451 && eta > 0.076
+  }
   const msg =
-    focus ||
+    (release ? (touch ? 'Release Grab' : 'Release E') + ' · ' + p.grab : focus) ||
     (!p.load && track && p.reason + (p.bank ? '  +' + p.bank + textAt : '')) ||
     (!p.load && (quick ? name : prompt))
   const y = flat ? margin + 64 : margin + 76
@@ -101,8 +132,22 @@ function summary(f: Frame, p: Rider) {
     panel(c, x, b, balance ? 79 : (146 * cleanAngle) / (PI * 0.5), 7, '#278b72', 3)
     panel(c, x + err * 73, b, 8, 14, abs(err) > 0.6 ? warn : cream, 3)
   } else if (p.streak > 1 && t < p.until) {
-    const at = margin + (flat ? 62 : 68)
     const size = min(127, width)
+    const at = margin + (flat ? 62 : 68)
+    const overlaps = !!msg && (w - panelW) * 0.5 < margin + size + 5
+    if (overlaps) {
+      const left = start - width * 0.5 + 10.5
+      loading(
+        c,
+        left + (width - 21) * 0.5,
+        margin + (flat ? 40 : 44),
+        width - 21,
+        3,
+        (p.until - t) / comboMs,
+        aqua,
+      )
+      return
+    }
     panel(c, margin + size * 0.5, at, size, 31, deep, 8)
     text(c, p.streak + ' IN A ROW', margin + size * 0.5, at - 4, size - 15, 15, aqua)
     loading(c, margin + size * 0.5, at + 8, size - 16, 3, (p.until - t) / comboMs, gold)
@@ -270,7 +315,7 @@ export default function skate(): GameView<ParkState> {
       const p = f.event.data.riders[f.me]
       if (!p) return
       if (reset && !f.interrupted && f.time >= 0) {
-        if (p.load && !pending && pad.finger < 0) f.send('relax')
+        if ((p.load || p.buffer) && !pending && pad.finger < 0) f.send('relax')
         if (p.tail && !keys.has('KeyM') && manual < 0) f.send('flat')
         reset = false
       }
@@ -310,8 +355,17 @@ export default function skate(): GameView<ParkState> {
           text(c, 'J   Kickflip    K   Heelflip    L   Pop shuvit', bx, by + 25, panelW - 20, 14, aqua, true)
         }
       }
-      const label = pad.finger >= 0 ? moveName(pad.key, pad.nose) : pending ? 'LOAD' : p.air ? 'FLICK' : 'POP'
-      gesturePad(c, b.pad, pad, label, f.touch ? 'Flick' : 'Space', holdPower(p, t))
+      const label =
+        pad.finger >= 0
+          ? moveName(pad.key, pad.nose)
+          : pending
+            ? 'LOAD'
+            : p.buffer
+              ? 'NEXT'
+              : p.air
+                ? 'FLICK'
+                : 'POP'
+      gesturePad(c, b.pad, pad, label, f.touch ? (p.air ? 'Trick' : 'Flick') : 'Space', holdPower(p, t))
     },
     dispose() {
       scene?.dispose()

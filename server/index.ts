@@ -1,4 +1,7 @@
-import {Autosave,metadata,prepareResume} from './bookmark.ts'
+import { RoomTime } from './roomTime.ts'
+import { betweenEvents, openCrew } from '../shared/lateJoin.ts'
+import { HostRecovery, SceneDelivery } from './continuity.ts'
+import {metadata,prepareResume} from './bookmark.ts'
 import {unseal,seal} from './privateSave.ts'
 import {hasRound,publicRoom} from '../shared/visits.ts'
 import { place,places } from '../shared/city.ts'
@@ -45,16 +48,19 @@ const local =
     )
     .flatMap(([, v]) => v || [])
     .find((p) => p?.family === 'IPv4' && !p.internal && !p.address.startsWith('169.254.'))?.address
+let lastExtension = -Infinity
 class Crew extends Room {
   autoDispose = false
   maxClients = 16
   game!: Game
-  saves = new Autosave()
+  saves = new HostRecovery()
+  delivery = new SceneDelivery()
+  activity = new RoomTime()
   scenario = 0
   socket = new Map<string, Client>()
   keys = new Map<string, string>()
   buckets = new Map<string, { from: number; n: number }>()
-  last = Date.now()
+  last = Math.round(performance.now())
   inactive = Date.now()
   previous = ''
   sentAt = 0
@@ -74,6 +80,13 @@ class Crew extends Room {
     if(restore)prepareResume(this.game,restore)
     if (!restore && dev && Number.isInteger(o?.scenario) && o.scenario >= 1 && (o.scenario<=11 || (o.scenario>=100&&o.scenario<100+places.length) || (o.scenario>=200&&o.scenario<200+places.length)))
       this.scenario = o.scenario
+    this.onMessage('seen', (c, frame) => {
+      if (!this.delivery.received(c.sessionId, frame)) return
+      const g = this.game, key = this.keys.get(c.sessionId)
+      if (!key || this.socket.get(key) !== c || !g.street || g.s.phase !== 'WORLD') return
+      const p = g.seat(key)
+      if (p) g.street.rings.received(g.s.players.indexOf(p))
+    })
     this.onMessage('ping', (c, m) => {
       if (typeof m === 'number') c.send('pong', { echo: m, now: this.game.now })
     })
@@ -95,7 +108,19 @@ class Crew extends Room {
         return
       }
       const lobby = this.game.s.phase === 'LOBBY'
+      const seated = !!this.game.seat(key)
+      // If the timer callback is queued behind socket I/O, advance first.
+      // A tap should be judged against the same sweep it was made on.
+      const use = m.type === 'control' && m.value?.use
+      if (typeof use === 'string' && (use.startsWith('ring:') || use.startsWith('say:'))) {
+        const now = Math.round(performance.now())
+        if (now - this.last >= 40) this.advanceTo(now)
+      }
       this.game.input(key, m)
+      if (this.game.seat(key)?.online) {
+        this.activity.note(m, t)
+        if (!seated && hosted) c.send('roomPass', this.activity.join(c.sessionId))
+      }
       if (dev && lobby && this.game.s.phase !== 'LOBBY' && this.scenario) {
         const g = this.game,
           s = g.s,
@@ -187,36 +212,45 @@ class Crew extends Room {
     const old = this.socket.get(key)
     this.socket.set(key, c)
     this.keys.set(c.sessionId, key)
-    if (old) old.leave(4001)
+    if (old) {
+      this.activity.leave(old.sessionId)
+      old.leave(4001)
+    }
     const nick = String(o?.nick || 'Guest')
       .replace(/[^\p{L}\p{N} ._'-]/gu, '')
       .trim()
       .slice(0, 18)
     this.game.join(key, nick)
-    if(this.game.s.host===this.game.seat(key)?.id)this.saves.reset()
+    if(this.game.s.host===this.game.seat(key)?.id)this.saves.reconnected()
     this.inactive = Date.now()
     c.send('welcome', {
       token: key,
+      lease: hosted && this.game.seat(key) ? this.activity.join(c.sessionId) : undefined,
       code: this.roomId,
       publicUrl: publicUrl(),
       lan: hosted || testing || host === '127.0.0.1' ? '' : local,
       port,
     })
+    if(o?.receipts===1)this.delivery.open(c.sessionId)
     this.sendState(c, key)
     this.previous = ''
   }
   sendState(c: Client, key: string) {
     c.send('state', {
+      frame: this.delivery.issue(c.sessionId),
       me: this.game.seat(key)?.id || '',
       now: this.game.now,
       s: stateFor(this.game.s,this.game.seat(key)?.id||'',this.game.street),
-      speed: this.game.s.fastMode ? 8 * speed : speed,
+      speed: this.game.s.phase === 'WORLD' && !this.game.s.players.some(p=>p.online)
+        ? 0 : this.game.s.fastMode ? 8 * speed : speed,
     })
   }
   onLeave(c: Client) {
     const k = this.keys.get(c.sessionId)
     if (!k) return
     this.keys.delete(c.sessionId)
+    this.delivery.left(c.sessionId)
+    this.activity.leave(c.sessionId)
     if (this.socket.get(k) === c) {
       this.socket.delete(k)
       this.game.drop(k)
@@ -227,20 +261,28 @@ class Crew extends Room {
   onDispose() {
     rooms.delete(this.roomId)
   }
+  private advanceTo(now: number) {
+    const g = this.game
+    const elapsed = Math.max(0, now - this.last)
+    this.last = now
+    // Pause the night while the last phone is switching networks.
+    if (g.s.phase === 'WORLD' && !g.s.players.some(p => p.online)) return
+    const target = g.now + elapsed * speed * (g.s.fastMode ? 8 : 1)
+    if (elapsed >= 120 && g.s.phase === 'WORLD') g.street?.rings.beforeFrame(target)
+    while (target > g.now) g.advance(Math.min(target, g.now + 80))
+  }
   tick() {
     const t = Date.now(),
       g = this.game
-    const delta = (t - this.last) * speed * (g.s.fastMode ? 8 : 1)
-    this.last = t
     if (
       t - this.inactive > cfg.roomIdle &&
-      (!this.clients.length || ['RECAP', 'LOBBY'].includes(g.s.phase))
+      (!this.clients.length || !g.s.players.some(p=>p.online) || ['RECAP', 'LOBBY'].includes(g.s.phase))
     ) {
       this.disconnect()
       return
     }
-    const target = g.now + delta
-    while (target > g.now) g.advance(Math.min(target, g.now + 80))
+    this.advanceTo(Math.round(performance.now()))
+    if (g.s.phase === 'WORLD' && !this.clients.length) return
     if(g.s.phase==='LOBBY')this.saves.reset()
     if(g.s.phase==='WORLD'&&g.s.host&&g.s.night){
       const b=this.saves.take(g)
@@ -248,10 +290,14 @@ class Crew extends Room {
         c.send('checkpoint',{...metadata(b),data:seal(b)})
     }
     const current = JSON.stringify(g.s)
-    if (current !== this.previous || t - this.sentAt > (testing ? 60 : 700)) {
+    const changed = current !== this.previous || t - this.sentAt > (testing ? 60 : 700)
+    if (changed) {
       this.previous = current
       this.sentAt = t
-      for (const [k, c] of this.socket) this.sendState(c, k)
+    }
+    for (const [k, c] of this.socket) {
+      const channel = c.ref as { bufferedAmount?: number }
+      if (this.delivery.send(c.sessionId, changed, channel.bufferedAmount)) this.sendState(c, k)
     }
   }
 }
@@ -272,7 +318,13 @@ const gs = new Server({
     app.get('/health', (_, res) => res.json({ ok: true, game: 'stag-day', version: 3, online }))
     if (hosted)
       app.get('/api/has-room/:code', (req, res) => {
-        res.set('Cache-Control', 'no-store').json({ exists: rooms.has(req.params.code) })
+        const room = rooms.get(req.params.code)
+        const pass = req.headers['x-crew-lease']
+        const now = Date.now()
+        const renew = !!room && typeof pass === 'string' && now - lastExtension > 60_000 &&
+          room.activity.active(pass,room.game.s,now)
+        if (renew) lastExtension = now
+        res.set('Cache-Control', 'no-store').json({ exists: !!room, renew })
       })
     // Keep automatic matchmaking off. Only explicitly listed games can be discovered.
     app.get('/api/lobbies', (_, res) => {
@@ -287,7 +339,7 @@ const gs = new Server({
           code,
           host: leader.nick,
           online: s.players.filter((p) => p.online).length,
-          open: playing ? 0 : s.players.filter((p) => !p.nick).length,
+          open: playing ? (betweenEvents(s) ? openCrew(s).length : 0) : s.players.filter((p) => !p.nick).length,
           playing,
         })
       }

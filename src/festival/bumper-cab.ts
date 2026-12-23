@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { box, ball, group, line, ring, tube } from '../art'
-import { boosting, tideStarts, island } from '../../shared/festival/bumper'
+import { boosting, bracing, braceWindow, tideStarts, island } from '../../shared/festival/bumper'
 import {
   rubber,
   steel,
@@ -144,19 +144,25 @@ export class Cockpit {
     const { time: t, w, h, reduced } = f
     const speed = Math.hypot(car.vx, car.vz)
     const burst = boosting(car, t)
+    const guard = bracing(car, t) ? clamp((car.brace! - t) / braceWindow) : 0
+    const lean = reduced ? 0 : Math.sin(guard * Math.PI)
     const surge = burst ? smooth(car.turbo - t, 0, 142) : 0
     const age = clamp(t - (car.hurt ?? -3000), 0, 400)
     const hit = reduced ? 0 : Math.sin(age * 0.036) * (1 - age / 400) ** 2
-    const pitch = !reduced ? hit * 0.031 + surge * 0.021 : 0
+    const pitch = !reduced ? hit * 0.031 + surge * 0.021 - lean * 0.028 : 0
     const bounce = reduced ? 0 : Math.cos(t * 0.023) * clamp(speed / 8) * 0.004
     const narrow = clamp((1.29 - w / h) / 0.8)
     this.shell.position.copy(pos)
     this.shell.position.y += bounce
     this.shell.rotation.y = -yaw
     this.shell.rotation.z = reduced ? 0 : steer * 0.012
-    ;(this.nose.material as T.MeshStandardMaterial).color.setHex(paintOf(id))
+    const paint = this.nose.material as T.MeshStandardMaterial
+    paint.color.setHex(paintOf(id))
+    paint.emissive.setHex(guard ? amber : 0)
+    paint.emissiveIntensity = guard ? 0.22 + guard * 0.24 : 0
     this.number.material.map = this.decals[id]
-    this.tilt.position.y = 0.944 + 0.014 * hit
+    this.tilt.position.y = 0.944 + 0.014 * hit - 0.012 * lean
+    this.tilt.position.z = -0.438 - 0.028 * lean
     this.swivel.rotation.z = -steer * 0.851
     this.shell.updateMatrixWorld(true)
     this.hands.forEach((hand, j) => {
@@ -170,7 +176,7 @@ export class Cockpit {
       sleeve.quaternion.setFromUnitVectors(up, joint.sub(target).normalize())
     })
     this.lamps.forEach((light, j) => (light.visible = car.hp > j))
-    const count = clamp(1 - (car.ready - t) / 3650) * 5
+    const count = (guard || clamp(1 - (car.ready - t) / 3650)) * 5
     this.boostStrip.forEach((light, j) => (light.visible = j < count))
     camera.position
       .set(0, 1.481 + narrow * 0.065 + 0.05 * hit, 0.193 - narrow * 0.038)

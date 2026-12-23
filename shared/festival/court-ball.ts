@@ -2,6 +2,8 @@ import {
   bounceHeight,
   charge,
   clamp,
+  dribbleFront,
+  dribbleSide,
   dribbleStart,
   depth,
   dist,
@@ -10,7 +12,9 @@ import {
   mix,
   offset,
   range,
+  releaseSpot,
   rim,
+  stagger,
   width,
   type Athlete,
   type CourtState,
@@ -43,9 +47,9 @@ export function pocket(p: Athlete, b: Held, t: number) {
   const scale = height(p.i) / 1.84
   return {
     bounce,
-    x: hand * mix(0.35, 0.04, lift) * scale,
+    x: hand * mix(dribbleSide, 0.04, lift) * scale,
     y: mix(mix(0.122, 1.06 * scale, bounce), 1.72 * scale, Math.sqrt(lift)),
-    z: mix(0.36, 0.44, lift) * scale,
+    z: mix(dribbleFront, 0.44, lift) * scale,
   }
 }
 
@@ -62,7 +66,7 @@ export function pass(p: Athlete, q: Athlete, t: number): Pass {
 
 export function attempt(p: Athlete, t: number, error: number): Shot {
   const yaw = face(p)
-  const start = { ...offset(p, yaw, 0, 0.42), y: height(p.i) + 0.265 }
+  const start = { ...releaseSpot(p), y: height(p.i) + 0.265 }
   // Other releases hit the near or far edge of the iron and become live balls.
   const miss = Math.abs(error) > 1
   const bias = -Math.sign(error) * (miss ? 0.208 : 0.061 * Math.abs(error))
@@ -101,6 +105,24 @@ export function loosePoint(d: CourtState, b: Loose, t: number): Vector {
     z: wall(b.start.z + b.vz * run, -0.34, depth(d.size)),
     y,
   }
+}
+
+export const leapHeight = 2.69,
+  leapRange = 1.48,
+  boardDelay = 176
+export function reboundRead(d: CourtState, p: Athlete, t: number) {
+  const b = d.ball
+  if (b.kind !== 'loose') return
+  const earliest = Math.max(b.at + boardDelay, t + 85)
+  const point = loosePoint(d, b, earliest)
+  let at = earliest
+  if (point.y > leapHeight) {
+    const fall = Math.sqrt(b.vy * b.vy + 2 * gravity * (b.start.y - leapHeight))
+    at = b.at + Math.ceil(((b.vy + fall) * 1000) / gravity)
+  }
+  const target = at === earliest ? point : loosePoint(d, b, at)
+  const jump = at - t <= 435 && dist(p, target) <= leapRange && p.ready <= t && !p.locked && !stagger(p, t)
+  return { point: target, jump, at }
 }
 
 export function ballPoint(d: CourtState, t: number): Vector {

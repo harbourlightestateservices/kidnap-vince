@@ -1,3 +1,4 @@
+import { isEvent } from '../shared/city.ts'
 import { active, names, type RoomState } from '../shared/data.ts'
 import type { Game } from './game.ts'
 import type { Raid } from './raid.ts'
@@ -73,15 +74,33 @@ export function readable(b: Bookmark | undefined): b is Bookmark {
     b &&
     b.format === 1 &&
     Number.isFinite(b.now) &&
+    b.now >= 0 &&
+    Number.isFinite(b.seed) &&
+    Array.isArray(b.used) &&
+    b.used.every(Number.isInteger) &&
+    Number.isFinite(b.patrol?.cooldown) &&
+    Number.isFinite(b.patrol?.pressure) &&
+    Number.isFinite(b.patrol?.threshold) &&
+    Number.isFinite(b.watch?.seed) &&
+    Array.isArray(b.watch?.reports) &&
     s?.phase === 'WORLD' &&
     s.full &&
     (w?.step === 'return' || w?.step === 'road') &&
     w.city &&
     [3, 6, 11].includes(w.city.target) &&
-    w.people?.length === 6 &&
+    Array.isArray(w.city.done) &&
+    w.city.done.length <= w.city.target &&
+    new Set(w.city.done).size === w.city.done.length &&
+    w.city.done.every(isEvent) &&
+    Array.isArray(w.city.visited) &&
+    Array.isArray(w.people) &&
+    w.people.length === 6 &&
+    w.people.every(p => Number.isFinite(p?.x) && Number.isFinite(p?.z) && Number.isFinite(p?.yaw)) &&
+    Array.isArray(s.players) &&
     s.players?.length === 6 &&
-    s.players.every((p, i) => p.id === names[i]) &&
-    w.fleet?.length &&
+    s.players.every((p, i) => p?.id === names[i] && Array.isArray(p.gear)) &&
+    Array.isArray(w.fleet) && w.fleet.length &&
+    w.fleet.every(v => Number.isFinite(v?.x) && Number.isFinite(v?.z) && Number.isFinite(v?.yaw)) &&
     s.players.some(active) &&
     !w.raid &&
     !w.hunt &&
@@ -161,11 +180,16 @@ export class Autosave {
       w.step,
       g.s.host,
       w.city.outing,
+      w.city.done.length,
+      g.s.players.map((p, i) => {
+        const q = w.people[i]
+        return [p.caught, p.cash, p.bag?.join('.'), p.gear.length, q.held, q.buzz?.units, q.buzz?.spores].join(':')
+      }).join(','),
       w.city.visited.length,
       w.city.job?.from,
       g.s.interrupts,
     ].join('/')
-    if (this.last === key && g.now - this.at < 20000 && g.now >= this.at) return
+    if (this.last === key && g.now - this.at < 12000 && g.now >= this.at) return
     this.last = key
     this.at = g.now
     return bookmark(g)

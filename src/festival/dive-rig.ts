@@ -162,7 +162,7 @@ export class FlyingCast {
       copy.traverse((o) => {
         if (o instanceof T.Bone) this.bones[o.name.replaceAll('.', '')] = o
         if (o.userData.id != null && wear[o.userData.id]?.slot === 'back') o.visible = false
-        if (o instanceof T.SkinnedMesh) {
+        if (o instanceof T.SkinnedMesh && o.name !== 'Wardrobe') {
           const was = o.geometry.getAttribute('skinWeight')
           freeSleeves(o, true)
           if (was !== o.geometry.getAttribute('skinWeight')) this.reset.push(o)

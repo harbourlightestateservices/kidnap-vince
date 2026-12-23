@@ -136,6 +136,8 @@ function boot(parent: T.Object3D, side: number, color: number, team: number) {
   return bake(ankle)
 }
 export class FlightHands {
+  private brake = 0
+  private previous = -1
   private root: T.Group
   private feet: T.Group[]
   private hands: ReturnType<typeof glove>[]
@@ -164,6 +166,12 @@ export class FlightHands {
     const lean = clamp(player.vx * 0.146, -1, 1)
     const push = clamp(-player.vz * 0.151, -1, 1)
     const hands = smoothstep(v.age, 217, 847)
+    const dt = f.time - this.previous
+    const target = player.braking ? 1 : 0
+    this.brake =
+      f.reduced || dt < 0 || dt > 290 ? target : lerp(this.brake, target, 1 - Math.exp(-dt * 0.018))
+    this.previous = f.time
+    const spreadArms = this.brake * (1 - hands)
     const cabin = 1 - smoothstep(v.exit, 185, 898)
     this.root.quaternion.copy(camera.quaternion)
     this.root.position.copy(camera.position)
@@ -189,7 +197,14 @@ export class FlightHands {
       const flight = 0.043 * wind + 0.087 * lean * side
       const step = f.reduced ? 0 : side * sin(0.015 * v.exit) * sin(PI * clamp(v.exit / 711, 0, 1))
       const x =
-        0.708 + 0.085 * cabin - 0.117 * roll - 0.481 * reach - 0.036 * hands + flight * 0.39 - 0.073 * step
+        0.708 +
+        0.085 * cabin -
+        0.117 * roll -
+        0.481 * reach -
+        0.036 * hands +
+        flight * 0.39 -
+        0.073 * step +
+        0.091 * spreadArms
       const y =
         -0.591 -
         0.151 * cabin +
@@ -198,6 +213,7 @@ export class FlightHands {
         0.137 * lean * side +
         0.15 * roll -
         0.192 * reach +
+        0.168 * spreadArms +
         0.374 * hands -
         0.19 * v.flare +
         0.156 * step +
@@ -206,13 +222,13 @@ export class FlightHands {
       wrist.position.set(side * x * width * depth, y * half * depth, -depth)
       wrist.scale.setScalar(size)
       wrist.rotation.set(
-        lerp(-0.762 + 0.081 * wind - 0.123 * cabin + 0.216 * step, -0.153, hands),
+        lerp(-0.762 + 0.081 * wind - 0.123 * cabin + 0.216 * step + 0.32 * spreadArms, -0.153, hands),
         -side * (0.14 + 0.078 * wind + 0.319 * roll),
         side * (0.321 + 0.097 * cabin - 0.328 * hands + 0.076 * wind),
         'ZXY',
       )
       fingers.forEach((finger, j) => {
-        const spread = (j - 1.5) * (0.154 + 0.04 * wind) * (1 - hands)
+        const spread = (j - 1.5) * (0.154 + 0.04 * wind + 0.079 * spreadArms) * (1 - hands)
         finger.rotation.set(-fold * (0.84 + 0.074 * j) - 0.043 * j, 0, -side * spread, 'ZXY')
       })
       thumb.rotation.set(-0.18 - 0.55 * hands, side * 0.29, -side * (-0.85 + 0.603 * hands))

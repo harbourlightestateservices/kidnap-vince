@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { castDistance, laserSolo, tagDrone } from '../shared/activities'
+import { school } from '../shared/charter'
 import { active, type RoomState } from '../shared/data'
 import { clamp, eye, pi, stopX, visible, type Driver, type World } from '../shared/sim'
 import { castFrame, castPoint, splashMs } from './activityMotion'
@@ -268,6 +269,7 @@ export class CharterShow {
   private ripples: T.Group
   private spray: T.Group
   private shadow: T.Group
+  private shoal: T.Group
   private marker: T.Group
   private tip = new T.Vector3()
   private end = new T.Vector3()
@@ -312,6 +314,16 @@ export class CharterShow {
     this.shadow = group(root)
     ball(this.shadow, 0x0c3950, 0, 0, 0, 0.62, 0.029, 0.16)
     ball(this.shadow, 0x0c3950, -0.62, 0, 0, 0.116, 0.018, 0.19)
+    this.shoal = group(root)
+    for (let j = 0; j < 4; j++) {
+      const a = j * 1.61
+      const ripple = group(this.shoal, Math.sin(a) * 0.66, 0, Math.cos(a) * 0.67)
+      const minnow = this.shadow.clone()
+      ripple.add(minnow)
+      minnow.scale.setScalar(0.64 - 0.046 * j)
+      ring(ripple, 0x93efe9, 0, 0.022, 0, 0.43, 0.021).rotation.x = pi / 2
+      ring(ripple, 0xe7ffff, 0.15, 0.027, 0, 0.212, 0.023).rotation.x = pi / 2
+    }
   }
 
   private preview(p: Driver, aim: Pick<Driver, 'pitch' | 'yaw'>) {
@@ -374,11 +386,12 @@ export class CharterShow {
     hand: T.Group,
     rod: ReturnType<typeof makeRod>,
     reduced: boolean,
+    seconds: number,
   ) {
     this.root.visible = true
     const cast = castFrame(p, now)
     const swing = reduced ? 0 : cast.swing
-    hand.rotation.set(swing, 0, swing * 0.26)
+    hand.rotation.set(swing, -(p.line?.rod ?? 0), swing * 0.26)
     hand.position.set(Math.min(0.23, camera.aspect * 0.261), -0.225 + swing * 0.14, -0.496)
     rod.crank.rotation.x = reduced ? 0 : cast.crank
     rod.mid.rotation.x = reduced ? 0 : -cast.bend * 1.06
@@ -387,6 +400,18 @@ export class CharterShow {
 
     const landed = !p.work && p.tag.startsWith('Landed') && now < p.until + 540
     const guide = !p.work && p.until <= now && -Math.cos(aim.yaw) >= 0.52
+    this.shoal.visible = guide
+    if (guide) {
+      const q = school(seconds)
+      this.shoal.position.set(p.x + Math.sin(q.yaw) * q.range, 0.11, p.z - Math.cos(q.yaw) * q.range)
+      this.shoal.rotation.y = reduced ? 0 : 0.18 * Math.sin(seconds * 1.42)
+      this.shoal.children.forEach((ripple, j) => {
+        const phase = seconds * 2.52 + j * 1.86
+        ripple.children[0].position.x = reduced ? 0 : Math.sin(phase) * 0.21
+        ripple.children[0].rotation.y = reduced ? 0 : Math.cos(phase) * 0.6
+        ripple.children[1].scale.setScalar(reduced ? 1 : 1 + 0.32 * Math.sin(phase))
+      })
+    }
     this.marker.visible = this.trajectory.visible = this.arc.mesh.visible = guide
     this.line.mesh.visible = this.float.visible = !!p.work
     this.ripples.visible = this.spray.visible = this.shadow.visible = false

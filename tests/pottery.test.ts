@@ -52,6 +52,59 @@ function studio(seed = 7) {
 }
 
 describe('Kiln It • the wheel', () => {
+  it('takes pressure off before reversing a hard squeeze and settles to a stop without drifting', () => {
+    const { a, p, tick, target } = studio()
+    const push = -Math.sign(target() - 50)
+    a.pad.steer = push
+    tick(175, 25)
+    const rim = p.r[0]
+    a.pad.steer = -push
+    tick(25, 25)
+    expect((p.r[0] - rim) * push).toBeGreaterThan(0)
+    tick(135, 15)
+    expect((p.r[0] - rim) * push).toBeLessThan(0)
+    a.pad.steer = 0
+    tick(230)
+    const rest = p.r[0]
+    tick(700)
+    expect(p.r[0]).toBe(rest)
+  })
+  it('carries centred work into the next pull and gives a better stamp window than rough work', () => {
+    const smooth = studio(),
+      rough = studio()
+    for (let k = 0; k < 3; k++) {
+      smooth.pull()
+      const wide = rough.target()
+      rough.pull(wide - Math.sign(wide - 50) * 7)
+      if (k === 1) {
+        smooth.tick(100)
+        rough.tick(100)
+        expect(Math.abs(smooth.p.r[1] - 50)).toBeGreaterThan(Math.abs(rough.p.r[1] - 50))
+      }
+      smooth.tick(990)
+      rough.tick(990)
+      expect(rough.p.band).toBe(k + 1)
+    }
+    expect(smooth.p.quality).toBeGreaterThan(rough.p.quality)
+    expect(stampWindow(smooth.p)).toBeGreaterThan(stampWindow(rough.p))
+    smooth.onMark()
+    smooth.tick(showTime + 100)
+    expect(stampWindow(smooth.p)).toBeLessThan(0.54)
+  })
+  it('releases pressure on cancellation, ignores stale releases and detaches the profile in snapshots', () => {
+    const { d, p, pull, tick, command } = studio()
+    pull()
+    tick(50)
+    command('lift:0:2')
+    expect(p.aim).not.toBe(-1)
+    command('lift:0:0')
+    expect(p.aim).toBe(-1)
+    tick(800)
+    expect(p.band).toBe(0)
+    const snapshot = pottery.view!(d, 1)
+    snapshot.crew[0].r[0] = 100
+    expect(p.r[0]).not.toBe(100)
+  })
   it('gives everyone the same shuffled set of 13 sculptures before repeating', () => {
     const starts = new Set<string>()
     for (let seed = 40; seed < 440; seed += 7) {
@@ -331,6 +384,12 @@ describe('Kiln It • client', () => {
     pointer('down', l.bar.x + 15, l.bar.y + 25)
     pointer('cancel', l.bar.x + 15, l.bar.y + 25)
     expect(steering).toEqual([-1, 0])
+    pointer('down', l.bar.x + 15, l.bar.y + 25)
+    view.cancelInputs?.(f)
+    expect(steering).toEqual([-1, 0, -1, 0])
+    pointer('down', l.cx, y)
+    pointer('cancel', l.cx, y)
+    expect(server.at(-1)).toBe('lift:0:0')
     p.band = 3
     f.time += 500
     view.key!(f, 'Space', true)
@@ -359,6 +418,25 @@ describe('Kiln It • client', () => {
         if (!Array.isArray(mesh.material)) mesh.material.dispose()
       }
     }
+    clay.dispose()
+  })
+  it('displaces wet clay either side of a pull without moving the foot or the guide', () => {
+    const clay = new Clay(true)
+    const q = pieceAt(773, 0)
+    const shape: [number, number, number] = [42, 71, 64]
+    const sample = (force: number) => {
+      clay.update(q, shape, 0, 1, force)
+      const a = clay.geo.getAttribute('position')
+      return [2, 24, 31, 38].map((row) => a.getZ(row * 48))
+    }
+    const still = sample(0),
+      pinch = sample(-1),
+      pull = sample(1)
+    expect(pinch[0]).toBeCloseTo(still[0], 4)
+    expect(pinch[1]).toBeGreaterThan(still[1] + 0.009)
+    expect(pull[3]).toBeLessThan(still[3] - 0.009)
+    expect(Math.abs(pull[2] - still[2])).toBeLessThan(0.004)
+    expect(sample(0)).toEqual(still)
     clay.dispose()
   })
 })

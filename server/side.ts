@@ -247,6 +247,10 @@ export class SideTrips {
       }
       return true
     }
+    // Recovery, including a pill kept in hand, remains available during a visit.
+    // Other items cannot affect the street from inside a side competition.
+    if (cmd === 'item' && (w.people[i].held === 35 || w.people[i].held === 32)) return false
+    if (/^bag:[0-3]:(32|35)$/.test(cmd)) return false
     if (a) {
       if (cmd === 'visit:quit') {
         this.quit(i)
@@ -273,7 +277,7 @@ export class SideTrips {
       return true
     }
     if (v.result || !cmd) return true
-    if (cmd.startsWith('bag:') || cmd.startsWith('share:') || cmd.startsWith('stow:')) return false
+    if (cmd === 'item' || cmd.startsWith('bag:') || cmd.startsWith('share:') || cmd.startsWith('stow:')) return false
     if (cmd.startsWith('visit:join:')) {
       const a = c.sessions?.find(
         (q) => q.id === Number(cmd.slice(11)) && q.place === v.place && q.stage === 'waiting',
