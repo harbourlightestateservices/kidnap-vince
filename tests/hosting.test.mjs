@@ -13,11 +13,14 @@ const sdk = createRequire(new URL('../cloud/api/session.js', import.meta.url))
   .replaceAll('\\', '/')
 vi.doMock(sdk, () => ({
   Sandbox: {
-    list: async ({ limit }) => {
+    list: async ({ limit, namePrefix, sortBy, cursor }) => {
       // Enforce the same page limit as the hosted discovery service.
       if (limit > 50) throw Error('Invalid request: limit should be <= 50')
+      if (namePrefix && sortBy !== 'name') throw Error('Invalid request: sort by name for prefix')
+      const offset = Number(cursor || 0)
       return {
-        sandboxes: boxes.slice(0, limit).map((b) => ({ name: b.name, status: 'running', createdAt: b.createdAt.getTime() })),
+        pagination: { next: offset + limit < boxes.length ? String(offset + limit) : null },
+        sandboxes: boxes.slice(offset, offset + limit).map((b) => ({ name: b.name, status: 'running', createdAt: b.createdAt.getTime() })),
       }
     },
     get: async ({ name }) => boxes.find((b) => b.name === name),
@@ -85,6 +88,11 @@ it('keeps a long match discoverable for a guest who reconnects after an hour', a
   const result = await visit()
   expect(result.code).toBe(200)
   expect(result.body).toMatchObject({ endpoint: box.domain(), remainingMs: 29 * minute })
+})
+it('finds a live invitation past a whole page of unrelated servers', async () => {
+  for (let n = 0; n < 51; n++) machine(n, 30, false).name = 'vince-preview-' + n
+  const box = machine(85, 16)
+  expect((await visit()).body.endpoint).toBe(box.domain())
 })
 it('only extends the matching active server, then leaves time alone for repeated requests', async () => {
   const idle = machine(35, 10, false),

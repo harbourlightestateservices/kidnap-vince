@@ -86,11 +86,23 @@ async function openServer() {
   throw Error('Room service failed to start')
 }
 async function running() {
-  // The SDK lists stopped sandboxes too. Only query active room servers.
-  const { sandboxes } = await Sandbox.list({ namePrefix: prefix, sortBy: 'createdAt', sortOrder: 'desc', limit: 50 })
-  return sandboxes.filter(
-    (s) => s.status === 'running' && s.name.startsWith(prefix) && Date.now() - s.createdAt < maximum + 60_000,
-  )
+  // The service only supports namePrefix with alphabetical ordering. Walk
+  // newest-first instead, stopping as soon as even an extended game has expired.
+  const active = []
+  const cutoff = Date.now() - maximum - 60_000
+  let cursor
+  do {
+    const { sandboxes, pagination } = await Sandbox.list({
+      sortBy: 'createdAt', sortOrder: 'desc', limit: 50, cursor,
+    })
+    for (const s of sandboxes) {
+      if (s.createdAt <= cutoff) return active
+      if (s.status === 'running' && s.name.startsWith(prefix)) active.push(s)
+    }
+    if (!sandboxes.length || cursor === pagination?.next) break
+    cursor = pagination?.next
+  } while (cursor)
+  return active
 }
 async function matchRoom(box, code, lease) {
   const info = roomInfo(box)
