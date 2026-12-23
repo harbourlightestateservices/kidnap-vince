@@ -521,3 +521,36 @@ it('gives remote skaters a detached view of the current line and buffered input'
   expect(p.past).toEqual([])
   expect(p.buffer?.nose).toBe(false)
 })
+
+// Compare simple held/repeated inputs with a rider deliberately mixing lines.
+function repeated(spot: number, keys: string[], hold = false) {
+  const { act, run, a, p } = park(spot, 40)
+  a.pad.go = 1
+  a.pad.hold = hold
+  for (let j = 0; j < 87; j++) {
+    if (keys.length) act('pop:' + keys[j % keys.length])
+    run(1280)
+  }
+  return p
+}
+it('cannot pass by holding grab in the pipe and repeating Ollie all night', () => {
+  const p = repeated(3, ['pop'], true)
+  expect(p.points).toBeLessThan(1800)
+})
+it('asks for more than alternating the same two flat flips to take gold', () => {
+  const p = repeated(0, ['kick', 'heel'])
+  expect(p.points).toBeLessThan(2500)
+  expect(repeated(3, ['kick', 'heel', 'shove', 'front', 'pop', 'varial']).points).toBeGreaterThan(3750)
+})
+it('keeps a stationary player from banking an infinite line of flat tricks', () => {
+  const { run, act, p, a } = park()
+  Object.assign(p, { x: 10, z: 60, speed: 0, y: 0 })
+  a.pad.go = 0
+  for (let j = 0; j < 60; j++) {
+    act('pop:' + ['pop', 'front', 'shove', 'kick', 'heel'][j % 5])
+    run(780)
+  }
+  expect(p.speed).toBeLessThan(1)
+  expect(p.best).toBeLessThanOrEqual(1)
+  expect(p.points).toBeLessThan(300)
+})

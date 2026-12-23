@@ -3,6 +3,7 @@ import {
   boardNames,
   boardRating,
   choices,
+  columns,
   deal,
   drop,
   gain,
@@ -155,11 +156,16 @@ function stackValue(b: Stack, k: number, i: number, rival: number, reply: boolea
   const weight = [0.33, 0.41, 0.44][skill]
   const value = plan.points + (plan.block - plan.feed) * weight - Math.abs(k - 2.5) * 0.045
   if (!reply) return value
+  // Cap a growing vertical run before the same column pays out again.
+  // A diagonal, a higher-value finish or a missed read can still beat it.
+  const slot = plan.cells[0]
+  const tower = b.slots[slot + columns] === rival && b.slots[slot + columns * 2] === rival
+  const danger = tower ? [1.25, 3.25, 3.55][skill] : 0
   let best = 0
-  for (let j = 0; j < 6; j++) {
+  for (let j = 0; j < columns; j++) {
     if (drop(plan.after, j) >= 0) best = Math.max(best, stackValue(plan.after, j, rival, i, false, skill))
   }
-  return value - [0.74, 0.84, 0.86][skill] * best
+  return value + danger - [0.74, 0.84, 0.86][skill] * best
 }
 
 function choose(d: Tabletop, m: Match) {
@@ -173,8 +179,9 @@ function choose(d: Tabletop, m: Match) {
   // memorised opening doesn't decide the entire match.
   const miss = (stack ? [0.36, 0.19, 0.12] : [0.43, 0.19, 0.035])[skill]
   const spread = (stack ? [2.2, 1.02, 0.66] : [2.4, 1.15, 0.23])[skill]
-  if (m.random() < miss) return pick(options, m)
   const rival = d.order[(d.order.indexOf(i) + 1) % d.order.length]
+  const threat = b.kind === 'Star Stack' && options.some((k) => gain(b, k, rival).lines > 0)
+  if (m.random() < miss * (threat ? [0.79, 0.31, 0.16][skill] : 1)) return pick(options, m)
   function evaluate(k: number) {
     switch (b.kind) {
       case 'Pearl Cove': {

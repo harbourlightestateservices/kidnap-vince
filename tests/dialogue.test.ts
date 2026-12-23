@@ -85,6 +85,10 @@ for (const [width, height] of [
     }
     for (let f = 0; f < 40; f++) watch(framing)
     check()
+    // A post midway to their face must disappear in the close-up.
+    const post = new Vector3(framing.x, framing.eye, framing.z).lerp(cam.position, 0.57)
+    expect(post.project(cam).z).toBeLessThan(-1)
+    expect(new Vector3(framing.x, framing.eye, framing.z).project(cam).z).toBeGreaterThan(-1)
     const wide = cam.fov
     framing.story = true
     for (let f = 0; f < 35; f++) watch(framing)
@@ -93,10 +97,12 @@ for (const [width, height] of [
     watch(undefined)
     expect(cam.fov).toBeLessThan(79)
     for (let f = 0; f < 20; f++) watch(undefined)
+    expect(cam.near).toBeCloseTo(0.027, 4)
     expect(cam.fov).toBeCloseTo(80, 3)
     watch(framing, true)
     check()
     watch(undefined, true)
+    expect(cam.near).toBeCloseTo(0.027, 4)
     expect(cam.fov).toBe(80)
   })
 }

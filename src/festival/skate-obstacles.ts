@@ -124,7 +124,8 @@ export function block(
 ) {
   const z = -(start + end) * 0.5,
     len = end - start
-  box(g, graphite, x, h / 2, z, w, h, len)
+  // Recess the core under the coloured cap. Coplanar faces flickered on the drop-in.
+  box(g, graphite, x, (h - 0.043) / 2, z, w, h - 0.043, len)
   box(g, color, x, h * 0.479, z, w + 0.022, h * 0.642, len + 0.022)
   box(g, lip, x, h - 0.035, z, w + 0.061, 0.07, len + 0.077)
   for (const s of [-1, 1]) {

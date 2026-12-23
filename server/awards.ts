@@ -102,7 +102,9 @@ export function settle(t: Street, k: number, f: Festival, rows: Standing[]) {
           reduceVisibility(s, i, prize === 'Clear visibility' ? 0 : 0.5)
           const reduced = normalVisibility(s, i)
           const amountLabel = prize === 'Half visibility' ? 'Half visibility' : 'Visibility'
-          perks.push(amountLabel + (wasVisible ? ' ' + wasVisible + ' → ' + reduced : ' already at 0'))
+          perks.push(
+            wasVisible ? amountLabel + ' ' + wasVisible + ' → ' + reduced : 'Visibility already at 0',
+          )
         }
       }
       if (passed || top) {

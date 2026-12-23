@@ -203,3 +203,28 @@ describe('Independent climbing rounds', () => {
     expect(p.misses).toBe(1)
   })
 })
+
+it('keeps a steady clear possible while making the steep pitches worth timing', () => {
+  const { p, d, m, act, standings } = fixture(61)
+  const times: number[] = []
+  for (let n = 0; n < 48; n++) {
+    if (n === 30) expect(standings()[0].score).toBe(60)
+    m.elapsed = p.wait + 220
+    act('hold:' + climbingRoute(d.seed, p.height).steady)
+    times.push(p.wait - m.elapsed)
+    if (m.elapsed >= m.duration) break
+  }
+  expect(standings()[0].score).toBeGreaterThanOrEqual(60)
+  expect(standings()[0].score).toBeLessThan(90)
+  expect(times[13]).toBeGreaterThan(times[2] + 220)
+})
+it('makes repeating A S D unreliable when those taps include loose holds', () => {
+  const grades = Array.from({ length: 40 }, (_, id) => {
+    const { m, step, act, standings } = fixture(61, 1, (21 + id) * 928673)
+    const cadence = [160, 180, 200, 240, 317][id % 5]
+    while (!step(cadence)) act('hold:' + ((m.elapsed / cadence) % 3))
+    return standings()[0].score
+  })
+  expect(grades.filter((score) => score >= 60).length).toBeLessThan(10)
+  expect(Math.max(...grades)).toBeLessThan(90)
+})

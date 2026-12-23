@@ -233,6 +233,8 @@ export class PhoneView {
         ? 'Going home with ' + wife
         : done
           ? wife + ' is happy'
+          : c.paused
+            ? wife + ' · Paused'
           : visiting
             ? wife + ' found you'
             : wife + ' is coming'

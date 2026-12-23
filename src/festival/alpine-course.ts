@@ -1,3 +1,4 @@
+import { speedboat, hitch } from './wakeboat'
 import * as T from 'three'
 import {
   altitude,
@@ -9,7 +10,8 @@ import {
   heading,
   jumps,
   marker,
-  ramp,
+  deckSurface,
+  towDistance,
   lipHeight,
   park,
   snow,
@@ -61,7 +63,7 @@ function pad(kit: ModelKit, root: T.Object3D, r: Run, m: Marker, tex: T.Texture)
     for (let i = 0; i < pos.count; i++) {
       const x = m.x + (uv.getX(i) * 2 - 1) * m.radius
       const s = m.s - (1 - uv.getY(i)) * length
-      const y = surface(r, s, x, t) + ramp(r, m, s, x) + 0.085
+      const y = deckSurface(r, m, s, x, t) + (r.stop === 54 ? 0.008 : 0.085)
       pos.setXYZ(i, bend(r, s) + x, y, -s)
     }
     pos.needsUpdate = true
@@ -275,26 +277,37 @@ function gondola(kit: ModelKit, scene: T.Scene, r: Run) {
   }
 }
 
-function speedboat(kit: ModelKit, scene: T.Scene) {
-  const boat = group(scene)
-  box(boat, ink, 0, 0.388, 0, 2.832, 0.924, 5.488, 1)
-  box(boat, coral, 0, 0.599, 0, 2.872, 0.51, 5.61, 1)
-  box(boat, cream, 0, 0.823, 0, 2.94, 0.394, 5.61, 1)
-  box(boat, 0x7e2f31, 0, 1.184, -0.91, 2.275, 0.42, 2.342)
-  box(boat, 0x2d7087, 0, 1.515, -1.18, 2.488, 0.786, 0.143).rotation.x = 0.37
-  box(boat, ink, 0, 0.461, 2.892, 1.339, 1.295, 0.865, 1)
-  box(boat, cream, 0, 0.592, 2.905, 1.349, 0.138, 0.887)
-  for (const sign of [-1, 1]) {
-    line(boat, ink, [sign * 1.298, 0.852, 1.66], [sign * 0.776, 2.757, 0.274], 0.083)
-    line(boat, ink, [sign * 1.298, 0.852, -0.433], [sign * 0.776, 2.757, 0.274], 0.083)
-    box(boat, ice, sign * 0.572, 1.39, 0.51, 0.744, 0.798, 0.54, 1)
-    ball(boat, 0x672a29, sign * 0.584, 1.98, 0.18, 0.27, 0.31, 0.246)
-    ball(boat, sunny, sign * 0.584, 2.141, 0.18, 0.284, 0.188, 0.249)
-    box(boat, sign > 0 ? mint : coral, sign * 1.23, 1.01, 2.54, 0.334, 0.197, 0.477)
+// A single moving batch covers only the visible stretch of the channel.
+function channel(kit: ModelKit, scene: T.Scene, r: Run) {
+  const source = new T.Group()
+  tube(source, ink, 0, 0.036, 0, 0.231, 0.126)
+  tube(source, coral, 0, 0.244, 0, 0.227, 0.57, 0.55)
+  tube(source, cream, 0, 0.281, 0, 0.193, 0.164, 0.83)
+  const shape = kit.pack(source).children[0] as T.Mesh
+  const floats = kit.keep(new T.InstancedMesh(shape.geometry, shape.material, 54))
+  floats.name = 'channel-floats'
+  floats.frustumCulled = false
+  floats.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  scene.add(floats)
+  const pin = new T.Object3D()
+  return (progress: number, t: number) => {
+    let count = 0
+    const start = Math.max(0, Math.floor((progress - 13) / 7) * 7)
+    const end = Math.min(r.length, progress + 157)
+    for (let s = start; s < end; s += 7) {
+      for (const sign of [-1, 1]) {
+        const x = sign * (r.edge + 0.41)
+        const trail = progress + towDistance - s
+        const height = surface(r, s, x, t, trail)
+        pin.position.set(bend(r, s) + x, height, -s)
+        pin.rotation.set(0.079 * sin(t * 2.44 + s), 0, 0.44 * bank(r, s, x, t) + 0.057 * sin(3.4 * t + x + s))
+        pin.updateMatrix()
+        floats.setMatrixAt(count++, pin.matrix)
+      }
+    }
+    floats.count = count
+    floats.instanceMatrix.needsUpdate = true
   }
-  box(boat, coral, 0, 2.762, 0.263, 2.674, 0.229, 2.2, 1)
-  box(boat, cream, 0, 2.624, 0.235, 2.651, 0.098, 2.14)
-  return kit.pack(boat)
 }
 
 export class Course {
@@ -389,8 +402,8 @@ export class Course {
         box(lip, cream, 0, 0.635, 0, m.radius * 2.05, 0.21, 0.133)
         kit.pack(lip)
         this.updates.push((_s, t) => {
-          lip.position.copy(track(r, m.s, m.x, r.stop === 54 ? 0.486 : 0.811, t))
-          lip.rotation.z = bank(r, m.s, m.x, t)
+          lip.position.set(bend(r, m.s) + m.x, deckSurface(r, m, m.s, m.x, t) - 0.792, -m.s)
+          lip.rotation.y = -heading(r, m.s)
         })
       }
       this.updates.push((s, t, riderX, riderY) => {
@@ -401,20 +414,7 @@ export class Course {
         }
       })
     }
-    if (water(r)) {
-      const floats = group(scene)
-      for (let j = 0; j < r.length / 7; j++) {
-        const s = j * 7
-        for (const side of [-1, 1]) {
-          const x = side * (r.edge + 0.41)
-          const y = surface(r, s, x, 0)
-          const p = group(floats, bend(r, s) + x, y, -s)
-          tube(p, coral, 0, 0.244, 0, 0.227, 0.57, 0.55)
-          tube(p, cream, 0, 0.281, 0, 0.193, 0.164, 0.83)
-        }
-      }
-      kit.pack(floats)
-    }
+    if (water(r)) this.updates.push(channel(kit, scene, r))
   }
   liftAt(time: number) {
     return this.lift?.(time)
@@ -423,10 +423,10 @@ export class Course {
     for (const update of this.updates) update(s, t, riderX, riderY)
     if (this.boat && this.tow) {
       const r = this.r
-      place(this.boat, r, s + 17.3, 0, 0.078, t)
+      place(this.boat, r, s + towDistance, 0, 0.028, t)
       this.boat.rotation.z = sin(t * 2.76) * 0.057
-      this.boat.rotation.x = grade(r, s + 17.3, 0, t) * 0.418
-      const tow = this.boat.position.clone().add(new T.Vector3(0, 2.653, 1.37))
+      this.boat.rotation.x = 0.022 + grade(r, s + towDistance, 0, t) * 0.418
+      const tow = this.boat.localToWorld(new T.Vector3(...hitch))
       const a = new T.Vector3()
       for (let j = 0; j < 13; j++) {
         a.lerpVectors(handle, tow, j / 12)

@@ -17,6 +17,8 @@ async function connect(code?: string, key?: string) {
     m.now = u.now
   })
   r.onMessage('pong', () => {})
+  r.onMessage('checkpoint', () => {})
+  r.onMessage('lease', () => {})
   m.send = (type: string, value?: any) => r.send('act', { type, value, epoch: m.s?.epoch, at: m.now })
   await until(() => m.s && m.token)
   return m
@@ -50,10 +52,12 @@ page.on('pageerror', (e) => {
 const a = await connect()
 await page.goto(endpoint + '/?room=' + a.r.roomId)
 await page.waitForFunction(() => document.body.dataset.models === '6')
+const night = 6
+a.send('option', { night })
 a.send('option', 'full')
 a.send('option', 'quick')
 a.send('ready')
-await until(() => a.s.full && a.s.quick && a.s.players[0].ready)
+await until(() => a.s.full && a.s.quick && a.s.night === night && a.s.players[0].ready)
 a.send('start')
 await until(() => a.s.phase === 'WORLD')
 let seq = 0,
@@ -125,7 +129,9 @@ try {
     await delay(128)
   }
   assert.equal(a.s.phase, 'RECAP')
-  assert.equal(a.s.players[0].gear.length, 5)
+  assert.equal(a.s.players[0].gear.length, night)
+  assert.equal(a.s.players[0].history.length, night)
+  assert.equal(new Set(a.s.world.city.done).size, night)
   assert.deepEqual(errors, [])
   console.log('Finished route', a.s.group, a.s.players[0].history, Array.from(grabbed))
 } finally {

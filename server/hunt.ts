@@ -41,7 +41,7 @@ export class Hunt {
     const order = [0, 1, 2, 3, 4].sort((a, b) => Number(s.players[b].online) - Number(s.players[a].online))
     const slotOrder = order.map((_, i) => i).sort((a, b) => (a % capacity[s.ride]) - (b % capacity[s.ride]))
     order.forEach((i, n) => Object.assign(w.people[i], { seat: slotOrder[n], yaw: 0, pitch: -0.13 }))
-    Object.assign(groom, rendezvous, { yaw: Math.PI * 0.7, pitch: -0.09, seat: -1 })
+    Object.assign(groom, rendezvous, { yaw: toward(rendezvous, bays[0]), pitch: -0.09, seat: -1 })
     fleet.forEach((v, k) => {
       if (boarder(w, k * capacity[s.ride]) < 0) {
         h.parked[k] = true
@@ -138,11 +138,11 @@ export class Hunt {
       if (!k && w.takeover) continue
       const pad = t.pads[i],
         bot = !s.players[i].online
-      const u = now - pad.time < 410 ? { ...pad } : { ...pad, go: 0, steer: 0, brake: true,hold:false }
+      const u = now - pad.time < 410 ? { ...pad } : { ...pad, go: 0, steer: 0, brake: true, hold: false }
       if (bot || u.hold) {
         const a = huntAim(v)
         const diff = angle(toward(v, a) - v.yaw)
-        if(!bot&&w.city&&u.hold&&!u.brake&&u.go===0&&Math.abs(u.steer)<.1)u.go=.79
+        if (!bot && w.city && u.hold && !u.brake && u.go === 0 && Math.abs(u.steer) < 0.1) u.go = 0.79
         if (bot || Math.abs(u.steer) < 0.1) u.steer = clamp(diff * 2.5, -1, 1)
         if (!bot && !u.brake && u.go > 0 && v.x < 21) {
           u.go = Math.min(u.go, 0.46)

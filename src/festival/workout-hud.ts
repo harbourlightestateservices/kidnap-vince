@@ -7,6 +7,7 @@ import {
   fullDrive,
   load,
   planNames,
+  liftSide,
   rowRest,
   score,
   sets,
@@ -78,18 +79,18 @@ export function instruction(s: Station, touch: boolean): [string, string] {
   switch (s.type) {
     case 'box':
       return [
-        'Follow the moves from left to right.',
+        'Follow the strip. A miss resets this combo.',
         touch ? 'Tap Jab, Duck or Cross.' : 'A to jab, S to duck, D to cross.',
       ]
     case 'bench':
       return [
         touch ? 'Hold a side to lift. Slide to switch.' : 'Hold A or D to lift. Switch sides.',
-        'Push the lower end to keep it level.',
+        'Lift the low side. The load shifts each rep.',
       ]
     case 'row':
       return [
         touch ? 'Hold the screen to pull.' : 'Hold Space or click and hold to pull.',
-        'Release in green. Aim for gold for 15 m.',
+        'Watch for short and long pulls. Gold earns 15 m.',
       ]
     case 'wall':
       return [
@@ -214,7 +215,7 @@ function boxControls(f: GymFrame, s: Boxer, t: number, top: number, points: numb
   const { compact, button, base, gap, bottom } = hudLayout(w, h)
   const age = t - s.at,
     cue = s.cue[s.step],
-    wrong = s.move && !s.ok && age < 435
+    wrong = s.move && !s.ok && t < s.ready
   const success = s.ok && s.step === 0 && age < 465
   const ch = compact ? 33 : 46,
     cw = min(compact ? 88 : 108, (w - gap * 2) / s.cue.length)
@@ -250,7 +251,7 @@ function boxControls(f: GymFrame, s: Boxer, t: number, top: number, points: numb
     if (success && !f.reduced) sparkle(c, w / 2, h * 0.482, age, min(h, w) * 0.34, 460)
     badge(
       c,
-      success ? gymResult('combo', points) : 'Try ' + control[cue],
+      success ? gymResult('combo', points) : 'Reset · ' + control[cue],
       w / 2,
       bottom - 24,
       155,
@@ -272,7 +273,7 @@ function benchControls(f: GymFrame, s: Bench, t: number, points: number) {
   const { ctx: c, w, h } = f
   const { compact, narrow, button, base, gap, bottom } = hudLayout(w, h)
   const reset = t - s.at < benchRest,
-    low = s.lean > 0.135 ? -1 : s.lean < -0.135 ? 1 : 0
+    low = liftSide(s, f.event.data.set, t)
   const bw = min(222, w * 0.5 - 1.5 * gap)
   for (const side of [-1, 1]) {
     const x = side === -1 ? gap + bw / 2 : w - gap - bw / 2
@@ -284,7 +285,7 @@ function benchControls(f: GymFrame, s: Bench, t: number, points: number) {
       button,
       side < 0 ? 'LEFT' : 'RIGHT',
       f.touch ? 'Hold to lift' : 'Hold ' + (side < 0 ? 'A' : 'D'),
-      reset ? deep : low === side ? aqua : low ? deep : gold,
+      reset ? deep : low === side ? aqua : deep,
       s.push === side,
     )
   }
@@ -300,11 +301,9 @@ function benchControls(f: GymFrame, s: Bench, t: number, points: number) {
       ? low < 0
         ? '← Level for lockout'
         : 'Level for lockout →'
-      : low
-        ? low < 0
-          ? '← Lift left'
-          : 'Lift right →'
-        : 'Hold either side to lift'
+      : low < 0
+        ? '← Lift left'
+        : 'Lift right →'
   const color = reset && !s.slip ? gold : reset || abs(s.lean) > 0.747 ? warn : aqua
   const bh = compact ? 49 : 69
   panel(c, x, y, scale, bh, glass, 13)
@@ -332,10 +331,11 @@ function rowControls(f: GymFrame, s: Rower, t: number, input?: GymInput) {
   const stuck = input?.pulling && !active && s.drive === fullDrive
   const perfect = active && abs(t - s.held - s.target) <= 0.45 * s.window
   const color = stuck || late ? warn : back && !queued ? deep : perfect ? gold : good || queued ? aqua : gold
+  const stroke = s.target < 900 ? 'SHORT' : 'LONG'
   const title = stuck
     ? 'LET GO'
     : queued
-      ? 'HOLD THROUGH RETURN'
+      ? 'NEXT · ' + stroke + ' PULL'
       : back
         ? 'RETURNING'
         : active
@@ -343,14 +343,14 @@ function rowControls(f: GymFrame, s: Rower, t: number, input?: GymInput) {
             ? 'LET GO'
             : good
               ? 'RELEASE!'
-              : 'PULL…'
-          : 'HOLD TO PULL'
+              : stroke + ' PULL…'
+          : 'HOLD · ' + stroke + ' PULL'
   const hint = stuck
     ? 'Release to reset'
     : queued
       ? 'Next pull starts at the catch'
       : back
-        ? 'Hold now for the next pull'
+        ? 'Hold now for a ' + stroke.toLowerCase() + ' pull'
         : active
           ? perfect
             ? 'Gold  ·  15 m'

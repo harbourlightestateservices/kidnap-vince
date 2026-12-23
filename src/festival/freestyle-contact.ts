@@ -97,19 +97,19 @@ export class RiderContact {
     this.axis.set(side === 'L' ? 0.73 : -0.73, -0.22, -1)
     limb.arm.solve(point, this.axis, amount)
   }
-  tow(handle: T.Object3D, grab: number) {
+  tow(handle: T.Object3D, grab: number, side = -1) {
     // The boat draws the handle away from the chest. Keep the line taut
-    // as the shoulders fold into a grab and the left arm lets go.
+    // as the shoulders fold into a grab and the free arm reaches for the correct edge.
     const [l, r] = this.limbs
     const left = handle.parent!.worldToLocal(l.shoulder.getWorldPosition(this.axis))
     const right = handle.parent!.worldToLocal(r.shoulder.getWorldPosition(this.target))
     const reach = Math.min(l.arm.length, r.arm.length)
-    const y = right.y - 0.185 + 0.324 * grab
+    const y = (side > 0 ? left : right).y - 0.185 + 0.324 * grab
     const z = Math.max(right.z, left.z) - reach * 0.863 + 0.079 * grab
     handle.position.set(0, y, z)
-    this.grip('R', 0.227, y, z, 1)
-    this.grip('L', -0.227, y, z, 1 - grab)
-    this.grip('L', -0.29, 0.12, 0.175, grab)
+    this.grip('R', 0.227, y, z, side > 0 ? 1 - grab : 1)
+    this.grip('L', -0.227, y, z, side > 0 ? 1 : 1 - grab)
+    this.grip(side > 0 ? 'R' : 'L', 0.29 * side, 0.12, 0.175, grab)
   }
   pole(side: Side, handle: T.Object3D) {
     const { wrist } = this.limbs[side === 'L' ? 0 : 1]

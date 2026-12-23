@@ -159,7 +159,9 @@ export function book(f: Frame, page: Page, render = true) {
       text(c, hint, w / 2, bottom - 58, inner, 18, gold)
       text(
         c,
-        page === 'book' ? 'Hold to pop higher • release to launch' : 'Let go of a turn before you touch down',
+        page === 'book'
+          ? 'Hold to pop higher • release to launch'
+          : 'Vary tricks and release grabs before landing',
         w / 2,
         bottom - 33,
         inner,

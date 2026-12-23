@@ -32,7 +32,10 @@ function reach(p: Climber, column: number, t: number, a: Entrant, seed: number) 
   if (!fast && column !== row.steady) {
     p.feedback = column !== row.fast ? 'loose' : catchPhase(row, t) < 0.5 ? 'early' : 'late'
     p.miss = t
-    p.wait = t + 846
+    // Misreading a moving hold is recoverable. A loose hold takes a
+    // longer reset on the rope, especially on the steeper sections.
+    const recovery = p.height < 4 ? 1170 : 1770
+    p.wait = t + (p.feedback === 'loose' ? recovery : 1000) + (row.steep ? 320 : 0)
     p.misses++
     return
   }
@@ -49,7 +52,7 @@ function reach(p: Climber, column: number, t: number, a: Entrant, seed: number) 
   p.column = column
   p.from = p.height
   p.height = min(summit, p.height + (fast ? 2 : 1))
-  p.wait = t + (perfect ? perfectTime : reachTime)
+  p.wait = t + (perfect ? perfectTime : reachTime + (!fast && row.steep ? 363 : 0))
 }
 
 function play(p: Round, cmd: string, a: Entrant, m: Match, seed: number) {

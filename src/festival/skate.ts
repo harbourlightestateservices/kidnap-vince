@@ -64,17 +64,23 @@ function summary(f: Frame, p: Rider) {
   const start = margin + width * 0.5
   const narrow = width < 177
   panel(c, start, margin + (flat ? 20.5 : 23), width, flat ? 41 : 46, deep, 11)
-  const score = p.points >= goal ? '✓ ' + p.points : p.points + ' / ' + goal
+  const goldTarget = Math.ceil(1.5 * goal)
+  const goldRun = p.points >= goldTarget,
+    passed = p.points >= goal
+  const target = passed ? goldTarget : goal
+  const score = goldRun
+    ? '★ ' + p.points
+    : (passed ? '✓ ' : '') + p.points + ' / ' + (passed && narrow ? '★' : '') + target
   text(
     c,
-    (narrow ? '' : p.points >= goal ? 'CLEARED  ' : 'SCORE  ') + score,
+    (narrow ? '' : goldRun ? 'GOLD  ' : passed ? 'NEXT ★  ' : 'SCORE  ') + score,
     start,
     margin + (flat ? 14 : 16),
     width - 17,
     flat ? 19 : 22,
-    p.points >= goal ? aqua : gold,
+    goldRun ? gold : passed ? aqua : cream,
   )
-  loading(c, start, margin + (flat ? 32 : 35), width - 21, 5, p.points / goal, p.points >= goal ? aqua : gold)
+  loading(c, start, margin + (flat ? 32 : 35), width - 21, 5, p.points / target, passed ? gold : aqua)
   const track = p.air || p.grind >= 0 || p.manual || (p.reason && t - p.noteAt < 1410)
   const name = entries[p.reset].name
   const focus = p.air

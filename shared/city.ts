@@ -89,16 +89,16 @@ export type City = {
   receipt?: { text: string; until: number; rewards: string[] }
 }
 const extras = [
-  ['Brew coffee', 'Pour five cups without spilling.'],
-  ['Fries', 'Pull the chips out at golden brown.'],
-  ['Ice cream', 'Steer the scoop onto the cone.'],
-  ['Pastries', 'Match each pastry to the right bag.'],
-  ['Last orders', 'Catch drink orders while the bar gets busy.'],
-  ['Steam room', 'Find the rhythm and keep the sauna cool.'],
-  ['Cigar shop', 'Pack a wedding cigar box in the right order.'],
-  ['Card shop', 'Remember the pairs and catch the foil card.'],
-  ['Sing along', 'Match the notes and bring down the house.'],
-  ['Photo booth', 'Copy the groom’s pose before the flash.'],
+  ['Brew coffee', 'Serve nine orders. Pour the espresso and top up lattes with milk.'],
+  ['Fries', 'Lift golden fries and season the later batches.'],
+  ['Ice cream', 'Time each drop to build a stack of up to three scoops.'],
+  ['Pastries', 'Match the ticket from left to right as each pastry reaches mint.'],
+  ['Last orders', 'Choose a drink, then slide it to the highlighted guest.'],
+  ['Steam room', 'Hold the temperature in the mint band until the bell.'],
+  ['Cigar shop', 'Memorise the bands and pack five wedding cigar boxes.'],
+  ['Card shop', 'Match sixteen pairs on four tables. Each mistake costs four points.'],
+  ['Sing along', 'Hit the low, mid and high notes across four faster verses.'],
+  ['Photo booth', 'Match the pose at each flash. Watch for last-second switches.'],
 ]
 export const refreshers = [1, 3, 5, 7, 16, 17, 18, 19, 20, 21]
 const shore = [
@@ -288,7 +288,7 @@ export const surf = add(
   'sport',
   'Breakwater Beach',
   'Surfing',
-  'Read the wave, carve along it and keep your feet under you.',
+  'Carve through the gates. Hold before a turn, release on gold.',
   'SF',
   pierXs[0],
   roadZ(pierXs[0]),
@@ -297,7 +297,7 @@ export const wake = add(
   'sport',
   'Towline Marina',
   'Wakeboarding',
-  'Ride the boat’s wake and land your tricks.',
+  'Load the ramp, grab at the apex and centre your steering to land.',
   'WB',
   pierXs[1],
   roadZ(pierXs[1]),

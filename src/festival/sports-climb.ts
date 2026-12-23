@@ -5,6 +5,8 @@ import {
   catchPhase,
   catchBand,
   catchWidth,
+  steepStarts,
+  steep,
   perfectWidth,
   rating,
   climbingRoute,
@@ -135,6 +137,23 @@ function wall(stage: Arena) {
       box(wedge, white, 0.088, 0, 0.046, 0.012, 0.243, 0.011)
     }
   }
+  // Pair the steep routes with amber seams and foothold chevrons on
+  // the actual wall so the change is readable before the next pull.
+  for (const start of steepStarts) {
+    const bottom = (start - 0.44) * rise
+    for (const n of [0, 6]) {
+      box(g, ink, 0, bottom + n * rise, -0.015, 3.87, 0.052, 0.007)
+      box(g, gold, 0, bottom + n * rise, -0.01, 3.87, 0.012, 0.005)
+    }
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 6; i++) {
+        const mid = bottom + (i + 0.5) * rise
+        const x = 0.292 * side
+        for (const s of [-1, 1])
+          box(g, i % 2 ? white : gold, x + s * 0.028, mid, -0.011, 0.069, 0.012, 0.004).rotation.z = -s * 0.59
+      }
+    }
+  }
   box(g, 0xe9633f, 0, 17.77, 0, 4, 0.117, 0.13)
   box(g, 0xffd06a, 0, 17.874, 0.044, 4, 0.093, 0.236)
   pack(g)
@@ -233,7 +252,7 @@ export function climb(stage: Arena): Activity {
       const rung = previous ? p.from : p.height
       const row = climbingRoute(seed, rung)
       const edge = f.event.edges[stage.index] ?? 0
-      const width = catchWidth(edge, stage.impairment(f))
+      const width = catchWidth(edge, stage.impairment(f), row.steep)
       const on = catchBand(row, t, edge, stage.impairment(f))
       const full = rung + 2 <= summit
       const fastSize = full ? '1 m' : '0.5 m'
@@ -344,7 +363,7 @@ export function climb(stage: Arena): Activity {
             ? 'Early · wait for GO!'
             : p.feedback === 'late'
               ? 'Late · try GRIP'
-              : 'Loose hold · avoid ×'
+              : 'Loose hold · on the rope'
         const perfect = p.feedback === 'perfect'
         const title = capped
           ? 'Summit!  ' + rating(p) + ' pts'
@@ -354,7 +373,9 @@ export function climb(stage: Arena): Activity {
               ? 'Perfect!  +1 m'
               : step === 2
                 ? 'Double!  +1 m'
-                : '+0.5 m'
+                : steep(p.from)
+                  ? 'Steep pull · +0.5 m'
+                  : '+0.5 m'
         const width = Math.min(265, w * 0.816)
         badge(
           c,
@@ -381,12 +402,14 @@ export function climb(stage: Arena): Activity {
         return
       }
       const bw = Math.min((w - gap * 4) / 3, 219)
-      if ((!p.height || (!p.doubles && p.height < 5)) && !flat) {
-        const tip = p.height
-          ? 'Hit gold for a faster pull'
-          : f.touch
-            ? 'Tap GRIP or wait for GO!'
-            : 'Use A, S, D or click a hold'
+      if ((row.steep || !p.height || (!p.doubles && p.height < 5)) && !flat) {
+        const tip = row.steep
+          ? 'Steep · time GO for a faster pull'
+          : p.height
+            ? 'Hit gold for a faster pull'
+            : f.touch
+              ? 'Tap GRIP or wait for GO!'
+              : 'Use A, S, D or click a hold'
         badge(
           c,
           tip,

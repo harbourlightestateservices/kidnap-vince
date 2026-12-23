@@ -203,3 +203,70 @@ it('keeps a distinct trade-off on every ballot card before outfit abilities', ()
     }
   }
 })
+
+it('sends a foot search to Vince during the opening chase even though he never had a car seat', () => {
+  const g = room(true, 0, 6),
+    w = g.s.world!,
+    t = g.street!,
+    v = w.people[5]
+  expect(w.step).toBe('hunt')
+  expect(v.seat).toBe(-1)
+  expect(v.lastSeat).toBeUndefined()
+  const original = { x: v.x, z: v.z }
+  for (const p of w.people) p.hiddenUntil = g.now + 74000
+  t.raid.begin()
+  const r = w.raid!
+  expect(r.pursuit?.kind).toBe('road')
+  expect(r.escaped?.[5]).toBe(false)
+  expect(r.routes[5]).toBeDefined()
+  expect(r.cover.length).toBeGreaterThan(0)
+  const cars = r.pursuit!.police.length
+  const start = g.now
+  for (let i = 0; i < 15; i++) {
+    g.input(names[5], {
+      type: 'control',
+      epoch: g.s.epoch,
+      value: { seq: 50 + i, go: 1, steer: 0, yaw: 0, pitch: 0 },
+    })
+    advance(g, 50)
+  }
+  expect(Math.hypot(v.x - original.x, v.z - original.z)).toBeGreaterThan(0.25)
+  expect(r.escaped?.[5]).toBe(false)
+  advance(g, r.searchAt - start - 750 + 200)
+  expect(r.officers.length).toBeGreaterThan(cars)
+  expect(r.officers[cars].deployed).toBe(true)
+  expect(r.escaped?.[5]).toBe(false)
+  advance(g, 7450)
+  expect(r.escaped?.[5]).toBe(true)
+  for (let i = 0; i < 1300 && w.raid; i++) advance(g, 50)
+  expect(w.step).toBe('hunt')
+  expect(v.seat).toBe(-1)
+  expect(Math.hypot(v.x - original.x, v.z - original.z)).toBeLessThan(0.4)
+})
+it('does not count standing in view as hiding from the foot officer in a mixed chase', () => {
+  const g = room(true, 0, 6),
+    w = g.s.world!,
+    t = g.street!,
+    v = w.people[5]
+  Object.assign(v, { x: 4.1, z: -3.8 })
+  t.raid.begin()
+  const r = w.raid!
+  advance(g, r.searchAt - g.now + 300)
+  const cop = r.officers.at(-1)!
+  Object.assign(cop, { x: v.x, z: v.z + 1.61, yaw: 0, alert: true, deployed: true })
+  advance(g, 380)
+  expect(r.exposure[5]).toBeGreaterThan(0)
+  expect(r.escaped?.[5]).toBe(false)
+})
+
+it('starts a real foot search for everyone when the last car is pulling in', () => {
+  const g = room(true, 0, 6),
+    w = g.s.world!
+  w.hunt!.pulling.fill(1)
+  g.street!.raid.begin()
+  const raid = w.raid!
+  expect(raid.pursuit).toBeUndefined()
+  expect(raid.escaped).toEqual([false, false, false, false, false, false])
+  expect(raid.searchAt - raid.started).toBeGreaterThan(7500)
+  expect(w.people.every((p) => p.seat < 0)).toBe(true)
+})

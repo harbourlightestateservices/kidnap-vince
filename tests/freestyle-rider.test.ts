@@ -200,3 +200,103 @@ it('brings the rear palm to the toe edge for an Indy, then extends it before lan
   model.dispose()
   kit.dispose()
 })
+
+it.each(names)('plants %s through a preload, both wakeboard grabs and a sloping surf turn', async (name) => {
+  const actor = await cast(name)
+  const kit = new ModelKit()
+  const scene = new T.Scene()
+  for (const stop of [53, 54] as const) {
+    const run = runAt(stop)
+    const a = new Athlete(kit, scene, run, { actors: [actor], low: false }, 0, true)
+    const p = alpine.init(practice(stop, alpine.duration)).crew[0]!
+    const board = a.root.getObjectByName('board')!
+    const hip = a.root.getObjectByName('pelvis')!
+    const height = place(actor.j.footL).y
+    const feet = () => {
+      for (const side of ['L', 'R']) {
+        const sign = side === 'L' ? 1 : -1
+        const sole = board.worldToLocal(
+          a.root.getObjectByName('foot' + side)!.localToWorld(new T.Vector3(0, -height, 0.06)),
+        )
+        const deck = new T.Vector3(0, stop === 53 ? 0.125 : 0.17, sign * (stop === 53 ? 0.367 : -0.293))
+        expect(sole.distanceTo(deck), 'boot ' + side + ' stop ' + stop).toBeLessThan(0.039)
+      }
+    }
+    Object.assign(p, { s: 128, x: -1, vx: 2.32 })
+    a.draw(p, 9100, false, true, false)
+    feet()
+    const standing = board.worldToLocal(place(hip)).y
+    p.press = 8300
+    a.draw(p, 9100, false, true, false)
+    feet()
+    expect(standing - board.worldToLocal(place(hip)).y, 'knee flex ' + stop).toBeGreaterThan(0.088)
+    delete p.press
+    if (stop === 54) {
+      const handle = a.root.getObjectByName('towBar')!
+      const wrist = (s: string) => handle.parent!.worldToLocal(place(a.root.getObjectByName('hand' + s)!))
+      for (const line of [-1, 1]) {
+        Object.assign(p, {
+          line,
+          pop: 1,
+          flow: 1,
+          jump: 9200,
+          move: 9610,
+          y: 2.3,
+          style: line > 0 ? 'Tail grab' : 'Nose grab',
+        })
+        a.draw(p, 9945, false, true, false)
+        feet()
+        const palm = wrist(line > 0 ? 'R' : 'L')
+        expect(palm.distanceTo(new T.Vector3(line * 0.29, 0.12, 0.175)), p.style).toBeLessThan(0.169)
+        expect(
+          wrist(line > 0 ? 'L' : 'R').distanceTo(
+            handle.position.clone().add(new T.Vector3(-line * 0.227, 0, 0)),
+          ),
+          'rope hand',
+        ).toBeLessThan(0.122)
+      }
+    }
+    a.dispose()
+  }
+  kit.dispose()
+})
+it('leans the wakeboard up the kicker and levels it across the deck before launch', async () => {
+  const r = runAt(54)
+  const kit = new ModelKit()
+  const a = new Athlete(kit, new T.Scene(), r, { actors: [], low: false }, 0, true)
+  const p = alpine.init(practice(54, alpine.duration)).crew[0]!
+  Object.assign(p, { s: 75, x: 3.4, vx: 0, y: 0.85 })
+  a.draw(p, 6900, false, true, false)
+  expect(a.root.rotation.x).toBeGreaterThan(0.207)
+  expect(Math.abs(a.root.rotation.z)).toBeLessThan(0.026)
+  a.dispose()
+  kit.dispose()
+})
+
+it('keeps the channel floats at the active wave height, including after a distant course jump', () => {
+  const run = runAt(53),
+    kit = new ModelKit(),
+    scene = new T.Scene()
+  const course = new Course(kit, scene, run, 15)
+  const floats = scene.getObjectByName('channel-floats') as T.InstancedMesh
+  expect(floats).toBeDefined()
+  for (const [progress, t] of [
+    [10, 4],
+    [10, 6],
+    [299, 34],
+    [522, 56],
+  ]) {
+    course.draw(progress, t, new T.Vector3(), 2, 0)
+    const a = new T.Matrix4(),
+      v = new T.Vector3()
+    expect(floats.count).toBeGreaterThan(2)
+    expect(floats.count).toBeLessThan(55)
+    for (let j = 0; j < floats.count; j++) {
+      floats.getMatrixAt(j, a)
+      v.setFromMatrixPosition(a)
+      const x = (j % 2 ? 1 : -1) * (run.edge + 0.41)
+      expect(v.distanceTo(track(run, -v.z, x, 0, t))).toBeLessThan(0.012)
+    }
+  }
+  kit.dispose()
+})

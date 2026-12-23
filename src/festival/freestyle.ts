@@ -175,7 +175,7 @@ export class FreestylePad {
     const rail = active ? set!.slide : railRide(upcoming)
     const m = marker(r, f.event.data.seed, p.next)
     const eta = (m.s - p.s) / max(p.speed, r.pace * 0.62)
-    const ready = eta < 0.73 && eta >= 0 && p.next < r.count
+    const ready = eta < (upcoming ? 0.458 : 0.549) && eta >= 0 && p.next < r.count
     const held = this.wheel.finger >= 0
     const key = this.wheel.key
     const caption = held

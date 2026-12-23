@@ -19,8 +19,8 @@ export const runs: Record<Sport, Run> = {
     stop: 53,
     name: 'Breakwater',
     pace: 8.7,
-    length: 342,
-    count: 13,
+    length: 538,
+    count: 20,
     edge: 6.7,
     steer: 7.5,
     start: 470,
@@ -32,8 +32,8 @@ export const runs: Record<Sport, Run> = {
     stop: 54,
     name: 'Tow line',
     pace: 12.2,
-    length: 476,
-    count: 10,
+    length: 744,
+    count: 15,
     edge: 8.1,
     steer: 8.4,
     start: 560,
@@ -45,8 +45,8 @@ export const runs: Record<Sport, Run> = {
     stop: 55,
     name: 'Summit slalom',
     pace: 14.8,
-    length: 565,
-    count: 17,
+    length: 888,
+    count: 26,
     edge: 9.4,
     steer: 10.4,
     start: 1380,
@@ -58,8 +58,8 @@ export const runs: Record<Sport, Run> = {
     stop: 56,
     name: 'Highside park',
     pace: 12.6,
-    length: 488,
-    count: 10,
+    length: 770,
+    count: 16,
     edge: 8.8,
     steer: 8.5,
     start: 1380,
@@ -71,8 +71,8 @@ export const runs: Record<Sport, Run> = {
     stop: 57,
     name: 'Ice chute',
     pace: 17.3,
-    length: 659,
-    count: 16,
+    length: 1040,
+    count: 25,
     edge: 4.6,
     steer: 6.9,
     start: 1380,
@@ -84,8 +84,8 @@ export const runs: Record<Sport, Run> = {
     stop: 58,
     name: 'Thermal lift',
     pace: 11.8,
-    length: 466,
-    count: 12,
+    length: 708,
+    count: 18,
     edge: 17,
     steer: 10.8,
     start: 630,
@@ -97,8 +97,8 @@ export const runs: Record<Sport, Run> = {
     stop: 59,
     name: 'Needle run',
     pace: 26,
-    length: 1010,
-    count: 16,
+    length: 1560,
+    count: 24,
     edge: 18,
     steer: 13.5,
     start: 450,
@@ -175,12 +175,20 @@ export function marker(r: Run, seed: number, n: number): Marker {
     flip * (n % 2 === 0 ? 1 : -1) * (n > 1 && n < r.count - 1 && sample(seed, 3 * n) < 0.19 ? -1 : 1)
   const spread = sample(seed, 3 * n + 1),
     rise = sample(seed, 3 * n + 2)
-  const s = ((n + 1) * r.length) / (r.count + 1)
+  const u = (n + 1) / (r.count + 1)
+  const s = r.length * (park(r) ? u : u + 0.12 * u * (1 - u))
   const side = direction * (0.44 + spread * 0.31)
-  const x = side * r.edge * (flight(r) ? 0.77 : 1)
+  // Keep a clear centre channel for the boat. A longer lead into the
+  // first two turns lets the rider learn the controls before the sprint.
+  const x =
+    r.stop === 54
+      ? direction * (4.63 + spread * 1.42)
+      : r.stop === 53
+        ? direction * (2.92 + spread * 1.58)
+        : side * r.edge * (flight(r) ? 0.77 : 1)
   let y = 0
   if (flight(r)) y = (n % 4 === 1 || n % 4 === 2 ? 1 : -1) * (1.4 + rise * (r.stop === 58 ? 3.3 : 3.8))
-  return { s, x, y, feature: parkFeature(r, n), radius: r.radius * (1.1 - (0.16 * n) / (r.count - 1)) }
+  return { s, x, y, feature: parkFeature(r, n), radius: r.radius * (1.085 - (0.21 * n) / (r.count - 1)) }
 }
 
 export function bend(r: Run, s: number) {
@@ -218,22 +226,33 @@ export function altitude(r: Run, s: number) {
   return d * grade + 1.15 * Math.sin(d * 0.068) * curve(d / 25)
 }
 
-export function surface(r: Run, s: number, x: number, time: number) {
+export const towDistance = 17.3
+export const wakeRidge = (trail: number) => 0.92 + Math.max(0, trail) * 0.176
+export const surfCrest = (s: number, t: number) =>
+  -5.62 + 0.83 * Math.sin(s * 0.066 - t * 0.51) + 0.26 * Math.cos(s * 0.106 + t * 0.32)
+export const waveSize = (s: number, t: number) =>
+  2.36 + 0.3 * Math.sin(s * 0.051 - t * 0.225) + 0.13 * Math.cos(s * 0.125 + t * 0.182)
+
+export function surface(r: Run, s: number, x: number, time: number, trail = towDistance) {
   const a = Math.abs(x)
   if (r.stop === 53) {
-    const crest = -4.95 + Math.sin(s * 0.082 - time * 0.8) * 0.53
-    const t = x - crest
+    const t = x - surfCrest(s, time)
+    const face = waveSize(s, time) * Math.exp(-t * t * (t < 0 ? 0.032 : 0.026))
+    // Long swells lift the board. Fine chop is shading, not a second
+    // high-frequency pitch input into both the feet and the camera.
     return (
-      3.75 * Math.exp(-t * t * (t < 0 ? 0.065 : 0.039)) +
-      0.27 * Math.sin(s * 0.32 - time * 2 + x * 0.25) +
-      0.08 * Math.cos(s * 0.63 + time + x * 0.37)
+      face +
+      0.146 * Math.sin(s * 0.186 - time * 1.42 + x * 0.187) +
+      0.074 * Math.cos(s * 0.261 + time * 0.71 - x * 0.31)
     )
   }
   if (r.stop === 54) {
+    const distance = a - wakeRidge(trail)
+    const wake = curve(trail / 4) * (1 - curve((trail - 21) / 23))
     return (
-      0.55 * Math.exp(-((a - 2.15) ** 2) * 0.97) +
-      0.11 * Math.sin(s * 0.45 + time * 2.4 + x * 0.46) +
-      0.042 * Math.cos(s * 0.81 - time * 2 + x)
+      0.39 * wake * Math.exp(-distance * distance * 0.94) +
+      0.059 * Math.sin(s * 0.246 + time * 1.5 + x * 0.31) +
+      0.033 * Math.cos(s * 0.341 - time * 1.13 + x * 0.55)
     )
   }
   if (r.stop === 57) return altitude(r, s) + Math.max(0, a - 2.9) ** 2 * 0.28
@@ -247,15 +266,26 @@ export function bank(r: Run, s: number, x: number, time: number) {
 export function grade(r: Run, s: number, x: number, time: number) {
   return Math.atan((surface(r, s + 1, x, time) - surface(r, s - 1, x, time)) * 0.5)
 }
-export function ramp(r: Run, m: Marker, s: number, x: number) {
+// A quadratic kicker has a steeper tangent toward the lip. Invert its
+// height curve so replicas and replay cameras can recover the pitch too.
+export function wakePitch(height: number) {
+  const u = clamp((height - 0.105) / 1.345, 0, 1)
+  return Math.atan((1.345 / 6.5) * Math.sqrt(0.27 ** 2 + 4 * 0.73 * u))
+}
+export function deckSurface(r: Run, m: Marker, s: number, x: number, time: number): number {
+  if (r.stop !== 54) return surface(r, s, x, time) + ramp(r, m, s, x)
+  const u = clamp(1 - (m.s - s) / 6.5, 0, 1)
+  return 0.105 + 1.345 * (0.27 * u + 0.73 * u * u) + 0.023 * Math.sin(m.s * 0.413 + time * 1.07)
+}
+export function ramp(r: Run, m: Marker, s: number, x: number, time = 0): number {
   if (!jumps(r) && !m.feature) return 0
   const dz = m.s - s
   if (dz < 0 || dz > 6.5) return 0
-  return (
-    (1 - dz / 6.5) ** 1.55 *
-    (r.stop === 54 ? 1.18 : lipHeight(m.feature)) *
-    curve((m.radius + 0.52 - Math.abs(x - m.x)) / 0.58)
-  )
+  if (r.stop === 54) {
+    const delta = deckSurface(r, m, s, x, time) - surface(r, s, x, time)
+    return Math.max(0, delta) * curve((6.5 - dz) / 1.28) * curve((m.radius + 0.26 - Math.abs(x - m.x)) / 0.32)
+  }
+  return (1 - dz / 6.5) ** 1.55 * lipHeight(m.feature) * curve((m.radius + 0.52 - Math.abs(x - m.x)) / 0.58)
 }
 // Scale the score against a full route even when the participant times out.
 export const maxPoints = (r: Run) => 99 * r.count + 80

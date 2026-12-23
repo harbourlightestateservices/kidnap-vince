@@ -13,6 +13,9 @@ import {
   sample,
   snow,
   surface,
+  surfCrest,
+  towDistance,
+  wakeRidge,
   water,
   type Run,
 } from '../../shared/festival/alpine-course'
@@ -66,6 +69,9 @@ class Drift {
     const hit = t - p.hit * 0.001
     const impact = hit >= 0 && hit < 0.57
     const waterRun = water(r)
+    const spray = 1 - curve(p.y / 0.14)
+    const cut = r.stop === 53 ? sin(PI * curve((t - p.move * 0.001) / 0.67)) : 0
+    const splash = r.stop === 54 && p.landed !== undefined ? 1 - curve((t - p.landed * 0.001) / 0.61) : 0
     for (let j = 0; j < mesh.count; j++) {
       const a = sample(r.stop, j),
         b = sample(r.stop, j + 203),
@@ -81,13 +87,34 @@ class Drift {
         g.rotation.set(-0.23, -heading(r, p.s), 0, 'YXZ')
       } else if (r.stop === 53 && j % 3 === 0) {
         const s = p.s + c * 28 - 8
-        const x = -4.8 + 1.2 * sin(u * PI) + b
-        g.position.copy(track(r, s, x, 0.13 + shape * 0.94, t))
-        g.scale.setScalar(d * shape * 1.6)
+        const crest = surfCrest(s, t)
+        const curl = 0.16 + 0.84 * curve(0.5 + 0.68 * sin(s * 0.084 - t * 0.38))
+        const x = crest - 0.31 + curl * (0.98 + u + b * 0.23)
+        g.position.set(
+          bend(r, s) + x,
+          surface(r, s, crest, t) + curl * (0.42 + shape * (0.25 + 0.63 * b)),
+          -s,
+        )
+        g.rotation.set(0, 0, u * 1.9 - 0.8)
+        g.scale.set(0.42, 1, 0.63).multiplyScalar(d * shape * (0.4 + curl))
       } else if (r.stop === 54 && j % 4 === 0) {
-        const s = p.s + 15.5 - u * 7
-        g.position.copy(track(r, s, side * (0.8 + u * (2.16 + c)), 0.23 + shape * 1.13 * b, t))
-        g.scale.set(d, d, d * 1.65 * shape)
+        const trail = 2.89 + u * 5.27
+        const s = p.s + towDistance - trail
+        const x = side * (wakeRidge(trail) - 0.52 + c * 0.96)
+        g.position.set(bend(r, s) + x, surface(r, s, x, t, trail) + shape * (0.17 + 0.65 * b), -s)
+        g.rotation.set(0.7, 0, 0)
+        g.scale.set(d * 0.633, d, d * 1.85).multiplyScalar(shape)
+      } else if (waterRun) {
+        const surf = r.stop === 53
+        const tail = surf ? 0.68 : 0.12
+        const age = u * (surf ? 0.46 : 0.279)
+        const s = p.s - tail - age * p.speed
+        const burst = 0.61 * cut + 0.85 * splash + (0.41 * abs(p.vx)) / r.steer
+        const x = p.x - p.vx * age * 0.87 + side * ((surf ? 0.22 : 0.594) + u * (0.13 + 0.54 * c + burst))
+        const y = surface(r, s, x, t, towDistance + p.s - s)
+        g.position.set(bend(r, s) + x, y + shape * (0.047 + c * (0.16 + 0.61 * burst)), -s)
+        g.rotation.set(0.49 - u, side * (0.31 + 0.69 * burst), 0)
+        g.scale.set(0.56, 0.51, 2.28 + 0.85 * burst).multiplyScalar(spray * d * shape * (0.84 + burst))
       } else if (snow(r) && j % 4 === 0) {
         g.position.set(
           bend(r, p.s) + p.x + 13 * side * c,
@@ -101,7 +128,7 @@ class Drift {
         const y = shape * (0.21 + c * (0.427 + abs(p.vx) * 0.078) + (impact ? 1.874 : 0))
         g.position.copy(track(r, s, p.x + offset, 0.19 + y, t))
         g.rotation.set(0.262, 0, -side * u)
-        g.scale.setScalar(shape * d * (waterRun ? 1.26 : 0.76) * (p.y > 0.43 ? 0 : 1))
+        g.scale.setScalar(shape * d * 0.76 * (p.y > 0.43 ? 0 : 1))
         g.scale.y *= 1.61
       }
       mesh.setMatrixAt(j, g.matrix.compose(g.position, g.quaternion, g.scale))
@@ -170,15 +197,35 @@ export class AlpineScene {
     const pitch = (altitude(r, s + lead) - altitude(r, s)) / lead
     const turn = -atan((bend(r, s + lead) - bend(r, s)) / lead)
     const size = r.stop === 57 ? 1.264 : fly ? 0.34 : r.stop === 55 ? 1.309 : 1.415
-    const rear = fly ? (r.stop === 58 ? 7.15 : 4.81) : r.stop === 57 ? 3.61 : 3.74
-    const rise = fly ? (r.stop === 58 ? 2.234 : 1.65) : water(r) ? 2.382 : 2.961
+    const waterView = water(r)
+    const extra = clamp((aspect - 0.74) * 0.95, 0, 1)
+    const rear = waterView
+      ? 4.02 + extra * 0.54
+      : fly
+        ? r.stop === 58
+          ? 7.15
+          : 4.81
+        : r.stop === 57
+          ? 3.61
+          : 3.74
+    const rise = fly ? (r.stop === 58 ? 2.234 : 1.65) : waterView ? 2.186 + 0.16 * extra : 2.961
     const ground = surface(r, s, x, t)
     const bob = f.reduced ? 0 : (sin(11 * t) + 0.3 * sin(t * 23)) * (water(r) ? 0.016 : 0.009)
     let desiredYaw = turn - (first ? 0.085 : 0.102) * lean
     if (first && r.stop === 57) desiredYaw = T.MathUtils.lerp(desiredYaw, -winding - lean * 0.129, 0.411)
     let desiredPitch =
       atan(pitch) -
-      (first ? (fly ? 0.045 : water(r) ? 0.237 : 0.274) : fly ? 0.134 : water(r) ? 0.216 : 0.201)
+      (first
+        ? fly
+          ? 0.045
+          : water(r)
+            ? 0.237
+            : 0.274
+        : fly
+          ? 0.134
+          : waterView
+            ? 0.192 + 0.026 * extra
+            : 0.201)
     if (fly) desiredPitch += clamp(p.vy * 0.021, -0.19, 0.19)
     let roll = -lean * (first ? 0.071 : 0.044)
     const eye = this.eye
@@ -187,10 +234,18 @@ export class AlpineScene {
       if (r.stop === 53) eye.x += 0.226 * curve((-x - 2) / 2)
     } else {
       const y = max(ground + rise, surface(r, s - rear, x, t) + (fly ? 1.21 : 1.832))
-      const adj = r.stop === 53 ? 1.43 * curve((-x - 1) / 2) : 0
+      // Stay beside the shoulder. Lean gradually away from the curl
+      // rather than snapping across the rider at the top of a turn.
+      const adj =
+        r.stop === 53 ? -0.79 + 1.96 * curve((1.24 - x) / 5.1) : r.stop === 54 ? 0.395 * clamp(x / 2.8) : 0
       const chase = T.MathUtils.lerp(-winding, desiredYaw, r.stop === 57 ? 0.91 : 0.621)
       eye.set(bend(r, s) + x + sin(chase) * rear + adj, y + p.y * 0.744 + bob, -s + cos(chase) * rear)
-      if (r.stop === 53) desiredYaw += adj * 0.207
+      if (waterView) {
+        desiredYaw += atan(adj / rear) * 0.84
+        if (r.stop === 54) desiredYaw += clamp(x / 17) * max(0, 1 - aspect) * 0.36
+        const lx = eye.x - bend(r, -eye.z)
+        eye.y = max(eye.y, surface(r, -eye.z, lx, t) + 1.39)
+      }
       if (p.set && !f.reduced && !p.set.slide && !p.set.slipped) {
         const u = clamp((f.time - p.jump) / max(1, p.set.end - p.jump), 0, 1)
         const pan = sin(PI * u) ** 2 * (r.stop === 55 ? 0.54 : -0.72) * min(1, aspect + 0.19)
@@ -275,7 +330,7 @@ export class AlpineScene {
     if (first && !riding) this.gloves.pose(f, p, this.camera, handle)
     else handle.copy(this.riders[index]!.hand)
     this.course.draw(p.s, t, handle, p.x, p.y)
-    this.land.draw(this.camera, p.s, t)
+    this.land.draw(this.camera, p.s, t, p)
     this.trail.draw(p, t, riding || f.reduced)
     f.gl.render(this.scene, this.camera)
     if (first && !riding) this.gloves.draw(f)

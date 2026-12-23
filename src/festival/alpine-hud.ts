@@ -1,6 +1,7 @@
 import { setName, type FreestylePad } from './freestyle'
 import { colors, names } from '../../shared/data'
-import { canMove, cue, parkMove, type Rider } from '../../shared/festival/alpine'
+import { jumpLength } from '../../shared/festival/freestyle'
+import { canMove, cue, parkMove, tension, type Rider } from '../../shared/festival/alpine'
 import {
   clamp,
   curve,
@@ -176,18 +177,55 @@ function action(f: MountainFrame, p: Rider, r: Run) {
   const { action: button, flat } = layout(f)
   const delta = cue(r, f.event.data.seed, p, t)
   const can = canMove(r, p, t)
-  const ready = can && delta < 423 && delta > -320
+  const ready = can && delta < (r.stop === 54 ? 327 : 423) && delta > -320
   const soon = can && delta < 1080 && delta > 0
   const fired = t - p.move < 520
   const color = fired ? lime : ready ? gold : shell
   const x = button.x,
     y = button.y
   const rad = button.r
-  const caption = parkMove(r, p, t).toUpperCase()
-  const lead = ready ? 'NOW' : fired ? 'SET' : jumps(r) ? 'IN AIR' : 'AT GATE'
+  const charging = p.press !== undefined
+  const wake = r.stop === 54,
+    surf = r.stop === 53,
+    air = wake && t - p.jump < jumpLength(r, p)
+  const setup = delta < (wake ? 2070 : 1610) && delta > 430 && !air
+  const land = air && p.move >= p.jump && t - p.jump > jumpLength(r, p) * 0.53
+  const caption = land
+    ? 'LEVEL'
+    : charging && ready
+      ? 'LET GO'
+      : charging
+        ? 'HOLD'
+        : (wake || surf) && setup
+          ? 'LOAD'
+          : parkMove(r, p, t).toUpperCase()
+  const lead = land
+    ? 'CENTRE'
+    : !charging && (wake || surf) && setup
+      ? 'HOLD'
+      : charging
+        ? ready
+          ? 'NOW'
+          : wake
+            ? 'TO APEX'
+            : 'TO GOLD'
+        : ready
+          ? 'NOW'
+          : fired
+            ? 'SET'
+            : jumps(r)
+              ? 'IN AIR'
+              : 'AT GATE'
   circle(c, x, y, rad + 5, glass, '#ffffff99', 1.6)
   circle(c, x, y, rad, ready ? gold : fired ? lime : '#153951', ready ? gold : '#6290a1', 2)
-  if (soon || ready) {
+  if (charging) {
+    const level = tension(p, t)
+    c.lineWidth = 5
+    c.strokeStyle = ready ? lime : t - p.press! > 1660 ? red : gold
+    c.beginPath()
+    c.arc(x, y, rad + 1, -PI * 0.5, -PI * 0.5 + tau * level)
+    c.stroke()
+  } else if (soon || ready) {
     c.lineWidth = 5
     c.strokeStyle = ready ? lime : gold
     c.beginPath()
@@ -197,7 +235,7 @@ function action(f: MountainFrame, p: Rider, r: Run) {
   text(c, caption, x, y - (flat ? 5 : 7), flat ? 18 : 22, ready || fired ? navy : shell, 'center', rad * 1.65)
   text(
     c,
-    f.touch ? lead : ready ? 'SPACE!' : 'SPACE',
+    f.touch || charging || land ? lead : ready ? 'SPACE!' : 'SPACE',
     x,
     y + (flat ? 11 : 14),
     flat ? 12 : 14,
@@ -290,7 +328,10 @@ function target(f: MountainFrame, g: FrameGuide, r: Run) {
   }
   // The bottom alignment strip remains live throughout a trick. Keep the
   // distant gate label out of the rider's silhouette during the main move.
-  const busy = !f.firstPerson && p.set && !p.set.caught && p.set.end - t > 360 && abs(g.target.x - x) < 97
+  const busy =
+    !f.firstPerson &&
+    abs(g.target.x - x) < 97 &&
+    ((p.set && !p.set.caught && p.set.end - t > 360) || (r.stop <= 54 && dz < r.pace * 0.586))
   const show = !busy && g.target.on && dz > max(2.5, r.pace * 0.312)
   if (show) {
     const near = clamp(dz / r.pace, 0, 1)
@@ -312,10 +353,17 @@ function target(f: MountainFrame, g: FrameGuide, r: Run) {
     else chevron(c, cx, cy + 20, 7, PI, tint)
     c.restore()
   }
-  const ready = canMove(r, p, t) && abs(cue(r, f.event.data.seed, p, t)) < 405
+  const ready = canMove(r, p, t) && abs(cue(r, f.event.data.seed, p, t)) < (r.stop === 54 ? 327 : 405)
   if (!park(r) && ready && (!end || jumps(r))) {
     const action = parkMove(r, p, t).toUpperCase()
-    const label = f.touch ? action + ' NOW' : 'SPACE  ' + action
+    const label =
+      p.press !== undefined
+        ? f.touch
+          ? 'LET GO'
+          : 'RELEASE'
+        : f.touch
+          ? action + ' NOW'
+          : 'SPACE  ' + action
     const cy = y - (flightMode ? (a.flat ? 58 : 103) : 38)
     const w = min(clear + 12, 122)
     panel(c, x - w / 2, cy - 13, w, 26, 10, gold)
@@ -346,8 +394,18 @@ function pop(f: MountainFrame, r: Run, p: Rider) {
       ? setName(r, p.set)
       : ''
   const grade = trick && p.set?.landing
-  const cue = grade === 'stomp' ? 'STOMP' : grade === 'skid' ? 'SKID' : ''
-  const name = cue && (f.w > 585 || trick.length < 26) ? cue + ' · ' + trick : trick || words[p.moment]
+  const cue =
+    grade === 'skid'
+      ? 'SKID'
+      : trick && p.set?.rushed && p.set.moves.length === 1
+        ? 'EARLY'
+        : grade === 'stomp'
+          ? 'STOMP'
+          : ''
+  const waterCall =
+    p.style && !p.finish && p.moment !== 'edge' && p.moment !== 'miss' ? p.style.toUpperCase() : ''
+  const name =
+    waterCall || (cue && (f.w > 585 || trick.length < 26) ? cue + ' · ' + trick : trick || words[p.moment])
   const label = name + (p.gain ? '  +' + p.gain : '')
   const tint = missed ? red : grade === 'skid' || p.moment === 'perfect' ? gold : lime
   const narrow = f.w < 780

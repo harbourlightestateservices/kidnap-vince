@@ -51,17 +51,22 @@ export function rating(p: Round) {
 export const reachTime = 970,
   perfectTime = 790,
   perfectWidth = 0.066
+// Three steeper panels make a timed reach valuable without making it
+// mandatory. Each rung is half a metre; both hands share one route.
+export const steepStarts = [12, 25, 38]
+export const steep = (n: number) => steepStarts.some((bottom) => n >= bottom && n < bottom + 6)
 export function climbingRoute(seed: number, n: number) {
   const steady = Math.floor(sample(seed, n, 3) * 3)
   const fast = (steady + 1 + Math.floor(sample(seed, n, 4) * 2)) % 3
   const period = 1830 - Math.min(n, 40) * 9
-  return { steady, fast, period, start: Math.floor(sample(seed, n, 5) * period) }
+  return { steady, fast, period, steep: steep(n), start: Math.floor(sample(seed, n, 5) * period) }
 }
 export const catchPhase = (row: ReturnType<typeof climbingRoute>, t: number) =>
   ((Math.max(0, t) + row.start) % row.period) / row.period
-export const catchWidth = (edge = 0, impairment = 0) => 0.202 + 0.026 * edge - 0.03 * impairment
+export const catchWidth = (edge = 0, impairment = 0, hard = false) =>
+  clamp(0.202 + 0.026 * edge - 0.03 * impairment - (hard ? 0.045 : 0), 0.088, 0.29)
 export const catchBand = (row: ReturnType<typeof climbingRoute>, t: number, edge = 0, impairment = 0) =>
-  Math.abs(catchPhase(row, t) - 0.5) < catchWidth(edge, impairment)
+  Math.abs(catchPhase(row, t) - 0.5) < catchWidth(edge, impairment, row.steep)
 
 export function fresh(game: Sport): Round {
   return {

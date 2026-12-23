@@ -54,6 +54,7 @@ export type Driver = Body & {
   lift?: number
   jumpAt?: number
   punchAt?: number
+  swipeAt?: number
   stumble?: number
   wobbleUntil?: number
   veilUntil?: number

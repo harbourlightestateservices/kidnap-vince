@@ -740,7 +740,7 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
     hidden = r.hidden[i],
     exposure = r.exposure[i]
   const mode = { van: 'Armoured van', helicopter: 'Helicopter', foot: 'Foot patrol', boat: 'Patrol boat' }[
-    r.mode
+    road && p.seat < 0 ? 'foot' : r.mode
   ]
   const seconds = Math.max(0, Math.ceil(((warning ? r.searchAt : w.limit) - now) / 1000))
   const text = (selector: string, value: string) => {
@@ -936,8 +936,8 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
                   : 'Inside ' + hide.spot.kind,
       )
     } else if (escaped) {
-      text('strong', 'Lost them!')
-      text('em', '')
+      text('strong', warning ? 'Crew targeted' : 'Lost them!')
+      text('em', warning ? 'You are clear' : '')
     } else if (ringing) text('em', 'They can hear your phone!')
     else if (spot && guarded(w, spot)) text('em', 'Door blocked · run!')
     else if (spot && enclosed(spot))
@@ -958,8 +958,20 @@ export function raidHUD(w: World, i: number, now: number, yaw: number) {
           : (diff < -0.5 ? '◀ ' : diff > 0.5 ? '▶ ' : '▲ ') + 'Shelter · ' + Math.ceil(gap) + ' m',
       )
   }
-  if (chase?.kind === 'road' && p.seat < 0 && !warning && !done && hidden && !escaped && !hide?.inside) {
-    text('em', 'Stay out of sight · ' + Math.ceil(7.2 * (1 - chase.progress[i])) + 's')
+  if (chase?.kind === 'road' && p.seat < 0 && !done) {
+    if (escaped) {
+      text('small', 'Clear')
+      text('strong', warning ? 'Crew targeted' : 'Lost them!')
+      text('em', 'Waiting for crew')
+      text('b', '')
+      a.querySelector('i')!.style.transform = 'scaleX(1)'
+    } else if (!warning && hidden && hide?.officer === undefined && (p.phoneNoise || 0) <= now) {
+      const progress = chase.progress[i]
+      text('small', 'Escape in')
+      text('b', Math.max(1, Math.ceil(7.2 * (1 - progress))) + 's')
+      a.querySelector('i')!.style.transform = 'scaleX(' + progress.toFixed(3) + ')'
+      if (!hide?.inside) text('em', 'Stay out of sight')
+    }
   }
   if (now - Number(a.dataset.drawn || -200) > 80 || now < Number(a.dataset.drawn)) {
     radar(w, i, yaw, now)

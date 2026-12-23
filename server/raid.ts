@@ -325,7 +325,14 @@ export class Raid {
     this.street.step('squad', r.until - now)
     if (startPursuit(this.street, r, indices, this.pause.goal)) {
       if (r.pursuit?.kind === 'road') {
-        for (const i of indices) if (w.people[i].seat < 0 && !r.escaped?.[i]) this.vehicleChanged(i)
+        for (const i of indices) {
+          const p = w.people[i]
+          if (p.seat >= 0 || r.escaped?.[i]) continue
+          this.vehicleChanged(i)
+          // A player who started the hunt in the plaza should return to
+          // that spot, even after running beyond its bounds in the search.
+          if (r.interrupted === 'hunt' && p.lastSeat === undefined) this.changed.delete(i)
+        }
       }
       w.limit = s.end = r.until
       w.until = 0
@@ -394,7 +401,7 @@ export class Raid {
     const { w, now } = this,
       c = r.pursuit!
     const walkers = w.people.flatMap((p, i) =>
-      p.seat < 0 && p.lastSeat !== undefined && active(this.street.s.players[i]) ? [i] : [],
+      p.seat < 0 && r.routes[i] && active(this.street.s.players[i]) ? [i] : [],
     )
     if (!walkers.length) {
       if (this.footTeam.size) {
@@ -413,7 +420,7 @@ export class Raid {
         const p = w.people[i]
         let j = this.footTeam.get(i)
         if (j !== undefined && dist(r.officers[j], p) < 48) continue
-        const van = c.police[vehicleIndex(w, p.lastSeat!)]
+        const van = p.lastSeat === undefined ? undefined : c.police[vehicleIndex(w, p.lastSeat)]
         const start = nearest(
           w,
           van && dist(van, p) < 18 && dist(van, p) > 6 ? van : offset(p, p.x > 12 ? -10 : 10, 0),
@@ -543,7 +550,7 @@ export class Raid {
     for (const [i, p] of w.people.entries()) {
       const player = s.players[i]
       const hide = r.hiding?.[i]
-      if (p.seat >= 0 || (r.pursuit && p.lastSeat === undefined)) continue
+      if (p.seat >= 0 || (r.pursuit && !r.routes[i])) continue
       if (this.pending.has(i) || !active(player) || p.stamp > now || hide?.inside) continue
       if (
         hide &&

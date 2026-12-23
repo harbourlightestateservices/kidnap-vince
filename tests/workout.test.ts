@@ -4,6 +4,7 @@ import workout, {
   activeTime,
   bell,
   flight,
+  liftSide,
   target,
   throwCycle,
   wallResult,
@@ -32,8 +33,8 @@ function session(n = 1, seed = 229) {
   return { d, m, step, act, rank }
 }
 
-function choose(plan: Plan) {
-  const r = session()
+function choose(plan: Plan, seed = 229) {
+  const r = session(1, seed)
   r.act('pick:' + plan)
   r.step(2100)
   return { ...r, p: r.d.players[0] }
@@ -285,10 +286,11 @@ describe('Iron Gull Gym', () => {
       for (let j = 0; j < 1750; j++) {
         const s = p.station,
           t = m.elapsed - bell(d)
-        m.people[0].pad.steer = 0
+        if (s?.type !== 'bench') m.people[0].pad.steer = 0
         if (s && t > 100 && t < activeTime) {
           if (s.type === 'box' && t > s.ready + 190) act('box:' + d.set + ':' + s.cue[s.step])
-          if (s.type === 'bench') m.people[0].pad.steer = Math.floor(t / 380) % 2 ? -1 : 1
+          // Read the heavier end every 320ms. A fixed cadence is tested separately.
+          if (s.type === 'bench' && j % 8 === 0) m.people[0].pad.steer = liftSide(s, d.set, t)
           if (s.type === 'row') {
             if (s.held < 0 && t > s.at + 900) act('row:' + d.set + ':pull')
             else if (s.held >= 0 && t >= s.held + s.target) act('row:' + d.set + ':release')
@@ -326,5 +328,73 @@ describe('Iron Gull Gym', () => {
     expect(averages[1]).toBeGreaterThan(averages[0])
     expect(averages[2]).toBeGreaterThan(averages[1])
     expect(averages[2]).toBeGreaterThanOrEqual(90)
+  })
+})
+
+describe('Coach cues reward player control', () => {
+  const train = (plan: Plan, cycle = 0, seed = 49) => {
+    const { m, d, act, p, step, rank } = choose(plan, seed)
+    let last = -900,
+      key = 1
+    while (m.elapsed < m.duration) {
+      const t = m.elapsed - bell(d),
+        s = p.station
+      if (s && t >= 0 && t < activeTime) {
+        const move = (cmd: string) => act(plan + ':' + d.set + ':' + cmd)
+        if (s.type === 'box' && (cycle ? m.elapsed >= last + cycle : t >= s.ready + 170)) {
+          move(cycle ? 'ADS'[Math.floor(m.elapsed / cycle) % 3] : s.cue[s.step])
+          last = m.elapsed
+        }
+        if (s.type === 'row') {
+          if (s.held < 0) move('pull')
+          else if (t - s.held >= (cycle || s.target)) move('release')
+        }
+        if (s.type === 'bench') {
+          key = s.lean > 0.22 ? -1 : s.lean < -0.22 ? 1 : key
+          m.people[0].pad.steer = cycle
+            ? Math.floor((m.elapsed + (seed % cycle)) / cycle) % 2
+              ? 1
+              : -1
+            : key
+        }
+      }
+      if (step(40)) break
+    }
+    return rank()[0].score
+  }
+  it.each(['box', 'row', 'bench'] as const)(
+    'can reach gold through the whole %s session by following the cue',
+    (plan) => {
+      for (const seed of [6, 113, 8742]) expect(train(plan, 0, seed)).toBeGreaterThanOrEqual(90)
+    },
+  )
+  it.each([
+    ['row', 800],
+    ['row', 960],
+    ['row', 1000],
+    ['row', 1100],
+    ['bench', 160],
+    ['bench', 360],
+    ['bench', 500],
+    ['box', 240],
+    ['box', 500],
+  ] as const)('does not give gold for looping %s every %i ms without looking', (plan, cycle) => {
+    const grades = [6, 113, 8742, 918].map((seed) => train(plan, cycle, seed))
+    expect(Math.max(...grades)).toBeLessThan(90)
+    expect(grades.reduce((s, n) => s + n, 0) / grades.length).toBeLessThan(65)
+  })
+  it('resets only the current boxing combo on a missed strike', () => {
+    const { act, p, step, rank } = choose('box')
+    const s = p.station!
+    if (s.type !== 'box') throw Error()
+    for (const k of 'ADS') {
+      act('box:0:' + k)
+      step(530)
+    }
+    act('box:0:' + s.cue[0])
+    step(400)
+    act('box:0:' + (s.cue[1] === 'A' ? 'D' : 'A'))
+    expect(s.step).toBe(0)
+    expect(rank()[0].score).toBe(5)
   })
 })

@@ -209,13 +209,14 @@ export class Commerce {
       witnesses.observe(p)
     } else if (key === 'pick') {
       const caught = game.random() < risk(s, i, target)
-      p.punchAt = now
       if (caught) {
+        delete p.swipeAt
         game.log(person.name + ' caught ' + names[i] + ' pickpocketing', 15)
-        this.t.say(person.name + ' called SWAT! +15 Group Sus')
         witnesses.incident(p, true)
         this.t.startSquad()
+        party.feed(i, person.name + ' called SWAT! +15 Group Sus')
       } else {
+        p.swipeAt = now
         const money = person.low + game.pick(person.extra)
         credit(s.players[i], money)
         game.log(names[i] + ' lifted $' + money, 4)
@@ -454,6 +455,9 @@ export class Commerce {
     checkStreetPlays(this.t)
     const { w, s, now, party } = this.t,
       c = w.city
+    for (const p of w.people) {
+      if (p.swipeAt !== undefined && now - p.swipeAt > 1250) delete p.swipeAt
+    }
     if (!c || w.step !== 'road' || w.raid || w.incident || w.jail) return
     for (const [i, p] of w.people.entries()) {
       if (

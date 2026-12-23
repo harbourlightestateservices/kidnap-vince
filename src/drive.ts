@@ -787,8 +787,10 @@ export class Controls {
       // Restore the actual aim after check-in, a patrol interruption or a reconnect.
       const here=visiting(w,this.me)
       this.yaw = board ? 0 : (here?.yaw??p?.yaw ?? 0)
-      // The NPC can be looking into a shop when a late player claims Vince.
-      if (this.mode === 'watch' && this.me===5 && w.hunt && p) this.yaw=toward(p,w.van)
+      // Look across the plaza toward the pickup point. Facing the van
+      // before it turns the corner points straight at a shop wall.
+      if (this.mode === 'watch' && this.me === 5 && w.step === 'hunt' && w.hunt && p)
+        this.yaw = toward(p, w.hunt.bays[0])
       this.pitch = board ? -0.15 : (here?.pitch??p?.pitch ?? 0)
       if (w.step === 'house' && p?.inside && this.pitch > -0.2) this.pitch = -0.27
       this.mode = mode
@@ -1088,6 +1090,10 @@ export class Controls {
                 ? 'Look around · keep quiet'
                 : 'Move to leave cover'
               : 'Green glow · hide or run'
+    }
+    if (w.raid?.pursuit?.kind === 'road' && p.seat < 0 && w.raid.escaped?.[i] && w.zone !== 3) {
+      head = 'You’re clear'
+      tip = 'Waiting for the crew'
     }
     if (pursuit?.kind === 'road' && w.zone === 2) {
       const cover = pursuit.roads?.[fleetId]?.hide

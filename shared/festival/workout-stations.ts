@@ -81,8 +81,12 @@ function combo(seed: number, set: number, n: number) {
   const list = n + set >= 3 ? hard : easy
   return list[Math.floor(sample(seed, n, set) * list.length)]
 }
-const stroke = (seed: number, set: number, n: number) =>
-  745 + (n % 2 ? 254 : 0) + round(198 * sample(seed, n, set + 44))
+// Pair a drive with a sprint in a seeded order. Every visitor sees the
+// same target on stroke n. A fixed one-second hold misses the short catch.
+function stroke(seed: number, set: number, n: number) {
+  const long = sample(seed, Math.floor(n / 2), set + 62) < 0.5 === (n % 2 === 1)
+  return (long ? 1040 : 513) + round((long ? 229 : 225) * sample(seed, n, set + 44))
+}
 
 export function station(type: Exercise, seed: number, set: number, aid: number): Station {
   const start = { count: 0, at: -3000 }
@@ -101,7 +105,7 @@ export function station(type: Exercise, seed: number, set: number, aid: number):
         strokes: 0,
         error: 0,
         target: stroke(seed, set, 0),
-        window: round(228 - 13 * set + aid * 20),
+        window: round(clamp(201 - 11 * set + aid * 20, 147, 218)),
       }
     case 'wall':
       return { ...start, type, x: 0, y: 0, last: 0, throws: 0 }
@@ -123,7 +127,11 @@ export function strike(p: Athlete, s: Boxer, seed: number, set: number, t: numbe
   s.ok = move === s.cue[s.step]
   if (!s.ok) {
     p.misses++
-    s.ready = t + 435
+    // A bad punch breaks just the unfinished combo. Never take back
+    // the points from a completed sequence, including a full set.
+    p.points[set] = Math.min(25, 5 * s.count)
+    s.step = 0
+    s.ready = t + 512
     return
   }
   s.ready = t + (move === 'S' ? 292 : 175)
@@ -137,13 +145,25 @@ export function strike(p: Athlete, s: Boxer, seed: number, set: number, t: numbe
 
 export const load = (s: Bench, set: number) => 30 + 10 * set + 5 * s.count
 
+// The heavier end changes after a lockout. The wobble grows near the
+// top of the press, so the player can read the plates and correct it.
+export function rackPull(s: Bench, set: number, t: number) {
+  const bias = (s.count + set) % 2 ? -1 : 1
+  const sway = sin(t * 0.0042 + 1.21 * set + s.count * 1.91)
+  return bias * (0.639 + 0.044 * set) + (0.201 + 0.153 * s.height) * sway
+}
+
+export function liftSide(s: Bench, set: number, t: number) {
+  return s.lean > 0.135 ? -1 : s.lean < -0.135 ? 1 : rackPull(s, set, t) > 0 ? -1 : 1
+}
+
 // Hold a side to press. Both ends rise together while the low end catches
 // up. A changing side load pulls the bar out of level, especially at the top.
 export function press(p: Athlete, s: Bench, set: number, t: number, dt: number, steer: number, aid: number) {
   if (t < s.at + benchRest) return
   s.push = abs(steer) > 0.3 ? Math.sign(steer) : 0
   if (!s.push && !s.height) return
-  const load = (0.37 + set * 0.06) * sin(t * 0.004 + set + s.count * 1.9)
+  const load = rackPull(s, set, t)
   const force = 1.37 + set * 0.06 - aid * 0.085
   const lean = s.lean + dt * (force * s.push + load - (s.push ? 0 : 1.4 * s.lean))
   s.lean = round(lean * 10000) / 10000

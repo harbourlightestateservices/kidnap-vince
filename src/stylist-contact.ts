@@ -130,6 +130,10 @@ export class StreetPose {
     const holding = w.step === 'meet' && w.chase && w.chase.holder >= 0 && (i === 5 || i === w.chase.holder)
     const helping = p.ring?.kind === 'phantom'
     const call = p.phone?.state === 'talking' && !p.phone.paused && !p.ring
+    const lift =
+      !reduced && !w.raid && !call && !holding && !p.stance && p.swipeAt !== undefined
+        ? Math.max(0, sin(PI * clamp((now - p.swipeAt) / 950, 0, 1)))
+        : 0
     const dancing = (p.dance ?? 0) > now && !p.stance && !w.incident && !holding && !p.ring && !call
     this.grab = blend(this.grab, holding ? 1 : 0)
     this.aid = blend(this.aid, helping ? 1 : 0, 11)
@@ -142,7 +146,7 @@ export class StreetPose {
     )
     this.dance = blend(this.dance, dancing ? (reduced ? 0.28 : min(1, ((p.dance ?? 0) - now) / 320)) : 0, 12)
     const { prone, crouch, aid, dance, phone, carry, grab } = this
-    actor.streetReach = !!(prone || crouch || dance || aid || phone || carry || grab || punch)
+    actor.streetReach = !!(prone || crouch || dance || aid || phone || carry || grab || punch || lift > 0.01)
     const beat = reduced ? 1 : time * 9.6,
       rock = sin(beat),
       kick = cos(beat)
@@ -197,6 +201,11 @@ export class StreetPose {
       } else if (side === 'R' && punch > 0) {
         arm.x = lerp(arm.x, -1.49, punch)
         fore.x = lerp(fore.x, -1.2 * (1 - punch), min(1, punch * 3))
+      } else if (side === 'R' && lift > 0.01) {
+        arm.x = lerp(arm.x, -0.64, lift)
+        arm.z = lerp(arm.z, 0.19, lift)
+        fore.x = lerp(fore.x, -1.36, lift)
+        b.chest.rotation.y -= 0.18 * lift
       }
       if (side === 'L' && carry) {
         arm.x = lerp(arm.x, -0.24 + 0.054 * sin(beat), carry)

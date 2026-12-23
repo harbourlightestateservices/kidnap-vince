@@ -159,22 +159,24 @@ function reward(p: Rider, now: number, name: string, base: number, spot = -1) {
   // on the flat and mashing a single move quickly loses most of its value.
   const fresh = spot >= 0 && !p.visits.includes(spot)
   if (fresh) p.visits.push(spot)
-  const scale = p.speed < 1.4 ? 0.1 : p.speed < 3 ? 0.4 : 1
+  const stationary = p.speed < 1.4 && !(p.vert || p.grind >= 0)
+  const scale = stationary ? 0.035 : p.speed < 3 ? 0.4 : 1
+  if (stationary) endCombo(p)
   const pts = round(
-    (base * scale * [1, 0.65, 0.36, 0.2, 0.09, 0.04][min(5, old)] + (fresh ? 95 : 0)) *
+    (base * scale * [1, 0.65, 0.275, 0.109, 0.049, 0.018, 0.009][min(6, old)] + (fresh ? 95 : 0)) *
       (1 + min(5, p.streak) * 0.22),
   )
   if (!pts) return
-  if (old < 2) p.streak++
+  if (!stationary && old < 2) p.streak++
   else p.streak = 1
   p.best = max(p.best, p.streak)
   p.tricks++
   p.points += pts
   p.high = max(p.high, pts)
   p.until = now + comboMs
-  p.past = [name, ...p.past.slice(0, 4)]
+  p.past = [name, ...p.past.slice(0, 9)]
   p.combo = p.streak === 1 ? [name] : [...p.combo.slice(-2), name]
-  notify(p, now, name, pts)
+  notify(p, now, stationary ? 'Build speed · ' + name : old >= 2 && !fresh ? 'Repeat · ' + name : name, pts)
 }
 function straighten(p: Rider) {
   p.spin = 0
@@ -317,12 +319,13 @@ export function onGround(p: Rider, now: number) {
       (move ? moves[p.began >= 0 ? p.move : 'pop'].points : 0) +
       count * 0.49 +
       (p.nose ? 50 : 0) +
-      (held > 110 ? 55 + min(140, held * 0.19) + (caught ? 82 : 0) : 0)
+      (late ? 12 : held > 110 ? 55 + min(140, held * 0.19) + (caught ? 82 : 0) : 0)
     const label = [count ? (p.spin < 0 ? 'BS ' : 'FS ') + count : '', move, held > 110 ? p.grab : '']
       .filter(Boolean)
       .join(' ')
-    reward(p, now, label, pts + bonus)
-    if (caught) p.reason = 'Clean catch · ' + p.reason
+    reward(p, now, label, (pts + bonus) * (late ? 0.57 : 1))
+    if (late && p.noteAt === now) p.reason = 'Late release · ' + p.reason
+    if (caught && p.noteAt === now) p.reason = 'Clean catch · ' + p.reason
   }
   p.stance *= count % 360 ? -1 : 1
   if (!p.vert) p.yaw = wrap(p.yaw + a * 0.27)

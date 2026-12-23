@@ -3,7 +3,15 @@ import { setup } from './city-helper'
 import { gym, place } from '../shared/city'
 import { names } from '../shared/data'
 import { stateFor } from '../server/festival'
-import { activeTime, bell, flight, target, throwCycle, type Workout } from '../shared/festival/workout'
+import {
+  activeTime,
+  bell,
+  flight,
+  liftSide,
+  target,
+  throwCycle,
+  type Workout,
+} from '../shared/festival/workout'
 import type { Festival } from '../shared/festival'
 
 // Use genuine invitations, pad packets, the side-trip clock and city rewards.
@@ -87,11 +95,11 @@ it('awards the city buff and best score independently to a focused athlete and a
         use('fest:wall:' + d.set + ':' + point.x + ':' + point.y, 0)
       }
       if (b?.type === 'box' && t >= b.ready + 220) use('fest:box:0:' + b.cue[b.step], 1)
-      if (b?.type === 'bench')
+      if (b?.type === 'bench' && j % 6 === 0)
         game.input(names[1], {
           type: 'control',
           epoch: s.epoch,
-          value: { seq: 1000 + j, go: 0, steer: Math.floor(t / 360) % 2 ? 1 : -1, pitch: 0, yaw: 0 },
+          value: { seq: 1000 + j, go: 0, steer: liftSide(b, d.set, t), pitch: 0, yaw: 0 },
         })
       if (b?.type === 'row') {
         const cmd = b.held < 0 ? (t > b.at + 810 ? 'pull' : '') : t >= b.held + b.target ? 'release' : ''

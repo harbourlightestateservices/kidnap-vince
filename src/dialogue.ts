@@ -53,6 +53,8 @@ export type FrameSubject = {
 export class DialogueCamera {
   private subject?: number
   private focus = 0
+  private originalNear?: number
+  private near = 0
   private yaw = 0
   private pitch = 0
   private fov = 0
@@ -88,6 +90,13 @@ export class DialogueCamera {
         Math.atan(v)
       const yaw = Math.atan2(u, Math.cos(pitch) - v * Math.sin(pitch)) - azimuth
       const damp = first || reduced ? 1 : 1 - Math.exp(-dt / 88)
+      // A lamp post or another local can stand between the two heads.
+      // Move the near plane just short of the speaker, allowing for the
+      // off-axis framing of the face beside or above the reply sheet.
+      this.originalNear ??= cam.near
+      const depth = Math.hypot(d, q.eye - cam.position.y) / Math.hypot(u, v, 1)
+      const clearance = q.artist ? 0.71 : 0.43
+      this.near += (Math.max(this.originalNear, depth - clearance) - this.near) * damp
       this.yaw += turn(yaw - this.yaw) * damp
       this.pitch += (pitch - this.pitch) * damp
       this.fov += (fov - this.fov) * damp
@@ -99,11 +108,17 @@ export class DialogueCamera {
     this.focus = reduced ? Number(!!q) : clip(this.focus + dt * (q ? 1 / 445 : -1 / 252), 0, 1)
     if (!this.focus) {
       this.subject = undefined
+      if (this.originalNear !== undefined) {
+        cam.near = this.originalNear
+        this.originalNear = undefined
+        cam.updateProjectionMatrix()
+      }
       return
     }
     const f = smooth(this.focus)
     cam.position.x -= f * this.backup * this.alongX
     cam.position.z -= f * this.backup * this.alongZ
+    if (this.originalNear !== undefined) cam.near = this.originalNear + (this.near - this.originalNear) * f
     cam.fov += (this.fov - cam.fov) * f
     cam.rotation.y += turn(this.yaw - cam.rotation.y) * f
     cam.rotation.x += (this.pitch - cam.rotation.x) * f

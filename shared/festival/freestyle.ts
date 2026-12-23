@@ -81,6 +81,7 @@ export interface Freestyle {
   slipped: boolean
   pending?: Stroke
   landing?: 'stomp' | 'skid' | 'steady'
+  rushed?: boolean
 }
 // The equipment has to reach the snow beyond the end of the rail.
 export const runout = 3.8
@@ -100,7 +101,8 @@ export function linkOffer(r: Run, set: Freestyle, t: number, impair = 0) {
 export const loadCharge = (p: Rider, t: number) => (p.load ? clamp((t - p.load) / 530, 0, 1) : 0)
 export const trickTime = (r: Run, p: Rider, t: number) => (p.set && !p.set.caught ? max(0, p.set.end - t) : 0)
 export const obstacleTime = (r: Run) => (r.stop === 55 ? 905 : r.stop === 54 ? 1260 : 1540)
-export const jumpLength = (r: Run, p: Rider) => (p.set ? p.set.end - p.jump : obstacleTime(r))
+export const jumpLength = (r: Run, p: Rider) =>
+  p.set ? p.set.end - p.jump : obstacleTime(r) + (r.stop === 54 ? Math.round((p.pop ?? 0) * 205) : 0)
 export function startSet(r: Run, p: Rider, t: number, a: number) {
   const slide = railRide(p.park)
   const prepared = p.queue && t - p.queue.at <= 890 ? p.queue : undefined
@@ -124,7 +126,12 @@ export function startSet(r: Run, p: Rider, t: number, a: number) {
   }
   delete p.queue
   delete p.load
-  if (prepared) link(r, p, prepared.key, t, a)
+  if (prepared) {
+    // An early flat tap commits the trick but gives little lift. A loaded
+    // release, a hit at the lip or a flick at the apex gets full credit.
+    p.set.rushed = boost < 0.36 && t - prepared.at > 420
+    link(r, p, prepared.key, t, a)
+  }
   return p.set.moves.length > 0
 }
 function link(r: Run, p: Rider, key: Stroke, t: number, impair: number) {
@@ -138,7 +145,11 @@ function link(r: Run, p: Rider, key: Stroke, t: number, impair: number) {
   }
   const stunt = freestyleMove(r, set.slide, key)
   const duration = round(stunt.ms * (1 + impair * 0.14))
-  if (!set.moves.length && atPeak(set, p.jump, t)) set.value += 5
+  if (
+    !set.moves.length &&
+    (atPeak(set, p.jump, t) || (set.slide && abs(t - p.jump - (set.end - p.jump) * 0.41) <= 160))
+  )
+    set.value += 6
   set.moves.push(key)
   set.at = round(t)
   set.duration = duration
@@ -171,7 +182,8 @@ export function inputStyle(r: Run, p: Rider, seed: number, cmd: string, t: numbe
   const eta = (q.s - p.s) / max(r.pace * 0.56, p.speed)
   if (eta > 0.82 || eta < 0) return
   if (q.feature) {
-    if (!p.queue || t - p.queue.at > 230) p.queue = { at: round(t), power, key }
+    if (!p.queue || (t - p.queue.at > 230 && (key !== p.queue.key || power > p.queue.power + 0.28)))
+      p.queue = { at: round(t), power, key }
   } else if (t - p.move > 920) {
     // Slalom gates without a ramp still support a timed pole push.
     p.move = round(t)
@@ -234,7 +246,9 @@ export function landStyle(
     const clean = set.landing === 'stomp'
     const skid = set.landing === 'skid'
     const value = round(
-      (set.value + set.boost * 7 + (clean ? 9 : skid ? -4 : 0)) * (p.previous === last ? 0.86 : 1),
+      (set.value + set.boost * 7 + (clean ? 9 : skid ? -4 : 0)) *
+        (p.previous === last ? 0.86 : 1) *
+        (set.rushed && set.moves.length === 1 ? 0.46 : 1),
     )
     if (clean) p.speed = min(r.pace * 1.35, p.speed * 1.036)
     if (skid) p.speed *= 0.91

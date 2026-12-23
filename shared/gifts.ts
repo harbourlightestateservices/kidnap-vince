@@ -49,6 +49,10 @@ export function closestShop(p: Point,city=false) {
 // Count only time with access to the street. An outing can lock the crew indoors or at sea.
 export function canShop(w: World, i: number) {
   const p = w.people[i]
+  // A side round leaves the group's step on the road. Pause only the
+  // participant's gift search while their controls are tied to the venue.
+  const v = w.city?.guests?.[i]
+  if (v && (v.session !== undefined || v.ride || v.stall || v.errand)) return false
   return (
     !w.raid &&
     !w.jail &&

@@ -37,7 +37,15 @@ function attempt(stop: Sport, mode: 'keys' | 'touch' | 'idle' | 'bot', seed = 73
             2.8) /
             top,
         )
-      a.pad.steer = offset(target.x, p.x, p.vx, r.steer)
+      // Balance on the rail and flatten the wakeboard before landing.
+      // The next marker only becomes the steering target after that.
+      const land = stop === 54 && m.elapsed - p.jump >= airTime(r) * 0.52 && m.elapsed - p.jump < airTime(r)
+      a.pad.steer =
+        p.set?.slide && !p.set.caught
+          ? axis(-p.set.balance * 1.65)
+          : land
+            ? 0
+            : offset(target.x, p.x, p.vx, r.steer)
       a.pad.go = flight(r) ? offset(target.y, p.y, p.vy, r.steer * 0.66) : mode === 'keys' ? 0 : 0.31
       if (canMove(r, p, m.elapsed) && Math.abs(cue(r, d.seed, p, m.elapsed)) < 130)
         alpine.act(d, m, 3, 'move')
@@ -65,7 +73,7 @@ describe.each(stops)('activity %i', (stop) => {
     for (const mode of ['keys', 'touch'] as const) {
       for (const seed of [4, 73, 953]) {
         const { p, r, rank } = attempt(stop, mode, seed)
-        expect(p.finish).toBeGreaterThan(26_000)
+        expect(p.finish).toBeGreaterThan(45_000)
         expect(p.finish).toBeLessThan(duration)
         expect(p.next).toBe(r.count)
         expect(p.tricks).toBeLessThanOrEqual(p.hits)
@@ -169,3 +177,63 @@ it('ties break by raw points, then hits and time, independent of the viewer', ()
   expect(alpine.rank(d, m).map((a) => a.i)).toEqual([0, 1, 5, 4, 3, 2])
   expect(alpine.rank(d, m)).toEqual(alpine.rank(alpine.view!(d, -1), m))
 })
+
+// The steering is identical. Only the time of the trick input changes.
+function ride(stop: 54 | 55 | 56, aim: 'mash' | 'timed' | 'loaded' | 'coast', seed = 325) {
+  const { m, d, r, p, a, tick } = solo(stop, seed)
+  const press = (value: string) => alpine.act(d, m, 3, value)
+  let charging = false
+  for (let n = 0; m.elapsed < duration; n++) {
+    if (n % 4 === 0) {
+      const target = marker(r, d.seed, p.next)
+      const land =
+        stop === 54 && m.elapsed - p.jump > airTime(r) * 0.48 && m.elapsed - p.jump < airTime(r) * 1.14
+      a.pad.steer =
+        p.set?.slide && !p.set.caught
+          ? clamp(-p.set.balance * 1.65)
+          : land
+            ? 0
+            : clamp(((target.x - p.x - 0.22 * p.vx) * 2.6) / r.steer)
+      const dt = cue(r, d.seed, p, m.elapsed)
+      const tap = () => {
+        if (stop === 54) {
+          press('water:down')
+          press('water:up')
+        } else {
+          press('charge')
+          press('style:pop')
+        }
+      }
+      if (aim === 'mash') tap()
+      if (aim === 'timed' && canMove(r, p, m.elapsed) && Math.abs(dt) < 130) tap()
+      if (aim === 'loaded') {
+        if (!charging && dt > 810 && dt < 1280) {
+          press(stop === 54 ? 'water:down' : 'charge')
+          charging = true
+        }
+        if (charging && canMove(r, p, m.elapsed) && Math.abs(dt) < 135) {
+          press(stop === 54 ? 'water:up' : p.next % 2 ? 'style:heel' : 'style:kick')
+          charging = false
+        }
+      }
+    }
+    if (tick(40)) break
+  }
+  return { p, rank: alpine.rank(d, m)[0].score }
+}
+it.each([54, 55, 56] as const)(
+  'reserves gold for deliberate play on the %i course with accurate steering',
+  (stop) => {
+    for (const seed of [39, 111, 274]) {
+      const coast = ride(stop, 'coast', seed),
+        mash = ride(stop, 'mash', seed),
+        timed = ride(stop, 'timed', seed)
+      expect(coast.rank).toBeGreaterThanOrEqual(60)
+      expect(mash.rank).toBeLessThan(90)
+      expect(timed.rank).toBeGreaterThanOrEqual(90)
+      expect(timed.rank).toBeGreaterThanOrEqual(mash.rank + 5)
+      expect(mash.p.tricks).toBeLessThanOrEqual(mash.p.hits)
+      if (stop !== 55) expect(ride(stop, 'loaded', seed).rank).toBeGreaterThanOrEqual(90)
+    }
+  },
+)

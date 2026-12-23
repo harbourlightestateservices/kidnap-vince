@@ -1,10 +1,11 @@
 import { jumpLength } from '../../shared/festival/freestyle'
+import { waterBoard } from './alpine-board'
 import { snowPose } from './freestyle'
 import { Boot, RiderContact } from './freestyle-contact'
 import * as T from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { colors } from '../../shared/data'
-import { airTime, type AlpineState, type Rider } from '../../shared/festival/alpine'
+import { tension, airTime, type AlpineState, type Rider } from '../../shared/festival/alpine'
 import {
   bank,
   bend,
@@ -17,6 +18,7 @@ import {
   jumps,
   surface,
   water,
+  wakePitch,
   type Run,
 } from '../../shared/festival/alpine-course'
 import { ball, box, group, line, shade, tube } from '../art'
@@ -34,16 +36,22 @@ const colorOf = (i: number) => new T.Color(colors[i] || '#e84137').getHex()
 const boot = 0x202635
 const up = new T.Vector3(0, 1, 0)
 
+// A late grab still needs time to get back to a two-handed landing.
+function wakeGrab(r: Run, p: Rider, now: number) {
+  if (p.move < p.jump || p.move < 0) return 0
+  const span = clamp(p.jump + jumpLength(r, p) - p.move, 100, 671)
+  return sin(PI * curve((now - p.move) / span))
+}
+
 function plank(kit: ModelKit, root: T.Object3D, r: Run, c: number) {
+  if (water(r)) return waterBoard(kit, root, r.stop === 53, c)
   const g = group(root)
   // A shaped rocker at the nose and tail, with a continuous edge and
   // a narrower waist. Bindings stand above the actual deck.
-  const ski = r.stop === 55,
-    surf = r.stop === 53,
-    tow = r.stop === 54
-  const half = surf ? 1.28 : tow ? 0.824 : ski ? 1.067 : 0.906
-  const width = surf ? 0.351 : tow ? 0.244 : ski ? 0.077 : 0.189
-  const depth = surf ? 0.122 : 0.072
+  const ski = r.stop === 55
+  const half = ski ? 1.067 : 0.906
+  const width = ski ? 0.077 : 0.189
+  const depth = 0.072
   const steps = 30
   const coords: number[] = [],
     tints: number[] = [],
@@ -56,12 +64,8 @@ function plank(kit: ModelKit, root: T.Object3D, r: Run, c: number) {
   for (let j = 0; j <= steps; j++) {
     const q = j / steps,
       u = 2 * q - 1
-    const w =
-      width *
-      (surf
-        ? Math.sqrt(1 - u * u) * (0.96 + u * 0.106)
-        : (0.82 + 0.21 * u * u) * (0.31 + 0.69 * curve((1 - Math.abs(u)) / 0.07)))
-    const y = depth + (0.16 + Number(surf) * 0.066) * Math.max(0, (Math.abs(u) - 0.696) / 0.304) ** 2
+    const w = width * (0.82 + 0.21 * u * u) * (0.31 + 0.69 * curve((1 - Math.abs(u)) / 0.07))
+    const y = depth + 0.16 * Math.max(0, (Math.abs(u) - 0.696) / 0.304) ** 2
     const tint = j === 3 || j === 4 || j === 25 ? cream : j < 2 || j > 26 ? ink : j % 14 === 7 ? sunny : c
     for (const side of [-1, 1]) {
       add(w * side, y - depth, u * half, ink)
@@ -86,12 +90,10 @@ function plank(kit: ModelKit, root: T.Object3D, r: Run, c: number) {
   const material = new T.MeshStandardMaterial({ side: T.DoubleSide, vertexColors: true })
   kit.mesh(g, geo, material)
   const detail = group(g)
-  if (!surf) {
-    for (const side of [-1, 1]) {
-      const z = side * (ski ? 0.174 : 0.293)
-      box(detail, ink, 0, depth + 0.039, z, 2 * width * 0.86, 0.073, ski ? 0.1 : 0.134, 1)
-      box(detail, cream, 0, depth + 0.084, z, 2 * width * 0.792, 0.033, ski ? 0.08 : 0.07)
-    }
+  for (const side of [-1, 1]) {
+    const z = side * (ski ? 0.174 : 0.293)
+    box(detail, ink, 0, depth + 0.039, z, 2 * width * 0.86, 0.073, ski ? 0.1 : 0.134, 1)
+    box(detail, cream, 0, depth + 0.084, z, 2 * width * 0.792, 0.033, ski ? 0.08 : 0.07)
   }
   for (const side of [-1, 1])
     box(
@@ -221,6 +223,8 @@ class Cast {
     poles: T.Group[],
     handle?: T.Group,
     pose?: ReturnType<typeof snowPose>,
+    load = 0,
+    direction = -1,
   ) {
     const b = this.b,
       model = this.model
@@ -235,7 +239,7 @@ class Cast {
     const grip = pose?.grip ?? 0
     const spread = pose?.splay ?? 0
     b.spine01.rotation.x += 0.17 * crouch + (skis ? 1.16 : 1.252) * grip
-    if (tow) b.spine01.rotation.x += 1.51 * move
+    if (tow) b.spine01.rotation.x += 1.51 * move + load * 0.22
     b.chest.rotation.x = wing
       ? 0.025
       : skis
@@ -249,6 +253,19 @@ class Cast {
       (sideOn ? -0.52 : -lean * 0.172) * (1 - grip) + (pose?.twist ?? 0) * (1 - 1.38 * grip)
     b.head.rotation.y = (sideOn ? -0.847 : -lean * 0.354) * (1 - grip)
     b.head.rotation.x = wing ? -0.722 : -b.chest.rotation.x * 0.743 - grip * 0.43
+    if (r.stop === 53) {
+      // Lead with the shoulders while the back knee loads the rail.
+      // Keep the gaze down the line and the hips over the planted feet.
+      b.spine01.rotation.x += 0.145 + 0.34 * load + 0.117 * move
+      b.chest.rotation.x += 0.085 + 0.18 * load
+      b.chest.rotation.y = -0.58 + 0.21 * lean + 0.33 * direction * move
+      b.chest.rotation.z = 0.097 - 0.151 * move + 0.092 * load
+      b.head.rotation.y = -0.82 - 0.26 * direction * move
+      b.head.rotation.x = -0.207 - load * 0.29
+    } else if (tow) {
+      b.chest.rotation.x += load * 0.148
+      b.head.rotation.x -= 0.217 * load
+    }
     for (const [side, s] of [
       ['L', 1],
       ['R', -1],
@@ -263,12 +280,20 @@ class Cast {
         upper.rotation.set(-1.495, 0, s * 0.503)
         lower.rotation.x = -1.203 + s * lean * 0.306
       } else if (tow) {
-        const reach = s > 0 ? move : 0
+        const reach = s * direction < 0 ? move : 0
         upper.rotation.set(-1.16 + reach * 1.341, 0, s * (0.012 + 0.432 * reach))
         lower.rotation.set(-0.671 + reach * 0.519, 0, -s * 0.132)
       } else if (skis) {
         upper.rotation.set(-0.344 + move * 0.961 + s * lean * 0.18, 0, s * 0.384)
         lower.rotation.x = -0.826
+      } else if (r.stop === 53) {
+        const wind = lean * 0.36 + direction * move * 0.59
+        upper.rotation.set(
+          -0.32 - 0.36 * s + s * wind - 0.19 * load,
+          0,
+          s * (1.086 - 0.296 * load - 0.216 * s + wind * s * 0.56),
+        )
+        lower.rotation.set(-0.324 - 0.312 * load + 0.16 * s, 0, 0.118 * s)
       } else if (!sit) {
         upper.rotation.set(-0.533 + move * s * 0.609, 0, s * (1.13 + lean * 0.37 * s - 0.59 * jump))
         lower.rotation.x = -0.231 - move * 0.54
@@ -308,12 +333,18 @@ class Cast {
         right.set(0, y, -z, -PI * 0.5 - 0.32)
       }
       const normal = (skis ? 0.23 : 0.17) + 0.174 * lean ** 2 + 0.161 * jump + (pose ? 0 : move * 0.167)
-      const bend = normal * (1 - 0.7 * spread) + 0.69 * crouch + 0.24 * grip + (tow ? 0.56 * move : 0)
+      const bend =
+        normal * (1 - 0.7 * spread) +
+        0.69 * crouch +
+        0.24 * grip +
+        (tow ? 0.05 + 0.51 * move + 0.39 * load : r.stop === 53 ? 0.115 + 0.42 * load : 0)
       const reach = (pose?.side ?? 0) * grip
       const weight = skis
         ? lean * 0.22 * (1 - grip) + 0.365 * max(0, -reach)
         : -reach * 0.196 - (pose?.tilt ?? 0) * 0.09
-      contact.plant(left, right, bend, weight, !skis && reach < 0 ? -reach * 0.166 : 0)
+      const shift =
+        r.stop === 53 ? -0.159 + 0.33 * load - 0.124 * move : tow ? -lean * 0.108 * (1 - move) : weight
+      contact.plant(left, right, bend, shift, !skis && reach < 0 ? -reach * 0.166 : 0)
       if (pose?.grip) {
         const hand = pose.side > 0 ? 'L' : 'R'
         if (skis) contact.grip(hand, -0.17, 0.094, -0.284, pose.grip)
@@ -323,7 +354,7 @@ class Cast {
         contact.pole('L', poles[0])
         contact.pole('R', poles[1])
       }
-      if (handle) contact.tow(handle, move)
+      if (handle) contact.tow(handle, move, direction)
     } else if (sit) model.position.y = r.stop === 57 ? -0.739 : -0.558
   }
   sledPalm(frame: T.Group, side: number, target: T.Vector3) {
@@ -433,14 +464,15 @@ export class Athlete {
         box(wing, sunny, 0, 1.174, -0.27, 0.231, 0.072, 0.032)
       }
     }
-    if (!flight(r)) this.shadow = shade(scene, 0, 0, 0.716, 1.14)
+    if (!flight(r) && !water(r)) this.shadow = shade(scene, 0, 0, 0.716, 1.14)
   }
   draw(p: Rider, time: number, first: boolean, show: boolean, reduced: boolean) {
     const r = this.r,
       t = time * 0.001
     const travel = clamp(p.vx / r.steer)
     const lean = p.edge === undefined ? travel : travel * 0.66 + p.edge * 0.34
-    const move = sin(PI * curve((time - p.move) / (r.stop === 59 ? 796 : 671)))
+    const move =
+      r.stop === 54 ? wakeGrab(r, p, time) : sin(PI * curve((time - p.move) / (r.stop === 59 ? 796 : 671)))
     const coast = flight(r) ? curve((p.s / r.length - 0.923) / 0.055) : 0
     const active = time >= r.start
     const length = jumpLength(r, p)
@@ -453,19 +485,28 @@ export class Athlete {
     // Follow the ramp angle at takeoff. A tall kicker lifts the equipment
     // clear of the lip before the character tucks for the jump.
     const approach = (r.stop === 55 || r.stop === 56) && p.y > 0.05 && time - p.jump > length
+    const tow = r.stop === 54,
+      surf = r.stop === 53
+    const pressure = water(r) ? tension(p, time) : 0
+    const landing = tow && p.landed !== undefined ? sin(PI * curve((time - p.landed) / 420)) : 0
+    const direction = tow ? (p.style === 'Tail grab' ? 1 : -1) : (p.line ?? 1)
     const incline = grade(r, p.s, p.x, t) + (approach ? 0.22 * Math.sqrt(p.y) : 0)
+    const kicker = tow ? (time - p.jump < length ? 1 - curve((time - p.jump) / 276) : curve(p.y / 0.15)) : 0
+    const pitch = kicker
+      ? T.MathUtils.lerp(incline, wakePitch(p.y + surface(r, p.s, p.x, t)), kicker)
+      : incline
+    const bankAngle = water(r)
+      ? (edge - lean * (tow ? 0.157 : 0.147)) * (1 - kicker) * (1 - jump)
+      : -lean * (r.stop === 57 ? 0.096 : r.stop === 55 ? 0.082 : 0.238) + edge * (1 - jump)
     this.root.visible = show
     if (!show) {
       this.shadow && (this.shadow.visible = false)
       return
     }
-    this.root.position.copy(track(r, p.s, p.x, p.y + (flight(r) ? 0.048 : 0.053), t))
-    this.root.rotation.set(
-      flight(r) ? 0 : incline * (1 - jump * (onRail ? 0 : 0.71)),
-      turn,
-      -lean * (r.stop === 57 ? 0.096 : r.stop === 55 ? 0.082 : 0.238) + edge * (1 - jump),
-      'YXZ',
+    this.root.position.copy(
+      track(r, p.s, p.x, p.y + (flight(r) ? 0.048 : water(r) ? -0.027 + 0.046 * kicker : 0.053), t),
     )
+    this.root.rotation.set(flight(r) ? 0 : pitch * (1 - jump * (onRail ? 0 : 0.71)), turn, bankAngle, 'YXZ')
     this.yaw.rotation.y = active ? -lean * 0.358 : 0
     this.yaw.rotation.x =
       jump * 0.198 + (!reduced && time - p.hit < 334 ? 0.114 * sin((time - p.hit) * 0.019) : 0)
@@ -486,15 +527,23 @@ export class Athlete {
     body.rotation.set(0, PI, 0, 'YXZ')
     if (r.stop === 53 || r.stop === 56) {
       body.rotation.y = -PI * 0.5
-      if (r.stop === 53) this.yaw.rotation.y += move * 0.727
-      else if (onRail && !p.set?.moves.length) {
+      if (r.stop === 53) {
+        this.yaw.rotation.y =
+          -Math.atan2(p.vx, max(5, p.speed)) - direction * move * (0.329 + 0.215 * (p.flow ?? 0))
+        this.yaw.rotation.x += 0.037 + move * 0.083
+        // A board can follow a steep face without leaning the rider all
+        // the way down to the water. The IK solver keeps both soles set.
+        body.rotation.x = 0.224 * bankAngle - 0.115 * lean
+      } else if (onRail && !p.set?.moves.length) {
         this.yaw.rotation.y += jump * 0.803
         this.yaw.rotation.x = move * 0.194
       } else if (!p.set?.moves.length && p.move >= p.jump && p.move >= 0 && !reduced)
         this.yaw.rotation.y += tau * curve((time - p.move) / max(225, p.jump + airTime(r) - p.move))
     } else if (r.stop === 54) {
-      this.yaw.rotation.z = -move * 0.553
-      this.yaw.rotation.x += move * 0.432
+      this.yaw.rotation.y += (-0.278 + 0.071 * lean) * (1 - kicker)
+      this.yaw.rotation.z = direction * move * 0.553
+      this.yaw.rotation.x += move * 0.432 + 0.046 * (1 - kicker) * (1 - jump)
+      body.rotation.z = bankAngle * 0.31
       this.bar!.position.set(0, 1.18 - jump * 0.237, -0.671)
       this.bar!.visible = !first
     } else if (r.stop === 55) {
@@ -553,7 +602,21 @@ export class Athlete {
         this.wing!.visible = coast < 0.55
       }
     }
-    if (body.visible) this.cast.draw(r, t, lean, move, jump, finish, this.boards, this.poles, this.bar, pose)
+    if (body.visible)
+      this.cast.draw(
+        r,
+        t,
+        lean,
+        move,
+        jump,
+        finish,
+        this.boards,
+        this.poles,
+        this.bar,
+        pose,
+        pressure * (1 - jump) + 0.663 * landing,
+        direction,
+      )
     for (const { mesh, side, anchor } of this.cords) {
       mesh.visible = !first
       if (first) continue
@@ -685,7 +748,7 @@ export class Equipment {
       lean = clamp(p.vx / r.steer),
       t = f.time
     const drift = f.reduced ? 0 : sin(t * 0.0053) * 0.013
-    const move = sin(PI * curve((t - p.move) / (r.stop === 54 ? 671 : 624)))
+    const move = r.stop === 54 ? wakeGrab(r, p, t) : sin(PI * curve((t - p.move) / 624))
     const pose = p.set ? snowPose(r, p, t, true, f.reduced) : null
     const ratio = (this.camera.aspect = f.w / f.h)
     this.camera.updateProjectionMatrix()
@@ -718,11 +781,11 @@ export class Equipment {
         g.position.y -= pose.grip * 0.23
         g.rotation.z += pose.grip * sign * 0.38
       }
-      if (r.stop === 54 && sign < 0) {
-        g.position.x -= gap * 0.35 * move
+      if (r.stop === 54 && sign === (p.style === 'Tail grab' ? 1 : -1)) {
+        g.position.x += sign * gap * 0.35 * move
         g.position.y -= 0.26 * move
         g.rotation.x -= 0.6 * move
-        g.rotation.z -= 0.58 * move
+        g.rotation.z += sign * 0.58 * move
       }
       g.scale.setScalar(size)
     }

@@ -59,6 +59,12 @@ export interface Rider {
   load?: number
   queue?: { key: Stroke; power: number; at: number }
   previous?: Stroke
+  press?: number
+  flow?: number
+  pop?: number
+  landed?: number
+  style?: string
+  line?: number
   switch?: boolean
   moment: Moment
   gain: number
@@ -69,14 +75,14 @@ export interface AlpineState {
   crew: (Rider | null)[]
 }
 const { abs, min, max, round, hypot, exp } = Math
-export const duration = 54_000
+export const duration = 82_000
 export const coolDown = 1390
 export const airTime = obstacleTime
 export const sliding = (r: Run, p: Rider) =>
   railRide(p.park) && p.next > 0 && p.s - (r.length * p.next) / (r.count + 1) < railLength(r)
 export const parkArc = (r: Run, p: Rider) =>
   (r.stop === 54
-    ? 1.95
+    ? 1.76 + (p.pop ?? 0) * 0.87
     : r.stop === 55
       ? p.park === 'big air'
         ? 1.68
@@ -98,14 +104,16 @@ const fixed = (x: number) => round(x * 1000) / 1000
 /** Centre of the action cue relative to now, in milliseconds. For board
  * tricks, wait until airborne. All other actions target the gate itself. */
 export function cue(r: Run, seed: number, p: Rider, now: number) {
-  if (jumps(r) && now - p.jump < jumpLength(r, p)) return p.jump + jumpLength(r, p) * 0.41 - now
+  if ((jumps(r) || (p.set && !p.set.caught)) && now - p.jump < jumpLength(r, p))
+    return p.jump + jumpLength(r, p) * 0.41 - now
   if (p.next >= r.count) return Infinity
   const m = marker(r, seed, p.next)
   const seconds = (m.s - p.s) / max(r.pace * 0.6, p.speed)
-  return 1000 * seconds + (jumps(r) ? airTime(r) * 0.41 : -280)
+  return 1000 * seconds + (jumps(r) || m.feature ? airTime(r) * 0.41 : -280)
 }
 export function canMove(r: Run, p: Rider, now: number) {
   if (now < r.start || p.finish || now - p.move < coolDown || now - p.hit < 340) return false
+  if (p.set && !p.set.caught) return !p.set.moves.length && now < p.set.end - 100
   if (jumps(r)) return p.move < p.jump && now >= p.jump && now - p.jump < jumpLength(r, p) - 100
   return p.next < r.count
 }
@@ -115,23 +123,81 @@ function award(p: Rider, t: number, moment: Moment, points = 0) {
   p.moment = moment
   p.at = round(t)
 }
-function move(r: Run, p: Rider, t: number) {
+// A tap is the accessible route. Holding before the gate builds
+// pressure, and releasing at the cue turns it into a stronger manoeuvre.
+export function tension(p: Rider, now: number) {
+  if (p.press === undefined) return 0
+  const age = now - p.press
+  return clamp((age - 100) / 760, 0, 1) * (1 - curve((age - 1640) / 870))
+}
+function waterInput(r: Run, p: Rider, seed: number, t: number, cmd: string) {
+  if (cmd === 'water:cancel') {
+    delete p.press
+    return
+  }
+  if (p.finish || t < r.start) return
+  const wake = r.stop === 54
+  const airborne = wake && t - p.jump < jumpLength(r, p)
+  if (cmd === 'water:down') {
+    if (p.press !== undefined) return
+    // Starting in the gold zone is a snap. A separate press in the
+    // air grabs immediately, even without preloading the kicker.
+    if (airborne || (!wake && cue(r, seed, p, t) < 435)) {
+      move(r, p, t)
+      return
+    }
+    if (p.next < r.count) p.press = t
+    return
+  }
+  if (cmd === 'water:up' && p.press !== undefined) {
+    const power = tension(p, t)
+    delete p.press
+    if (!wake || airborne) move(r, p, t, power)
+  }
+}
+
+function move(r: Run, p: Rider, t: number, power = 0) {
   if (!canMove(r, p, t)) return
   p.move = round(t)
+  if (r.stop === 53 || r.stop === 54) {
+    p.flow = power
+    p.line = Math.sign(p.vx) || Math.sign(p.x) || 1
+  }
   if (!jumps(r)) return
   const length = jumpLength(r, p)
   const accuracy = clamp(1 - abs(t - p.jump - length * 0.41) / (length * 0.51), 0, 1)
   p.tricks++
-  award(p, t, accuracy > 0.8 ? 'perfect' : 'trick', 13 + accuracy * 13)
+  if (r.stop === 54) {
+    const fullyLoaded = (p.pop ?? 0) > 0.5 && power > 0.3
+    const mistimed = accuracy < 0.54
+    p.style = mistimed
+      ? t - p.jump < length * 0.41
+        ? 'Early grab'
+        : 'Late grab'
+      : fullyLoaded
+        ? p.line === 1
+          ? 'Tail grab'
+          : 'Nose grab'
+        : 'Grab'
+    award(p, t, accuracy > 0.8 ? 'perfect' : 'trick', 4 + accuracy * 22 + (fullyLoaded ? 9 : 0))
+  } else award(p, t, accuracy > 0.8 ? 'perfect' : 'trick', 13 + accuracy * 13)
 }
 function cross(r: Run, p: Rider, a: Entrant, m: Marker, t: number) {
   p.next++
   delete p.set
   delete p.park
+  delete p.style
+  if (r.stop === 54) {
+    p.pop = tension(p, t)
+    delete p.flow
+  }
+  if (r.stop === 53) delete p.press
   const dist = hypot(p.x - m.x, flight(r) ? p.y - m.y : 0)
   const quality = 1 - dist / (m.radius + a.edge * 0.08)
   if (quality < 0 || a.locked) {
     delete p.queue
+    delete p.press
+    if (r.stop === 54) p.pop = 0
     p.chain = 0
     p.speed *= 0.93
     award(p, t, 'miss')
@@ -140,29 +206,34 @@ function cross(r: Run, p: Rider, a: Entrant, m: Marker, t: number) {
   p.hits++
   p.chain++
   p.best = max(p.best, p.chain)
-  let base = 56 + quality * 20 + min(8, p.chain * 2)
+  let base = (r.stop <= 54 ? 39 + quality * 24 : 47 + quality * 23) + min(8, p.chain * 2)
   if (m.feature) {
     // A clean central approach catches the narrow rail. The sides
     // stay playable as ordinary jumps, with no free slide bonus.
     const slide = railRide(m.feature) && dist <= railWidth(m.feature)
     p.park = railRide(m.feature) && !slide ? 'kicker' : m.feature
-    if (slide) base += 10
+    // Pay once for the line. A second award depends on a landed trick.
+    base += slide ? -9 : -13
   }
   if (jumps(r) || m.feature) {
-    p.y = p.lip = ramp(r, m, m.s, p.x)
+    p.y = p.lip = ramp(r, m, m.s, p.x, t / 1000)
     p.vy = railRide(p.park) ? 0 : airTime(r) * 0.0044
     p.jump = round(t)
-    const prepared = m.feature && startSet(r, p, t, a.impairment)
-    if (jumps(r) || prepared) {
-      award(p, t, 'launch', base)
-      return
-    }
+    if (m.feature) startSet(r, p, t, a.impairment)
+    award(p, t, 'launch', base)
+    return
   }
   // Score a timed snap / push / kick / flare / roll only once per marker.
   const diff = abs(t - p.move - 280)
   const trick = diff < 560
   if (trick) p.tricks++
-  const bonus = trick ? 13 + 13 * (1 - diff / 560) : 0
+  let bonus = trick ? 13 + 13 * (1 - diff / 560) : 0
+  if (r.stop === 55 && trick) bonus = 5 + 21 * clamp((530 - diff) / 355, 0, 1)
+  if (r.stop === 53 && trick) {
+    const charged = (p.flow ?? 0) > 0.48
+    p.style = charged ? (m.x < 0 ? 'Cutback' : 'Bottom turn') : 'Snap'
+    bonus += charged ? 12 : 0
+  }
   if (r.stop === 58) p.vy = max(p.vy, 3 + bonus * 0.13)
   p.speed = min(r.pace * 1.35, p.speed + r.pace * (r.stop === 57 ? 0.24 : trick ? 0.11 : 0.036))
   award(p, t, trick ? (diff < 135 ? 'perfect' : 'trick') : 'gate', base + bonus)
@@ -181,8 +252,10 @@ function pilot(r: Run, d: AlpineState, p: Rider, a: Entrant, level: number, m: M
     u(3) < 0.38 + 0.18 * level &&
     cue(r, d.seed, p, t) < (u(4) - 0.48) * (850 - 190 * level) &&
     cue(r, d.seed, p, t) > -410
-  )
-    move(r, p, t)
+  ) {
+    if (p.set && !p.set.caught) inputStyle(r, p, d.seed, 'style:pop', t, a.impairment)
+    else move(r, p, t)
+  }
   return {
     steer: aim(tx - p.x, p.vx, r.steer),
     go: flight(r) ? aim(ty - p.y, p.vy, r.steer * 0.66) : 0.04 + level * 0.21 + u(5) * 0.19,
@@ -194,6 +267,7 @@ function step(r: Run, d: AlpineState, p: Rider, a: Entrant, level: number, t: nu
   const pad = a.bot && !a.locked ? pilot(r, d, p, a, level, m, t) : a.pad
   const go = a.locked ? 0 : safe(pad.go),
     steer = a.locked ? 0 : safe(pad.steer)
+  if (p.press !== undefined && (t - p.press > 2510 || a.locked)) delete p.press
   const airtime = jumpLength(r, p)
   const inAir = (jumps(r) || (r.stop === 55 && !!p.park)) && t - p.jump < airtime && !railRide(p.park)
   const recent = t - p.hit < 310
@@ -215,14 +289,16 @@ function step(r: Run, d: AlpineState, p: Rider, a: Entrant, level: number, t: nu
     case 53:
       // Gravity pulls the surfer off the shoulder. Pump down the face to
       // gain speed and cut back to catch the next section of the wave.
-      pull = -bankAngle * 2.35
-      thrust -= bankAngle * steer * 0.18
-      response = 4.35
+      pull = -bankAngle * 2.75
+      thrust -= bankAngle * steer * 0.37
+      thrust += t - p.move < 680 ? (p.flow ?? 0) * 0.14 : -tension(p, t) * 0.047
+      response = 4.65 + tension(p, t) * 0.43
       break
     case 54:
       // Tension on a 17 m rope pulls the board back towards the boat.
-      pull = -p.x * 0.21
-      response = 4.8
+      pull = -p.x * 0.17 - bankAngle * 1.31
+      response = 5.17
+      thrust += abs(steer) * 0.039 - abs(p.x) * 0.006
       break
     case 55:
       thrust += go * 0.038
@@ -294,8 +370,22 @@ function step(r: Run, d: AlpineState, p: Rider, a: Entrant, level: number, t: nu
       p.y = (1 - u) * p.lip + 4 * u * (1 - u) * arc
       p.vy = ((4 * (1 - 2 * u) * arc - p.lip) * 1000) / airtime
     } else {
-      p.y = p.next >= r.count ? 0 : ramp(r, m, p.s, p.x)
+      p.y = p.next >= r.count ? 0 : ramp(r, m, p.s, p.x, t / 1000)
       p.vy = 0
+    }
+    if (r.stop === 54 && !inAir && p.jump >= 0 && (p.landed ?? -1) < p.jump) {
+      p.landed = round(t)
+      delete p.press
+      const balanced = !a.locked && abs(p.vx) < r.steer * 0.84 && abs(p.x) < r.edge - 0.45 && t - p.hit > 420
+      if (!balanced) {
+        p.chain = 0
+        p.speed *= 0.895
+        p.style = 'Rough landing'
+        award(p, t, 'bail')
+      } else {
+        p.style = p.move >= p.jump ? 'Clean landing' : 'Landed'
+        award(p, t, 'gate', p.move >= p.jump ? 10 : 3)
+      }
     }
     if (park(r)) landStyle(r, p, t, dt, steer, a.locked, a.impairment)
   }
@@ -303,7 +393,7 @@ function step(r: Run, d: AlpineState, p: Rider, a: Entrant, level: number, t: nu
   if (p.s >= r.length) {
     p.finish = round(t)
     const accuracy = clamp(1 - abs(p.x) / r.edge, 0, 1)
-    const pace = clamp((46_000 - t) / 11_000, 0, 1)
+    const pace = clamp(((r.length / r.pace) * 1190 - t) / ((r.length / r.pace) * 262), 0, 1)
     const bonus = p.hits > 0 ? (flight(r) ? accuracy * 54 + pace * 26 : accuracy * 22 + pace * 58) : 0
     award(p, t, 'finish', bonus)
   }
@@ -350,7 +440,8 @@ const alpine: Competition<AlpineState> = {
       p = d.crew[i]
     if (!p || !a?.active || a.locked || a.bot) return
     const r = runAt(d.stop)
-    if (cmd === 'move' && p.set && !p.set.caught)
+    if ((r.stop === 53 || r.stop === 54) && cmd.startsWith('water:')) waterInput(r, p, d.seed, m.elapsed, cmd)
+    else if (cmd === 'move' && p.set && !p.set.caught)
       inputStyle(r, p, d.seed, 'style:pop', m.elapsed, a.impairment)
     else if (cmd === 'move' && !(p.set && r.stop === 56)) move(r, p, m.elapsed)
     else inputStyle(r, p, d.seed, cmd, m.elapsed, a.impairment)

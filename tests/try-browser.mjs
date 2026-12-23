@@ -11,7 +11,26 @@ try {
     const [width, height] = size.split('x').map(Number),
       touch = width < 1000
     const p = await browser.newPage({ viewport: { width, height }, isMobile: touch, hasTouch: touch })
-    await p.addInitScript(()=>performance.setResourceTimingBufferSize(3000))
+    await p.addInitScript(
+      (guides) => {
+        performance.setResourceTimingBufferSize(3000)
+        if (!guides) return
+        // Locate the rendered button even on an offline or bundled build.
+        // Keep the current canvas identity so a previous event cannot pass.
+        const proto = CanvasRenderingContext2D.prototype
+        const draw = proto.fillText
+        window.labels = new Map()
+        proto.fillText = function (label, x, y, ...args) {
+          const key = String(label).trim().toLowerCase()
+          if ((key === 'tricks' || key === '×') && this.canvas.closest?.('#festival')) {
+            const at = this.getTransform().transformPoint({ x, y })
+            window.labels.set(key, { canvas: this.canvas, x: at.x, y: at.y })
+          }
+          return draw.call(this, label, x, y, ...args)
+        }
+      },
+      touch && process.env.GUIDES === '1',
+    )
     const errors = []
     p.on('pageerror', (e) => {
       if (!e.stack?.includes('/@vite/client')) errors.push(e.stack)
@@ -55,7 +74,17 @@ try {
       assert.equal(total, 35)
       await tap('[data-try="63"]')
       await p.locator('.sportCamera').waitFor()
-      await p.waitForTimeout(5100)
+      // Shader compilation can slow a phone or a busy desktop. The local
+      // clock clamps frame gaps, so wait for the in-game start signal.
+      const readyToPlay = () =>
+        p.waitForFunction(
+          () =>
+            document.querySelector('#festival time')?.textContent &&
+            document.querySelector('#festival aside')?.hidden,
+          null,
+          { timeout: 25000 },
+        )
+      await readyToPlay()
       await snap('skate')
       await expectSaved()
       if (process.env.GUIDES === '1') {
@@ -66,27 +95,27 @@ try {
             await tap('[data-activities="1"]')
             await tap('[data-try="' + id + '"]')
             await p.locator('.sportCamera').waitFor()
-            await p.waitForTimeout(5300)
+            await readyToPlay()
           }
           const guide = async (open) => {
             if (!touch) return p.keyboard.press('h')
-            const point = await p.evaluate(
-              async ({ id, open }) => {
-                const r = document.querySelector('#festival canvas').getBoundingClientRect()
-                const f = { touch: true, w: r.width, h: r.height }
-                let q = { x: f.w / 2, y: f.h / 2 }
-                if (id === 63) {
-                  const { buttons, book } = await import('/src/festival/skate-book.ts')
-                  q = open ? buttons(f).top[0] : book(f, 'book', false).find((b) => b.key === 'close')
-                } else if (open) {
-                  const { layout } = await import('/src/festival/alpine-hud.ts')
-                  const { action: a } = layout(f)
-                  q = { x: a.x, y: a.y - a.r - 32 }
+            const key = open ? 'tricks' : id === 63 ? '×' : ''
+            const position = await p.waitForFunction((k) => {
+              const canvas = document.querySelector('#festival canvas')
+              const r = canvas?.getBoundingClientRect()
+              if (!r?.width) return false
+              if (!k) return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+              const label = window.labels.get(k)
+              return (
+                label?.canvas === canvas && {
+                  x: (label.x * r.width) / canvas.width + r.x,
+                  y: (label.y * r.height) / canvas.height + r.y,
                 }
-                return { x: q.x + r.x, y: q.y + r.y }
-              },
-              { id, open },
-            )
+              )
+            }, key)
+            const point = await position.jsonValue()
+            await position.dispose()
+            await p.evaluate(() => window.labels.clear())
             return p.touchscreen.tap(point.x, point.y)
           }
           await guide(true)
@@ -118,7 +147,7 @@ try {
           const url = performance
             .getEntriesByType('resource')
             .find((a) => a.name.includes('/src/localRoom.ts'))
-          const { LocalRoom } = await import(url?.name??'/src/localRoom.ts')
+          const { LocalRoom } = await import(url?.name ?? '/src/localRoom.ts')
           const method = LocalRoom.prototype.send
           LocalRoom.prototype.send = function (...args) {
             window.live = this

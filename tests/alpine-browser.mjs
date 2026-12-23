@@ -24,6 +24,7 @@ try {
           const { stateFor } = await import('/server/festival/index.ts')
           const { marker, runAt, clamp, flight } = await import('/shared/festival/alpine-course.ts')
           const { cue, canMove } = await import('/shared/festival/alpine.ts')
+          const { jumpLength } = await import('/shared/festival/freestyle.ts')
           const room = window.practiceRoom,
             g = room.game,
             t = g.street,
@@ -61,8 +62,20 @@ try {
               done: !v.session,
               stop: k,
               active: !!stateFor(g.s, me, t).world?.festival,
-              x: axis(target.x, a.x, a.vx, r.steer),
+              x:
+                a.set?.slide && !a.set.caught
+                  ? clamp(-a.set.balance * 1.65)
+                  : k === 54 && now - a.jump >= jumpLength(r, a) * 0.48 && now - a.jump < jumpLength(r, a)
+                    ? 0
+                    : axis(target.x, a.x, a.vx, r.steer),
               y: flight(r) ? axis(target.y, a.y, a.vy, r.steer * 0.66) : 0,
+              load:
+                k <= 54 &&
+                now > r.start &&
+                a.next < r.count &&
+                a.next % 3 !== 1 &&
+                cue(r, f.data.seed, a, now) > (k === 54 ? 1040 : 820) &&
+                cue(r, f.data.seed, a, now) < (k === 54 ? 1470 : 1180),
               ready: canMove(r, a, now) && Math.abs(cue(r, f.data.seed, a, now)) < 169,
               p: a,
               venue: v.result,
@@ -112,19 +125,27 @@ try {
         const stick = (dx = 0, dy = 0) => ({ x: x + dx * radius * 0.734, y: y - dy * radius * 0.734, id: 1 })
         const action = { x: w - x, y, id: 2 }
         if (touch) await emit('touchStart', [stick()])
-        const features = new Set()
+        const features = new Set(),
+          loaded = new Set(),
+          simple = new Set()
+        let pressing = false
         const realStart = Date.now()
         let next = false,
           frames = 0,
           taken = false,
           later = false,
           record = -1
-        while (Date.now() - realStart < 74500) {
+        while (Date.now() - realStart < 100000) {
           const a = await p.evaluate(() => readRide())
           if (a.done) {
             console.log('finished', k, frames, a.p.hits, a.p.tricks, a.p.points, a.venue)
             assert.ok(a.venue)
             assert.ok(a.p.finish)
+            if (k <= 54) {
+              console.log('Charged moves', loaded.size, 'tap moves', simple.size)
+              assert.ok(loaded.size >= 3, 'charge and release moves missing')
+              assert.ok(simple.size >= 1, 'single tap option missing')
+            }
             assert.ok(a.p.tricks >= 3)
             assert.ok(a.venue.rows[0].score >= 60)
             assert.ok(a.p.hits >= 7)
@@ -137,9 +158,15 @@ try {
           }
           assert.ok(a.active, 'lost venue projection')
           const { x: dx, y: dy, ready } = a
+          if (k <= 54 && a.p.move >= 0 && a.p.flow !== undefined)
+            (a.p.flow > 0.48 ? loaded : simple).add(a.p.move)
+          const hold = a.load && !pressing && !ready
+          const lift = pressing && (ready || (a.p.press === undefined && !a.load))
           if (touch) {
-            await emit('touchMove', [stick(dx, dy)])
-            if (ready) {
+            await emit('touchMove', pressing ? [stick(dx, dy), action] : [stick(dx, dy)])
+            if (hold) await emit('touchStart', [stick(dx, dy), action])
+            else if (lift) await emit('touchEnd', [action])
+            else if (ready) {
               await emit('touchStart', [stick(dx, dy), action])
               // CDP expects the ending touch here. Keep the steering finger down.
               await emit('touchEnd', [action])
@@ -155,8 +182,12 @@ try {
                 held.delete(key)
               }
             }
-            if (ready) await p.keyboard.press('Space')
+            if (hold) await p.keyboard.down('Space')
+            else if (lift) await p.keyboard.up('Space')
+            else if (ready) await p.keyboard.press('Space')
           }
+          if (hold) pressing = true
+          if (lift) pressing = false
           if (
             saveGallery &&
             a.p.park &&
@@ -189,7 +220,10 @@ try {
         if (touch) {
           await emit('touchEnd', [])
           await session.detach()
-        } else for (const key of held) await p.keyboard.up(key)
+        } else {
+          if (pressing) await p.keyboard.up('Space')
+          for (const key of held) await p.keyboard.up(key)
+        }
         assert.ok(next)
         await p.waitForSelector('#festival', { state: 'detached' })
         await shot('result')

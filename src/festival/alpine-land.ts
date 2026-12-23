@@ -9,9 +9,13 @@ import {
   sample,
   snow,
   surface,
+  surfCrest,
+  towDistance,
+  wakeRidge,
   water,
   type Run,
 } from '../../shared/festival/alpine-course'
+import type { Rider } from '../../shared/festival/alpine'
 import { group } from '../art'
 import { ModelKit } from './kit'
 
@@ -565,62 +569,125 @@ function sheet(kit: ModelKit, root: T.Object3D, r: Run, scene: T.Scene, low: boo
   geo.setAttribute('position', positions)
   geo.setAttribute('uv', uv)
   geo.setIndex(indices)
+  const normals = new T.BufferAttribute(new Float32Array(count * 3), 3)
+  geo.setAttribute('normal', normals)
   const material = new T.ShaderMaterial({
     side: T.DoubleSide,
     uniforms: {
       clock: { value: 0 },
       progress: { value: 0 },
+      towLength: { value: towDistance },
+      board: { value: new T.Vector3() },
+      ridgeBase: { value: wakeRidge(0) },
+      ridgeSlope: { value: wakeRidge(1) - wakeRidge(0) },
       haze: { value: scene.fog!.color },
-      coast: { value: new T.Color(wake ? 0x0a6885 : 0x006887) },
-      shallow: { value: new T.Color(wake ? 0x44c2bf : 0x33deb8) },
+      coast: { value: new T.Color(wake ? 0x035572 : 0x06426f) },
+      shallow: { value: new T.Color(wake ? 0x239fa9 : 0x2bd5c0) },
       sun: { value: new T.Color(wake ? 0xffcd96 : 0xa8eaff) },
     },
     defines: { WAKE: wake ? 1 : 0, BARREL: barrel ? 1 : 0, AIR: air ? 1 : 0 },
     vertexShader: `
-      varying vec3 world;
+      varying vec3 world,slope;
       varying vec2 local;
       void main(){
+        slope=normal;
         world=position;
         local=uv;
         gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
       }
     `,
     fragmentShader: `
-      uniform float clock,progress;
+      uniform float clock,progress,towLength,ridgeBase,ridgeSlope;
       uniform vec3 coast,shallow,haze,sun;
-      varying vec3 world;
+      uniform vec3 board;
+      varying vec3 world,slope;
       varying vec2 local;
+      float grain(vec2 p) {
+        vec3 q=fract(vec3(p.xyx)*vec3(.1073,.1099,.1131));
+        q+=dot(q,q.yzx+31.17);
+        return fract((q.x+q.y)*q.z);
+      }
+      float field(vec2 p) {
+        vec2 c=floor(p),u=fract(p);
+        u=u*u*(3.-2.*u);
+        return mix(mix(grain(c),grain(c+vec2(1.,0.)),u.x),
+                   mix(grain(c+vec2(0.,1.)),grain(c+1.),u.x),u.y);
+      }
       void main(){
-        vec3 n=normalize(cross(dFdx(world),dFdy(world)));
+        vec3 n=normalize(slope);
         vec3 eye=normalize(cameraPosition-world);
         float t=clock, s=-world.z, x=local.x;
         float dist=length(cameraPosition-world);
-        float l=sin(1.7*x+2.9*s+t*1.8)+.65*sin(6.4*s-1.7*x+t*2.4)+.33*cos(7.2*x+s*6.-t*4.);
-        float ripple=.027*sin(x*17.31+sin(s*1.432+t))+.028*cos(s*14.132-x*1.127);
-        float flicker=sin(s*17.+sin(x*4.-s*.74)*3.+t*4.)*sin(x*4.2+1.2*s-t*2.3);
-        float light=clamp(.14+.47*n.y+.075*l,.0,1.);
+        float fade=1.-smoothstep(18.,85.,dist);
+        vec2 shore=vec2(x,s);
+        float swell=field(shore*vec2(.39,.28)+vec2(t*.24,-t*.49));
+        float detail=field(shore*vec2(1.53,2.58)+vec2(.62*t,swell*1.4-1.34*t));
+        float fleck=field(shore*vec2(3.78,7.05)+vec2(1.62*t+detail,-2.13*t));
+        float lace=detail*.64+fleck*.36;
+        float light=.23+.22*swell+.13*detail;
         float foam=0.;
+        float freshness=0.;
         #if AIR==1
-          light=.36+.18*sin(x*.23+s*.04)+.17*cos(s*.095)+.08*l;
-        #elif BARREL==1
-          light=local.y*.68+.25+.096*l;
-          foam=smoothstep(.73,.95,local.y+.071*l);
+          light=.27+.25*swell+.24*detail;
         #elif WAKE==1
-          float trail=progress+17.3-s;
-          float ridge=abs(abs(x)-(.87+max(trail,0.)*.215));
-          foam=(1.-smoothstep(.23,1.72,ridge+.28*l))*smoothstep(.0,1.,trail)*(1.-smoothstep(26.,40.,trail));
-          foam=max(foam,(1.-smoothstep(.4,3.,abs(x)+.26*l))*smoothstep(.0,2.,trail)*(1.-smoothstep(4.,14.,trail)));
+          float trail=progress+towLength-s;
+          float ridge=abs(abs(x)-(ridgeBase+max(trail,0.)*ridgeSlope));
+          float side=(1.-smoothstep(.13,.91,ridge+.46*(detail-.5)))*
+            smoothstep(1.,4.,trail)*(1.-smoothstep(22.,41.,trail));
+          float wash=(1.-smoothstep(.63,1.95,abs(x)+.63*(detail-.5)))*
+            smoothstep(1.41,3.31,trail)*(1.-smoothstep(5.,15.1,trail));
+          light+=.26*side+.18*wash-.09*abs(n.x);
+          foam=max(.93*side,wash);
+          freshness=.52*side+.34*wash;
         #else
-          light+=.19*world.y-.18;
-          foam=smoothstep(3.18,4.16,world.y+.28*l+.15*flicker);
+          float tide=smoothstep(.05,2.62,world.y);
+          light+=.59*tide-.186;
+          float crest=1.-smoothstep(.46,2.48,abs(x-local.y)+.71*(swell-.5));
+          foam=crest*(.57+.35*tide)*(.85+.15*sin(s*.43+t));
+          freshness=.32*tide;
+          // Both sides of the rolling lip meet the same foam field.
+          // Only the raised, steep edge produces additional whitewater.
+          #if BARREL==1
+            float lip=smoothstep(.12,.8,abs(n.x)) * (.33+.67*lace);
+            foam=max(foam,.48+lip*.58);
+            freshness+=.11*lip;
+          #endif
         #endif
-        vec3 c=mix(coast,shallow,clamp(light,.0,1.));
-        float fresnel=pow(1.-max(0.,dot(n,eye)),3.);
-        c=mix(c,sun,.38*fresnel);
-        float glint=smoothstep(.5,.91,flicker+.17*l)*(1.-smoothstep(12.,94.,dist));
-        c+=sun*(glint*.35+ripple*.57);
-        c=mix(c,vec3(.92,.986,.988),clamp(foam*(.84+flicker*.33),0.,1.));
-        c=mix(c,haze,1.-exp(-dist*dist*(AIR==1?.000015:.000064)));
+        #if AIR==0 && BARREL==0
+          float behind=progress-s;
+          float tail=WAKE==1?.02:.49;
+          float cut=abs((x-board.x+behind*board.y)*.99);
+          float edge=(WAKE==1?.57:.21)+behind*.196;
+          float streak=1.-smoothstep(.014,.18+.084*max(0.,behind),abs(edge-cut+.36*(detail-.5)));
+          streak*=smoothstep(tail,tail+.42,behind)*(1.-smoothstep(1.58,5.45,behind))*board.z;
+          foam=max(foam,streak*(.61+.49*lace));
+          freshness+=streak*.52;
+          light+=streak*.35;
+        #endif
+        vec3 c=mix(coast,shallow,clamp(light,0.,1.));
+        // Wide, low-contrast reflections break up at the crest. Fade the
+        // fine ripples before they become sub-pixel stripes in the distance.
+        float glancing=1.-clamp(abs(dot(eye,n)),0.,1.);
+        vec3 sky=mix(sun,haze,.48);
+        c=mix(c,sky,.30*glancing*glancing);
+        c+=vec3(.012,.045,.058)*(lace-.4)*fade;
+        float sparkle=smoothstep(.72,.88,lace+.16*(swell-.5));
+        c+=sun*sparkle*.43*fade;
+        #if WAKE==1
+          float path=abs(eye.x-.18+(.5-swell)*.11);
+          c+=vec3(1.,.65,.28)*(.066+.54*sparkle)*exp(-path*path*33.);
+        #endif
+        float airy=smoothstep(.41,.75,lace);
+        float froth=smoothstep(.28,.86,foam+.85*(lace-.41));
+        c=mix(c,vec3(.89,.994,.98),clamp(froth*(.66+.34*airy)+freshness*.108,0.,.95));
+        #if AIR==0 && BARREL==0
+          // A projected plane cuts into the moving wave on one side and
+          // hovers over the other. Shade the actual water under the rider.
+          vec2 under=vec2(x-board.x+.072,behind);
+          under*=WAKE==1 ? vec2(1.06,1.97) : vec2(2.,.86);
+          c*=1.-.36*exp(-dot(under,under)*1.73);
+        #endif
+        c=mix(c,haze,1.-exp(-dist*dist*(AIR==1?.000015:.000067)));
         gl_FragColor=vec4(c,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -629,7 +696,13 @@ function sheet(kit: ModelKit, root: T.Object3D, r: Run, scene: T.Scene, low: boo
   })
   const mesh = kit.mesh(root, geo, material)
   mesh.frustumCulled = false
-  return (progress: number, t: number) => {
+  return (progress: number, t: number, p?: Rider) => {
+    if (p)
+      material.uniforms.board.value.set(
+        p.x,
+        (p.vx / max(5, p.speed)) * 0.894,
+        (1 - curve(p.y / 0.28)) * curve(p.s / 3.6),
+      )
     material.uniforms.clock.value = t
     material.uniforms.progress.value = progress
     for (let j = 0; j <= rows; j++) {
@@ -638,26 +711,48 @@ function sheet(kit: ModelKit, root: T.Object3D, r: Run, scene: T.Scene, low: boo
         ? (r.length + 130) * row - 55
         : progress - 21 + row * (barrel ? 80 : 99) + row ** 5 * (barrel ? 0 : 123)
       const origin = bend(r, s)
-      const crest = -4.95 + sin(s * 0.082 - t * 0.8) * 0.53
-      const curveAt = curve(0.54 + 0.68 * sin(s * 0.099 - t * 0.17))
+      const crest = surfCrest(s, t)
+      const curveAt = 0.16 + 0.84 * curve(0.5 + 0.68 * sin(s * 0.084 - t * 0.38))
       for (let k = 0; k <= cols; k++) {
         const u = k / cols,
           q = j * (cols + 1) + k
         let x: number, y: number
         if (barrel) {
           const turn = u * PI * 0.91
-          x = crest + (2.06 - 2.06 * cos(turn)) * curveAt
-          y = surface(r, s, crest, t) - 0.176 + curveAt * (2.34 * sin(turn) - u * 1.55)
+          x = crest - 0.47 + (0.87 - 0.87 * cos(turn)) * curveAt
+          y = surface(r, s, x, t) - 0.172 + curveAt * (1.19 * sin(turn) - u * 0.71)
         } else {
           const dx = u * 2 - 1
           x = air ? dx * 200 : dx * 15 + dx ** 7 * 108
-          y = air ? -0.192 : surface(r, s, x, t)
+          y = air ? -0.192 : surface(r, s, x, t, progress + towDistance - s)
         }
         positions.setXYZ(q, origin + x, y, -s)
-        uv.setXY(q, x, u)
+        uv.setXY(q, x, crest)
       }
     }
-    positions.needsUpdate = uv.needsUpdate = true
+    // Use shared vertex normals for the moving sheet. Flat face
+    // derivatives broke specular highlights into large triangular patches.
+    const a = positions.array,
+      stride = (cols + 1) * 3
+    for (let j = 0; j <= rows; j++)
+      for (let k = 0; k <= cols; k++) {
+        const i = 3 * (j * (cols + 1) + k)
+        const west = k ? i - 3 : i,
+          east = k < cols ? i + 3 : i,
+          near = j ? i - stride : i,
+          far = j < rows ? i + stride : i
+        const x = a[east] - a[west],
+          y = a[east + 1] - a[west + 1]
+        const v = a[far + 2] - a[near + 2],
+          u = a[far] - a[near],
+          h = a[far + 1] - a[near + 1]
+        const nx = y * v,
+          ny = -x * v,
+          nz = x * h - y * u
+        const f = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz + 1e-12)
+        normals.setXYZ(i / 3, nx * f, ny * f, nz * f)
+      }
+    normals.needsUpdate = positions.needsUpdate = uv.needsUpdate = true
   }
 }
 
@@ -665,7 +760,7 @@ export class Landscape {
   private dome: T.Group
   private terrain?: (s: number) => void
   private scenery: (s: number) => void
-  private sheets: ((progress: number, t: number) => void)[] = []
+  private sheets: ((progress: number, t: number, p?: Rider) => void)[] = []
   private birds: T.Group
   constructor(kit: ModelKit, scene: T.Scene, r: Run, seed: number, low: boolean) {
     this.dome = sky(kit, scene, r, seed)
@@ -685,12 +780,12 @@ export class Landscape {
     }
     birds.build(kit, this.birds)
   }
-  draw(camera: T.Camera, s: number, t: number) {
+  draw(camera: T.Camera, s: number, t: number, p?: Rider) {
     this.terrain?.(s)
     this.scenery(s)
     this.dome.position.copy(camera.position)
     this.dome.rotation.y = 0.042 * sin(t * 0.09)
-    for (const update of this.sheets) update(s, t)
+    for (const update of this.sheets) update(s, t, p)
     this.birds.position
       .copy(camera.position)
       .add(new T.Vector3(26 * sin(t * 0.24), 2 + sin(t * 0.52) * 1.17, -41))

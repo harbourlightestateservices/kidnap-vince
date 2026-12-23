@@ -55,6 +55,58 @@ export class PartyView {
       this.fists.push(g)
     }
   }
+  // A short pinching movement replaces the attack animation for a lift.
+  // Build it only when needed, reusing the same rig on each success.
+  private cash?: T.Group
+  private cashHand() {
+    const palm = group(this.camera)
+    const skin = 0xc48760
+    line(palm, skin, [0.21, -0.16, 0.25], [0.033, -0.014, 0.027], 0.042)
+    line(palm, 0x134051, [0.11, -0.077, 0.122], [0.083, -0.055, 0.089], 0.048)
+    line(palm, 0xf6bc36, [0.093, -0.062, 0.102], [0.089, -0.059, 0.097], 0.049)
+    ball(palm, skin, 0.012, 0, 0, 0.053, 0.045, 0.031)
+    for (let i = 0; i < 4; i++) {
+      const h = 0.026 - 0.015 * i
+      line(palm, skin, [0, h, -0.012], [-0.065 + i * 0.007, h + 0.017, -0.025], 0.011)
+      ball(palm, skin, -0.065 + i * 0.007, h + 0.017, -0.025, 0.011)
+    }
+    const notes = group(palm, -0.038, 0.007, 0.001)
+    for (let i = -1; i <= 1; i++) {
+      const note = group(notes, 0, 0, i * 0.003)
+      note.rotation.z = i * 0.33 + 0.26
+      box(note, 0xb7e795, 0, 0.04, 0, 0.072, 0.144, 0.002)
+      box(note, 0x28735d, 0, 0.04, 0.0011, 0.064, 0.136, 0.0005)
+      box(note, 0x7fd198, 0, 0.04, 0.0015, 0.057, 0.129, 0.0003)
+      if (i === 1) {
+        ball(note, 0x23604b, 0, 0.049, 0.002, 0.021, 0.026, 0.001)
+        ball(note, 0xffdd76, 0, 0.049, 0.003, 0.016, 0.019, 0.001)
+        box(note, 0x23604b, 0, 0.049, 0.004, 0.007, 0.023, 0.001)
+        for (const x of [-0.021, 0.021]) ball(note, 0x28614b, x, 0.093, 0.002, 0.005, 0.006, 0.001)
+      }
+    }
+    line(palm, skin, [0.015, 0.007, 0.013], [-0.034, 0.027, 0.017], 0.014)
+    ball(palm, skin, -0.034, 0.027, 0.017, 0.014)
+    for (const child of palm.children) {
+      if (child instanceof T.Mesh && child.material.color.getHex() === skin) child.material = this.skin
+    }
+    return palm
+  }
+  private liftCash(age: number) {
+    if (age < 0 || age > 1160) {
+      if (this.cash) this.cash.visible = false
+      return
+    }
+    const palm = (this.cash ??= this.cashHand())
+    const reach = T.MathUtils.smootherstep(age, 0, 430)
+    const away = T.MathUtils.smootherstep(age, 680, 1160)
+    palm.visible = true
+    palm.position.set(
+      0.063 + 0.153 * away,
+      -0.158 - 0.34 * away - 0.18 * (1 - reach),
+      -0.484 - 0.22 * (1 - reach) - 0.084 * away,
+    )
+    palm.rotation.set(-0.21, 0.13 - 0.27 * reach, 0.21 * reach - 0.9 * away)
+  }
   update(
     w: World,
     subject: number,
@@ -75,6 +127,20 @@ export class PartyView {
       grab =
         w.step === 'meet' && w.chase && w.chase.holder >= 0 && (subject === 5 || w.chase.holder === subject)
     const punch = cycle(p, now)
+    const showCash =
+      own &&
+      !arrest &&
+      !grab &&
+      !w.raid &&
+      !handsBusy(p) &&
+      !p.inside &&
+      !prefs.motion &&
+      p.seat < 0 &&
+      p.kart < 0 &&
+      punch < 0.01 &&
+      p.swipeAt !== undefined &&
+      now - p.swipeAt < 1160
+    this.liftCash(showCash ? now - p.swipeAt! : -1)
     this.fists.forEach((g, j) => {
       const d = j ? 1 : -1,
         u = j ? punch : 0
@@ -119,7 +185,16 @@ export class PartyView {
       g.scale.setScalar(1)
       g.rotation.set(0, 0, 0)
       if (item.who === subject) {
-        if (grab || handsBusy(p) || p.inside || p.kart >= 0 || p.seat >= 0 || punch > 0 || w.step === 'squad')
+        if (
+          showCash ||
+          grab ||
+          handsBusy(p) ||
+          p.inside ||
+          p.kart >= 0 ||
+          p.seat >= 0 ||
+          punch > 0.01 ||
+          w.step === 'squad'
+        )
           g.visible = false
         g.position.set(0.26, -0.207, -0.55).applyQuaternion(this.camera.quaternion).add(this.camera.position)
         g.quaternion.copy(this.camera.quaternion)

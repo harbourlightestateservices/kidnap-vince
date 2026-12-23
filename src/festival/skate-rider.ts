@@ -30,6 +30,17 @@ import { skateMotion } from './skate-motion'
 type Frame = ViewFrame<ParkState>
 const { sin, cos, min, max, abs } = Math
 const center = -0.671
+// The coping is above the riding surface. Include it when setting truck
+// clearance and tracing the view over the near wall on a drop-in.
+function coping(g: ReturnType<typeof groundAt>, margin: number) {
+  const q = g.part
+  if (q?.kind !== 'pipe' && q?.kind !== 'quarter') return g.h
+  const lip = q.kind === 'pipe' && g.d < -5 * q.size ? -10 * q.size : 0
+  const distance = abs(g.d - lip)
+  if (distance > margin) return g.h
+  const weight = cap((margin - distance) / max(0.001, margin - 0.083))
+  return max(g.h, g.h + weight * (q.h(lip) + (q.kind === 'pipe' ? 0.142 : 0.109) - g.h))
+}
 function deck(parent: T.Object3D) {
   const root = group(parent)
   box(root, 0xba6b34, 0, 0, 0, 0.266, 0.036, 0.709, 1)
@@ -39,9 +50,9 @@ function deck(parent: T.Object3D) {
     const tail = group(root, 0, 0.032, s * 0.408)
     tail.rotation.x = -s * 0.309
     tube(tail, 0x924026, 0, 0, 0, 0.131, 0.033)
-    tube(tail, teal, 0, 0.019, 0, 0.128, 0.008)
+    tube(tail, ink, 0, 0.019, 0, 0.128, 0.008)
     tube(tail, coral, 0, -0.018, 0, 0.128, 0.008)
-    box(tail, white, 0, 0.026, 0, 0.185, 0.008, 0.023)
+    box(tail, s < 0 ? mint : coral, 0, 0.026, 0, 0.245, 0.008, 0.032)
     box(tail, gold, 0, 0.026, s * 0.056, 0.106, 0.008, 0.018)
     box(root, mint, 0, 0.024, s * 0.111, 0.263, 0.004, 0.022)
     box(root, gold, 0, 0.025, s * 0.072, 0.263, 0.005, 0.027)
@@ -85,23 +96,72 @@ function shoe(stage: Arena, root: T.Group, side: number) {
   const up = new T.Vector3(0, 1, 0),
     to = new T.Vector3()
   const align = new T.Quaternion().setFromAxisAngle(up, -pi * 0.5)
-  return (boot: Boot, deck: T.Group, kick: number, base: number) => {
+  const name = side < 0 ? 'L' : 'R'
+  return (boot: Boot, deck: T.Group, kick: number, base: number, rig?: PlayerRig) => {
     g.quaternion.copy(deck.quaternion).multiply(boot.rotation).multiply(align)
     g.position.copy(boot.sole).applyQuaternion(deck.quaternion).add(deck.position)
-    shin.position.set(-0.075, 0.217, 0).applyQuaternion(g.quaternion).add(g.position)
-    thigh.position.set(
-      side * (0.252 + 0.088 * kick) + g.position.x * 0.4,
-      base + 0.462 + 0.204 * kick,
-      g.position.z * 0.63 + 0.062,
-    )
+    shin.position.set(-0.075, 0.161, 0).applyQuaternion(g.quaternion).add(g.position)
+    // The view shoes and the cast share the same planted ankles and
+    // leg solution. Keep the procedural fallback for unloaded models.
+    if (rig) root.worldToLocal(rig.joints['shin' + name].getWorldPosition(thigh.position))
+    else
+      thigh.position.set(
+        side * (0.252 + 0.088 * kick) + g.position.x * 0.4,
+        base + 0.462 + 0.204 * kick,
+        g.position.z * 0.63 + 0.062,
+      )
     to.subVectors(thigh.position, shin.position)
     shin.scale.y = to.length()
     shin.quaternion.setFromUnitVectors(up, to.normalize())
-    to.set(side * 0.168, base + 0.884, 0.084).sub(thigh.position)
+    if (rig) root.worldToLocal(rig.joints['thigh' + name].getWorldPosition(to))
+    else to.set(side * 0.168, base + 0.884, 0.084)
+    to.sub(thigh.position)
     thigh.scale.y = to.length()
     thigh.quaternion.setFromUnitVectors(up, to.normalize())
   }
 }
+// The first person camera looks down at the board during a grab. Connect
+// both upper legs to the waist and let the shirt run out below the eye.
+function jersey(stage: Arena, root: T.Group) {
+  const cloth = group(root)
+  cloth.name = 'Rider waist'
+  ball(cloth, stage.pants, 0, 0.031, 0, 0.234, 0.216, 0.163)
+  tube(cloth, ink, 0, 0.126, 0, 0.206, 0.095, 1.01).scale.z *= 0.772
+  box(cloth, metal, 0, 0.119, 0.164, 0.071, 0.069, 0.016, 1)
+  tube(cloth, stage.shirt, 0, 0.604, 0, 0.224, 0.872, 1.069).scale.z *= 0.706
+  tube(cloth, navy, 0, 0.202, 0, 0.225, 0.061, 1).scale.z *= 0.714
+  tube(cloth, white, 0, 0.249, 0, 0.225, 0.019, 1).scale.z *= 0.716
+  pack(cloth)
+  const x = new T.Vector3(),
+    y = new T.Vector3(),
+    z = new T.Vector3(),
+    m = new T.Matrix4()
+  const left = new T.Vector3(),
+    right = new T.Vector3()
+  return (rig: PlayerRig | undefined, sign: number) => {
+    if (rig) {
+      root.worldToLocal(rig.joints.thighL.getWorldPosition(left))
+      root.worldToLocal(rig.joints.thighR.getWorldPosition(right))
+    } else {
+      const a = root.children[2],
+        b = root.children[5]
+      a.updateMatrix()
+      b.updateMatrix()
+      left.set(0, 1, 0).applyMatrix4(a.matrix)
+      right.set(0, 1, 0).applyMatrix4(b.matrix)
+    }
+    cloth.position.lerpVectors(left, right, 0.5)
+    root.worldToLocal(stage.cam.localToWorld(y.set(-0.27 * sign, -0.452, 0.174)))
+    y.sub(cloth.position)
+    cloth.scale.y = Math.max(0.29, y.length())
+    y.normalize()
+    x.subVectors(left, right).normalize()
+    z.crossVectors(x, y).normalize()
+    x.crossVectors(y, z)
+    cloth.quaternion.setFromRotationMatrix(m.makeBasis(x, y, z))
+  }
+}
+
 export function skateRider(stage: Arena, initial: Frame, i: number) {
   const me = i === stage.index
   const ride = group(stage.scene)
@@ -122,6 +182,7 @@ export function skateRider(stage: Arena, initial: Frame, i: number) {
   const sparks = Array.from({ length: initial.low ? 6 : 12 }, (_, j) =>
     box(ride, j % 2 ? gold : white, 0, 0, 0, 0.018, 0.016, 0.116),
   )
+  const waist = me ? jersey(stage, firstLegs) : undefined
   const arms = me
     ? [-1, 1].map((s) => ({
         s,
@@ -137,6 +198,9 @@ export function skateRider(stage: Arena, initial: Frame, i: number) {
     crash = -1000,
     previous = -1,
     heading = 0
+  let boom = 5,
+    eyeLevel = 0,
+    previousView = false
   let xx = 0,
     zz = 0,
     altitude = 0
@@ -171,7 +235,7 @@ export function skateRider(stage: Arena, initial: Frame, i: number) {
     // the underside of the deck, a grind on the axle.
     const clearance = grinding ? (p.style === 'Boardslide' ? 0.034 : 0.075) : 0.112
     const y =
-      (p.air || grinding ? altitude : ground.h) +
+      (grinding ? altitude : p.air ? max(altitude, coping(ground, 0.17)) : coping(ground, 0.375)) +
       clearance * Math.hypot(1, slope) +
       abs(sin(tip)) * 0.241 +
       abs(sin(lean)) * 0.102
@@ -210,7 +274,7 @@ export function skateRider(stage: Arena, initial: Frame, i: number) {
     const handSide = back === p.stance > 0 ? 'R' : 'L'
     const end = p.grab === 'Tailgrab' ? 1 : p.grab === 'Nosegrab' ? -1 : 0
     grasp.set(p.grab === 'Melon' ? -0.129 : end ? 0.035 : 0.129, end ? 0.071 : 0.018, end * 0.456 * p.stance)
-    if (!first && rig && contact && rig.reset(t * 0.001)) {
+    if (rig && contact && rig.reset(t * 0.001)) {
       const b = rig.joints
       rig.root.rotation.set(0, pi * 0.5, -1.1 * bail, 'YXZ')
       const turn = p.lean * 0.88 + sin(t * 0.002) * 0.11
@@ -252,7 +316,9 @@ export function skateRider(stage: Arena, initial: Frame, i: number) {
       contact.grip(handSide, grasp.x, grasp.y, grasp.z, grab)
     }
     if (!me) return
-    if (first) for (const [j, place] of feet.entries()) place(j ? right : left, deckRoot, stunt, y)
+    if (first)
+      for (const [j, place] of feet.entries())
+        place(j ? right : left, deckRoot, stunt, y, contact ? rig : undefined)
 
     const { w, h } = f,
       blend = cap((1.618 - w / h) * 0.8)
@@ -262,43 +328,65 @@ export function skateRider(stage: Arena, initial: Frame, i: number) {
     const uphill = cap((ahead.h - altitude) * 0.137, -0.25, 0.26)
     const fov = (first ? 89 + 17 * blend : 63 + 10 * blend) + (f.reduced ? 0 : cap(p.speed - 7, 0, 6) * 0.81)
     if (first) {
-      const dip = 0.406 + 0.066 * blend + (f.reduced ? 0.052 : 0.258) * air - uphill
+      const glance =
+        0.434 +
+        (f.reduced ? 0.31 : 0.515) * air -
+        uphill * 0.61 * (1 - air * 0.82) +
+        (f.reduced ? 0 : 0.07 * grab)
       const eye =
-        1.226 +
-        altitude +
+        1.471 +
+        max(altitude, y - 0.13) +
         bob -
         0.147 * before -
         0.119 * thud +
-        0.052 * air -
+        0.033 * air -
         0.46 * bail -
         0.082 * pump -
         0.197 * grab
-      stage.cam.position.set(0, eye, 0.023)
-      stage.cam.rotation.set(-dip, -p.lean * 0.052, roll)
+      const shoulder = (0.231 - 0.038 * air) * cos(stance) - 0.035 * p.lean
+      const rear = 0.243 + 0.065 * air + 0.073 * sin(stance)
+      const sight = Math.atan2(eye - y, rear) - Math.atan(0.735 * Math.tan((pi * fov) / 360))
+      const dip = max(glance, sight - 0.22 * (1 - max(before, air)))
+      stage.cam.position.set(shoulder, eye, center + rear)
+      stage.cam.rotation.set(-dip, shoulder * (0.38 + 0.316 * air) - p.lean * 0.052, roll)
     } else {
-      let back = 4.32 + blend * 0.42,
-        lift = altitude + 2.29
-      const offset = blend > 0.49 ? 0 : -0.442 + p.lean * 0.32 - (f.reduced ? 0 : 0.344 * before)
-      for (let u = 0.34; u <= back + 0.18; u += 0.255) {
-        const side = (offset * u) / back,
-          x = xx - u * sin(heading) + side * cos(heading),
-          z = zz + u * cos(heading) + side * sin(heading)
-        if (hitWall(x, z, 0.42)) {
-          back = max(1.3, u - 0.45)
-          lift = max(lift, altitude + 2.67)
+      // Keep the whole sight line above the transition. Testing the
+      // camera end alone lets the near coping hide the board on re-entry.
+      const reach = 4.28 + blend * 0.38
+      const side = ((-0.517 + 0.281 * p.lean - (f.reduced ? 0 : 0.319 * before)) * (1 - 0.51 * blend)) / reach
+      const sideways = cos(heading) * side - sin(heading)
+      const behind = sin(heading) * side + cos(heading)
+      let free = reach,
+        pitchFloor = 0
+      for (let n = 1; n <= 42; n++) {
+        const u = (reach * n) / 42,
+          x = xx + u * sideways,
+          z = zz + u * behind
+        if (hitWall(x, z, 0.137)) {
+          free = max(0.063, u - reach / 42 - 0.058)
           break
         }
-        lift = max(lift, groundAt(x, z).h + 1.56)
+        const floor = coping(groundAt(x, z), 0.212)
+        pitchFloor = max(pitchFloor, (floor + 0.069 - y) / u + min(0.092, 0.167 / u))
       }
+      // Pull in when the wall is steep and release the boom gradually.
+      free = min(free, 4.12 / max(pitchFloor, 0.01))
+      const follow = warp || dt === 0 || previousView ? 1 : 1 - Math.exp(-dt * 6.2)
+      const back = (boom = min(free, boom + (free - boom) * follow))
+      const offset = back * side
+      const needed = max(altitude + 2.31 + 0.94 * cap(1 - back / 3), y + pitchFloor * back + 0.143)
+      const lift = (eyeLevel = max(needed, eyeLevel + (needed - eyeLevel) * follow))
       stage.cam.position.set(offset, lift + bob, center + back)
-      const dip = Math.atan2(lift - (altitude + 0.974), back)
+      const dip = Math.atan2(lift - (y + 0.835), Math.hypot(offset, back))
       stage.cam.rotation.set(
-        -dip + 0.05 + uphill * 0.38,
-        Math.atan2(offset, back) * 0.77 - p.lean * 0.071,
+        -dip + (0.049 + uphill * 0.31) * cap(back / 2.8),
+        Math.atan2(offset, back) * 0.84 - p.lean * 0.055,
         roll * 0.34,
       )
     }
+    previousView = !!first
     stage.projection(f, fov)
+    if (first) waist?.(contact ? rig : undefined, p.stance)
     const hh = Math.tan((pi * fov) / 360),
       hw = (hh * w) / h
     if (first)
@@ -308,7 +396,7 @@ export function skateRider(stage: Arena, initial: Frame, i: number) {
         palm.scale.setScalar(0.807)
         palm.position.set(
           s * (0.819 - 0.372 * near) * hw * far,
-          (-0.165 + air * 0.145 + 0.054 * before - near * 0.42 + s * p.balance * 0.23) * far * hh,
+          (-0.165 + air * 0.392 + 0.054 * before - near * 0.42 + s * p.balance * 0.23) * far * hh,
           -far,
         )
         if (near) {

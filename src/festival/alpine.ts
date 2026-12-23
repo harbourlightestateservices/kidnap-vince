@@ -79,7 +79,25 @@ class Alpine implements GameView<AlpineState> {
   private stamp = -1e6
   private sceneSeed = -1
   private watch = -1
+  private waterPress?: string | number
+  private stroke(f: MountainFrame, origin: string | number, phase: 'down' | 'up' | 'cancel') {
+    const p = f.event.data.crew[f.me]
+    if (!p || p.finish) return false
+    if (phase === 'down') {
+      if (this.waterPress !== undefined) return true
+      this.waterPress = origin
+      f.sound('tap')
+      f.send('water:down')
+      return true
+    }
+    if (this.waterPress !== origin) return false
+    this.waterPress = undefined
+    f.send('water:' + phase)
+    return true
+  }
   private release = () => {
+    if (this.waterPress !== undefined && this.frame) this.stroke(this.frame, this.waterPress, 'cancel')
+    this.waterPress = undefined
     if (this.stick) this.frame?.axis(0, 0)
     this.stick = undefined
   }
@@ -101,6 +119,16 @@ class Alpine implements GameView<AlpineState> {
       : touch
         ? 'Drag to steer'
         : 'A / D to steer'
+    if (water(r)) {
+      const key = touch ? 'the button' : 'Space'
+      return (
+        controls +
+        ' · ' +
+        (r.stop === 53
+          ? 'Hold ' + key + ' before a gate. Release on gold for a cutback or bottom turn.'
+          : 'Hold ' + key + ' before the ramp. Release in the air, then centre your steering to land.')
+      )
+    }
     if (park(r))
       return (
         controls +
@@ -131,6 +159,12 @@ class Alpine implements GameView<AlpineState> {
   }
   key(f: MountainFrame, code: string, down: boolean) {
     if (this.tricks && !f.event.data.crew[f.me]?.finish) return this.tricks.key(f, code, down)
+    if (
+      water(runAt(f.event.data.stop)) &&
+      ['Space', 'Enter', 'KeyE', 'ShiftLeft', 'ShiftRight'].includes(code)
+    ) {
+      if (this.stroke(f, code, down ? 'down' : 'up')) return
+    }
     if (!down) return
     if (['Space', 'Enter', 'KeyE', 'ShiftLeft', 'ShiftRight'].includes(code)) this.fire(f)
   }
@@ -139,13 +173,15 @@ class Alpine implements GameView<AlpineState> {
     const near = (g: { x: number; y: number; r: number }, pad = 10) =>
       Math.hypot(q.x - g.x, q.y - g.y) <= g.r + pad
     if (!f.event.data.crew[f.me]?.finish && this.tricks?.pointer(f, q, action)) return
+    const surf = water(runAt(f.event.data.stop))
+    if (surf && (q.type === 'up' || q.type === 'cancel') && this.stroke(f, q.id, q.type)) return
     if (q.type === 'down') {
       if (f.event.data.crew[f.me]?.finish) {
         this.fire(f)
         return
       }
       if (!this.tricks && (near(action, 18) || (q.x > f.w * 0.73 && q.y > f.h * 0.52))) {
-        this.fire(f)
+        if (!surf || !this.stroke(f, q.id, 'down')) this.fire(f)
         return
       }
       if (this.stick) return
@@ -155,7 +191,10 @@ class Alpine implements GameView<AlpineState> {
     const aim = this.stick
     if (!aim || aim.id !== q.id) return
     if (q.type === 'up' || q.type === 'cancel') {
-      this.release()
+      // Steering and preloading can end in either order on a phone.
+      // Releasing the thumb to level out must not cancel the other hand.
+      this.stick = undefined
+      f.axis(0, 0)
       return
     }
     const axis = (x: number) => (Math.abs(x) < 5 ? 0 : clamp(x / (stick.r * 0.732)))
