@@ -6,15 +6,15 @@
     <meta name="theme-color" content="#091929" />
     <meta
       name="description"
-      content="Explore 400 screenshots from Bachelor Party. Swipe through the games, side trips and crew in action."
+      content="Explore 500 screenshots from Bachelor Party. Swipe through the games, side trips and crew in action."
     />
     <meta name="robots" content="noindex,nofollow" />
     <meta property="og:title" content="Bachelor Party · Gameplay gallery" />
     <meta
       property="og:description"
-      content="See the new shops, SWAT chases, wedding album and all eleven competitions."
+      content="See the fishing charter, street encounters, sports, ten breaks and all eleven competitions."
     />
-    <meta property="og:image" content="https://kidnap-vince.vercel.app/screenshots/frames/368.webp" />
+    <meta property="og:image" content="https://kidnap-vince.vercel.app/screenshots/frames/402.webp" />
     <title>Gameplay gallery · Bachelor Party</title>
     <link rel="icon" href="/mark.svg" />
     <link
@@ -58,13 +58,13 @@
       <div class="hero">
         <div class="wrap intro">
           <div class="cover" aria-hidden="true">
-            <img alt="" src="/screenshots/frames/350s.webp" /><img
+            <img alt="" src="/screenshots/frames/417s.webp" /><img
               alt=""
-              src="/screenshots/frames/346s.webp"
+              src="/screenshots/frames/402s.webp"
             /><img alt="" src="/screenshots/frames/368s.webp" />
           </div>
           <div class="stamp">
-            <span><b id="total">400</b> screenshots</span>
+            <span><b id="total">500</b> screenshots</span>
           </div>
           <h1>Gameplay <em>gallery</em></h1>
         </div>
@@ -110,6 +110,9 @@
       <div class="top line">
         <div class="count" id="count"></div>
         <div class="line">
+          <button id="detailsToggle" class="icon" aria-controls="photoDetails" aria-expanded="false">
+            Details
+          </button>
           <a download class="icon" id="download" aria-label="Download screenshot"
             ><svg><use href="#save" /></svg
           ></a>
@@ -126,7 +129,7 @@
         <button class="icon prev" aria-label="Previous screenshot">
           <svg><use href="#arrow" /></svg>
         </button>
-        <div aria-live="polite">
+        <div id="photoDetails" aria-live="polite">
           <small id="group"></small>
           <h2 id="name"></h2>
           <p id="caption"></p>

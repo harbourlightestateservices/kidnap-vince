@@ -179,7 +179,7 @@ it('ties break by raw points, then hits and time, independent of the viewer', ()
 })
 
 // The steering is identical. Only the time of the trick input changes.
-function ride(stop: 54 | 55 | 56, aim: 'mash' | 'timed' | 'loaded' | 'coast', seed = 325) {
+function ride(stop: Sport, aim: 'mash' | 'timed' | 'loaded' | 'coast', seed = 325) {
   const { m, d, r, p, a, tick } = solo(stop, seed)
   const press = (value: string) => alpine.act(d, m, 3, value)
   let charging = false
@@ -194,25 +194,26 @@ function ride(stop: 54 | 55 | 56, aim: 'mash' | 'timed' | 'loaded' | 'coast', se
           : land
             ? 0
             : clamp(((target.x - p.x - 0.22 * p.vx) * 2.6) / r.steer)
+      if (flight(r)) a.pad.go = clamp(((target.y - p.y - 0.24 * p.vy) * 2.5) / (r.steer * 0.66))
       const dt = cue(r, d.seed, p, m.elapsed)
       const tap = () => {
-        if (stop === 54) {
+        if (stop <= 54) {
           press('water:down')
           press('water:up')
-        } else {
+        } else if (stop <= 56) {
           press('charge')
           press('style:pop')
-        }
+        } else press('move')
       }
       if (aim === 'mash') tap()
       if (aim === 'timed' && canMove(r, p, m.elapsed) && Math.abs(dt) < 130) tap()
       if (aim === 'loaded') {
         if (!charging && dt > 810 && dt < 1280) {
-          press(stop === 54 ? 'water:down' : 'charge')
+          press(stop <= 54 ? 'water:down' : 'charge')
           charging = true
         }
         if (charging && canMove(r, p, m.elapsed) && Math.abs(dt) < 135) {
-          press(stop === 54 ? 'water:up' : p.next % 2 ? 'style:heel' : 'style:kick')
+          press(stop <= 54 ? 'water:up' : p.next % 2 ? 'style:heel' : 'style:kick')
           charging = false
         }
       }
@@ -221,19 +222,17 @@ function ride(stop: 54 | 55 | 56, aim: 'mash' | 'timed' | 'loaded' | 'coast', se
   }
   return { p, rank: alpine.rank(d, m)[0].score }
 }
-it.each([54, 55, 56] as const)(
-  'reserves gold for deliberate play on the %i course with accurate steering',
-  (stop) => {
-    for (const seed of [39, 111, 274]) {
-      const coast = ride(stop, 'coast', seed),
-        mash = ride(stop, 'mash', seed),
-        timed = ride(stop, 'timed', seed)
-      expect(coast.rank).toBeGreaterThanOrEqual(60)
-      expect(mash.rank).toBeLessThan(90)
-      expect(timed.rank).toBeGreaterThanOrEqual(90)
-      expect(timed.rank).toBeGreaterThanOrEqual(mash.rank + 5)
-      expect(mash.p.tricks).toBeLessThanOrEqual(mash.p.hits)
-      if (stop !== 55) expect(ride(stop, 'loaded', seed).rank).toBeGreaterThanOrEqual(90)
-    }
-  },
-)
+it.each(stops)('reserves gold for deliberate play on the %i course with accurate steering', (stop) => {
+  const seeds = [39, 111, 274, ...Array.from({ length: 8 }, (_, i) => (i + 21) * 928673)]
+  for (const seed of seeds) {
+    const coast = ride(stop, 'coast', seed),
+      mash = ride(stop, 'mash', seed),
+      timed = ride(stop, 'timed', seed)
+    expect(coast.rank).toBeGreaterThanOrEqual(60)
+    expect(mash.rank).toBeLessThan(90)
+    expect(timed.rank).toBeGreaterThanOrEqual(90)
+    expect(timed.rank).toBeGreaterThanOrEqual(mash.rank + 5)
+    expect(mash.p.tricks).toBeLessThanOrEqual(mash.p.hits)
+    if (stop <= 56 && stop !== 55) expect(ride(stop, 'loaded', seed).rank).toBeGreaterThanOrEqual(90)
+  }
+})

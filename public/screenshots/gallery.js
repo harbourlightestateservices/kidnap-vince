@@ -107,6 +107,9 @@ function render(reset = false) {
     n.textContent = matches.length
     h.append(n)
     section.append(h)
+    // Keep the public shot IDs. A single strip for each aspect ratio
+    // keeps portrait/landscape pairs from each occupying a whole row.
+    matches.sort((a, b) => Number(a.h > a.w) - Number(b.h > b.w))
     let grid, last
     for (const item of matches) {
       const type = item.h > item.w ? 'phones' : 'wide'
@@ -116,7 +119,14 @@ function render(reset = false) {
         section.append(grid)
         last = type
       }
-      grid.append(frame(item))
+      const tile = frame(item)
+      if (type === 'phones' && item === matches.at(-1) && item.caption) {
+        const note = document.createElement('small')
+        note.className = 'summary'
+        note.textContent = item.caption
+        tile.querySelector('b').append(note)
+      }
+      grid.append(tile)
       visible.push(item)
     }
     pane.append(section)
@@ -131,6 +141,7 @@ function show(item) {
   const index = visible.indexOf(item)
   if (index < 0) return
   current = item
+  viewer.classList.toggle('upright', item.h > item.w)
   $('count').innerHTML = '<em>' + (index + 1) + '</em> / ' + visible.length
   $('name').textContent = item.title
   $('group').textContent = item.group
@@ -182,6 +193,15 @@ function reset() {
 }
 $('clear').onclick = reset
 $('close').onclick = close
+const details = $('detailsToggle')
+details.onclick = () => {
+  const expanded = viewer.classList.toggle('show-details')
+  details.setAttribute('aria-expanded', String(expanded))
+}
+viewer.addEventListener('close', () => {
+  viewer.classList.remove('show-details')
+  details.setAttribute('aria-expanded', 'false')
+})
 viewer.addEventListener('cancel', (e) => {
   e.preventDefault()
   close()
@@ -190,7 +210,7 @@ viewer.querySelector('.next').onclick = () => advance(1)
 viewer.querySelector('.prev').onclick = () => advance(-1)
 // Chrome may suppress the first synthetic click immediately after a swipe.
 // Activate deliberate one-finger taps exactly once, leaving keyboard and mouse native.
-for (const button of viewer.querySelectorAll('.next, .prev, #close')) {
+for (const button of viewer.querySelectorAll('.next, .prev, #close, #detailsToggle')) {
   let contact
   button.addEventListener(
     'touchstart',

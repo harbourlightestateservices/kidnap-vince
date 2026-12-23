@@ -328,7 +328,20 @@ section h2:after {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 24px 18px;
 }
+.grid + .grid {
+  margin-block-start: 26px;
+}
+.frame .summary {
+  display: none;
+}
+#detailsToggle {
+  display: none;
+}
+.frame:active .preview {
+  border-color: var(--mint);
+}
 .frame {
+  -webkit-tap-highlight-color: transparent;
   text-align: left;
   display: flex;
   flex-direction: column;
@@ -656,6 +669,23 @@ dialog[open] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 19px 12px;
   }
+  .phones .frame:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: center;
+  }
+  .phones .frame:last-child:nth-child(odd) > span:last-child {
+    display: grid;
+  }
+  .phones .frame:last-child:nth-child(odd) .summary {
+    display: block;
+    margin-top: 10px;
+    font-size: 14px;
+    line-height: 1.4;
+    color: var(--faded);
+  }
   .grid:not(.phones) {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -733,13 +763,109 @@ dialog[open] {
     pointer-events: auto;
     background: #091929c9;
   }
+  .top .line {
+    width: 100%;
+  }
+  #detailsToggle {
+    display: inline-flex;
+    width: auto;
+    padding-inline: 13px;
+    margin-right: auto;
+    font-size: 14px;
+  }
+  #detailsToggle[aria-expanded='true'] {
+    color: var(--ink);
+    background: var(--mint);
+  }
   .top .count,
-  .bottom > div {
+  #photoDetails {
     display: none;
   }
   .bottom {
-    top: 50%;
-    transform: translateY(-50%);
+    top: 0;
+    bottom: 0;
+  }
+  .show-details #photoDetails {
+    display: block;
+    position: absolute;
+    width: min(540px, calc(100% - 108px));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 10px 16px;
+    background: #071523f5;
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+  }
+}
+@media (min-width: 520px) and (max-height: 490px) and (orientation: landscape) {
+  /* Place the note next to a portrait capture so it never covers the controls. */
+  dialog.upright[open] {
+    display: grid;
+    grid-template-columns: min(40%, 53vh) min(54%, 318px);
+    justify-content: center;
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: min(5vw, 36px);
+    padding-inline: max(var(--side), calc((100vw - 620px) / 2));
+  }
+  .upright .stage {
+    grid-area: 1 / 1 / 3 / 2;
+    margin: 0;
+  }
+  .upright .stage img {
+    object-position: center;
+  }
+  .upright .top,
+  .upright .bottom {
+    position: static;
+    pointer-events: auto;
+    padding: 10px 0;
+  }
+  .upright .top {
+    gap: 6px;
+  }
+  .upright .top .count {
+    display: block;
+    white-space: nowrap;
+    font-size: 17px;
+  }
+  .upright .top .line {
+    width: auto;
+    gap: 5px;
+  }
+  .upright #detailsToggle {
+    display: none;
+  }
+  .upright .bottom {
+    display: grid;
+    grid-template: minmax(0, 1fr) auto / auto auto;
+    gap: 12px;
+    min-height: 0;
+  }
+  .upright #photoDetails {
+    display: block;
+    grid-area: 1 / 1 / 2 / 3;
+    position: static;
+    width: 100%;
+    max-height: 100%;
+    overflow: auto;
+    text-align: left;
+    background: none;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    transform: none;
+  }
+  .upright .bottom h2 {
+    margin: 4px 0 8px;
+    font-size: clamp(22px, 3.3vw, 29px);
+  }
+  .upright #caption {
+    font-size: 14px;
+  }
+  .upright .bottom .icon {
+    width: 100%;
+    background: #142b40;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -33,7 +33,10 @@ for (const engine of (process.argv[2] || 'chromium,webkit,firefox').split(',')) 
     }
   })
   p.on('console', (m) => {
-    if (m.type() === 'error') console.log('log', m.text().slice(0, 110))
+    if (m.type() === 'error') {
+      console.log('log', m.text().slice(0, 110))
+      if (/shader error|program not valid|context lost/i.test(m.text())) errors.push(m.text().slice(0, 160))
+    }
   })
   const tap = (sel) =>
     p
@@ -100,6 +103,39 @@ for (const engine of (process.argv[2] || 'chromium,webkit,firefox').split(',')) 
     await tap('[data-try="13"]')
     await p.waitForSelector('#festival header strong')
     await frame('golf')
+    if (process.env.WATER === '1') {
+      for (const id of [53, 54, 16, 19]) {
+        await act('settings')
+        await act('moreActivities')
+        await tap('[data-activities="' + (id > 50 ? 1 : 2) + '"]')
+        await tap('[data-try="' + id + '"]')
+        await p.waitForFunction(
+          () =>
+            document.querySelector('#festival time')?.textContent &&
+            document.querySelector('#festival aside')?.hidden,
+        )
+        const clock = await p.locator('#festival time').innerText()
+        if (id > 50) {
+          await frame(id + '-start')
+          const camera = p.locator('.sportCamera')
+          const view = await camera.getAttribute('data-view')
+          await tap('.sportCamera')
+          await p.waitForFunction(
+            (before) => document.querySelector('.sportCamera')?.dataset.view !== before,
+            view,
+          )
+          await p.setViewportSize(id === 53 ? { width: 390, height: 844 } : { width: 844, height: 390 })
+        }
+        await p.waitForFunction((t) => document.querySelector('#festival time')?.textContent !== t, clock)
+        if (id === 19) await p.waitForTimeout(2400)
+        const area = await p.locator('#festival canvas').boundingBox()
+        const x = id > 50 ? area.width - 66 : area.width * (id === 19 ? 0.5 : 0.3)
+        const y = area.height - (id > 50 ? 68 : 44)
+        await p.touchscreen.tap(area.x + x, area.y + y)
+        await frame(String(id))
+        if (id === 16) await p.setViewportSize({ width: 390, height: 844 })
+      }
+    }
     await act('settings')
     await act('leave')
     await p.waitForSelector('[data-go=solo]')

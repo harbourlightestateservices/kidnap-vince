@@ -1,5 +1,850 @@
 [
   {
+    "name": "Gull Point charter",
+    "items": [
+      [
+        "401",
+        "Last Cast / Heading out",
+        390,
+        844,
+        "Step aboard at Gull Point Pier. The crew takes the charter out to the fishing grounds.",
+        "new fishing pier charter boat ocean rod cast"
+      ],
+      [
+        "402",
+        "Fishing / The harbour mouth",
+        1180,
+        675,
+        "Look for the red and white lighthouse as the charter clears the channel.",
+        "new fishing pier charter boat ocean rod cast"
+      ],
+      [
+        "403",
+        "Fishing / On the dock",
+        390,
+        844,
+        "Follow the yellow distance marker to the Last Cast. Everyone needs to board before it leaves.",
+        "new fishing pier charter boat ocean rod cast"
+      ],
+      [
+        "404",
+        "Fishing / Casting from the rail",
+        1180,
+        675,
+        "Follow your own red float. The other lines belong to the rest of the crew.",
+        "new fishing pier charter boat ocean rod cast"
+      ],
+      [
+        "405",
+        "Fishing / Watching the float",
+        390,
+        844,
+        "Wait for the bite before reeling in.",
+        "new fishing pier charter boat ocean rod cast"
+      ],
+      [
+        "406",
+        "Last Cast / The wheelhouse",
+        1180,
+        675,
+        "Once the anchor drops, cast for weight. A few heavy fish can beat a bucket of small ones.",
+        "new fishing pier charter boat ocean rod cast"
+      ]
+    ]
+  },
+  {
+    "name": "Talking to locals",
+    "items": [
+      [
+        "407",
+        "Vince / Morning at the plaza",
+        390,
+        844,
+        "Approach on foot. Tap Talk or press E when a name appears.",
+        "new locals interactions street npc pedestrian talk pickpocket pocket story shop"
+      ],
+      [
+        "408",
+        "Gus / The best man’s feet",
+        390,
+        844,
+        "Ask about a story first, then decide if you want the job.",
+        "new locals interactions street npc pedestrian talk pickpocket pocket story shop"
+      ],
+      [
+        "409",
+        "Gus / By the gazebo",
+        1180,
+        675,
+        "On desktop, click a reply or press its number.",
+        "new locals interactions street npc pedestrian talk pickpocket pocket story shop money swat witness"
+      ],
+      [
+        "410",
+        "Pickpocket / A clean lift",
+        390,
+        844,
+        "This time Vince got $28 and the crew gained four Group Sus.",
+        "new locals interactions street npc pedestrian talk pickpocket pocket story shop money swat witness"
+      ],
+      [
+        "411",
+        "Skip / The deckhand",
+        390,
+        844,
+        "Check the risk before picking a pocket. Crouching helps.",
+        "new locals interactions street npc pedestrian talk pickpocket pocket story shop money swat witness"
+      ],
+      [
+        "412",
+        "Pickpocket / Caught",
+        390,
+        844,
+        "A witness called SWAT. Take cover while the warning counts down.",
+        "new locals interactions street npc pedestrian talk pickpocket pocket story shop money swat witness"
+      ],
+      [
+        "413",
+        "SWAT / A foot patrol",
+        390,
+        844,
+        "Keep out of sight and watch the escape meter. Getting spotted resets the countdown.",
+        "new locals interactions street npc pedestrian talk pickpocket pocket story shop money swat witness"
+      ],
+      [
+        "414",
+        "Pharmacy / Talking by the door",
+        390,
+        844,
+        "Use the smaller Talk button above the joystick to chat without going inside.",
+        "new locals interactions street npc pedestrian talk pickpocket pocket story shop door near Y"
+      ],
+      [
+        "415",
+        "Pharmacy / Two actions",
+        1180,
+        675,
+        "E enters the shop. Use Y to speak to the passer-by.",
+        "new locals interactions street npc pedestrian talk pickpocket pocket story shop door near Y"
+      ],
+      [
+        "416",
+        "Aunt June / Wedding advice",
+        1180,
+        675,
+        "Each local has a different story. Ask for directions if you want a free tip about the area.",
+        "new locals interactions street npc pedestrian talk pickpocket pocket story shop"
+      ]
+    ]
+  },
+  {
+    "name": "Breakwater and Towline",
+    "items": [
+      [
+        "417",
+        "Surfing / Riding the crest",
+        1180,
+        675,
+        "Line up with the flags. Hold to load a turn and release just before the gate.",
+        "new sports water beach board surfing surf waves"
+      ],
+      [
+        "418",
+        "Surfing / Cutback",
+        390,
+        844,
+        "Hold the turn into the gold zone. A loaded turn earns more points than a quick snap.",
+        "new sports water beach board surfing surf waves"
+      ],
+      [
+        "419",
+        "Surfing / First person",
+        1180,
+        675,
+        "Switch views with C or the camera button.",
+        "new sports water beach board surfing surf waves"
+      ],
+      [
+        "420",
+        "Surfing / Gold and a clean slate",
+        1180,
+        675,
+        "The results show your own perk and what happened to Group Sus.",
+        "new sports water beach board surfing surf waves"
+      ],
+      [
+        "421",
+        "Wakeboarding / Nose grab",
+        390,
+        844,
+        "Build pressure before the ramp. Release near the top of the jump and centre the board before touchdown.",
+        "new sports water beach board wake surfing wakeboarding marina"
+      ],
+      [
+        "422",
+        "Wakeboarding / The release cue",
+        390,
+        844,
+        "When the prompt turns yellow, let go. Straighten up before the board touches the wake.",
+        "new sports water beach board wake surfing wakeboarding marina"
+      ],
+      [
+        "423",
+        "Wakeboarding / Under tow",
+        390,
+        844,
+        "Aim the centre of your board at the next ramp. Missing it breaks your chain.",
+        "new sports water beach board wake surfing wakeboarding marina"
+      ],
+      [
+        "424",
+        "Wakeboarding / From the handle",
+        1180,
+        675,
+        "In first person, steer with one thumb and hold Grab with the other. Watch the release cue.",
+        "new sports water beach board wake surfing wakeboarding marina"
+      ],
+      [
+        "425",
+        "Wakeboarding / All 15 ramps",
+        390,
+        844,
+        "The $24 total includes the $14 bonus. The extra cash and speed count in a full night.",
+        "new sports water beach board wake surfing wakeboarding marina"
+      ]
+    ]
+  },
+  {
+    "name": "Inside the skate park",
+    "items": [
+      [
+        "426",
+        "Skate park / Pick a drop point",
+        390,
+        844,
+        "Choose a starting spot with Q. Use R to run that line again.",
+        "new sports skateboard skating skateboarding tricks park"
+      ],
+      [
+        "427",
+        "Skate park / Trick book",
+        1180,
+        675,
+        "Open Tricks to see the keys or flicks for each move.",
+        "new sports skateboard skating skateboarding tricks park"
+      ],
+      [
+        "428",
+        "Skate park / The flick pad",
+        390,
+        844,
+        "Begin near the tail, flick up and release for an ollie. Start at the nose for a nollie.",
+        "new sports skateboard skating skateboarding tricks park"
+      ],
+      [
+        "429",
+        "Skate park / Kickflip",
+        1180,
+        675,
+        "Flick up and left for a kickflip. On a keyboard, hold Space, press J, then release Space.",
+        "new sports skateboard skating skateboarding tricks park"
+      ],
+      [
+        "430",
+        "Skate park / Watching the flip",
+        390,
+        844,
+        "Steer in the air to add a spin. Keep an eye on the deck as it comes back under your shoes.",
+        "new sports skateboard skating skateboarding tricks park"
+      ],
+      [
+        "431",
+        "Skate park / Indy grab",
+        390,
+        844,
+        "Release the grab before touchdown to catch the deck cleanly.",
+        "new sports skateboard skating skateboarding tricks park"
+      ],
+      [
+        "432",
+        "Skate park / Clean catch",
+        1180,
+        675,
+        "Change your next trick. Repeating the same flip pays fewer points.",
+        "new sports skateboard skating skateboarding tricks park"
+      ],
+      [
+        "433",
+        "Skate park / Ledge grind",
+        390,
+        844,
+        "Come down over the edge. Make small corrections to stay balanced through the grind.",
+        "new sports skateboard skating skateboarding tricks park"
+      ],
+      [
+        "434",
+        "Skate park / Over the gap",
+        1180,
+        675,
+        "Build speed on the approach. Pop just before the edge to clear the gap.",
+        "new sports skateboard skating skateboarding tricks park"
+      ],
+      [
+        "435",
+        "Skate park / A narrow landing",
+        390,
+        844,
+        "Gold at the park halves your visibility in a full night.",
+        "new sports skateboard skating skateboarding tricks park"
+      ],
+      [
+        "436",
+        "Skate park / Up the kicker",
+        1180,
+        675,
+        "Use the kicker for extra airtime. Hold E to grab and release before landing.",
+        "new sports skateboard skating skateboarding tricks park"
+      ]
+    ]
+  },
+  {
+    "name": "Ski and snowboard park",
+    "items": [
+      [
+        "437",
+        "Mountain / Riding the gondola",
+        1180,
+        675,
+        "Take the gondola to the ski run, snowboard park or toboggan course.",
+        "new sports ski tricks snowboarding mountain slopes"
+      ],
+      [
+        "438",
+        "Skiing / Between the flags",
+        390,
+        844,
+        "There are 26 gates on the ski run. Aim for the middle and time your push just before the flags.",
+        "new sports ski tricks snowboarding mountain slopes"
+      ],
+      [
+        "439",
+        "Skiing / Backflip",
+        1180,
+        675,
+        "Load your jump on the approach. A flip needs more airtime than a grab.",
+        "new sports ski tricks snowboarding mountain slopes"
+      ],
+      [
+        "440",
+        "Skiing / Balancing on the rail",
+        390,
+        844,
+        "Enter over the middle of the rail to lock on. An off-centre approach turns it into a jump.",
+        "new sports ski tricks snowboarding mountain slopes"
+      ],
+      [
+        "441",
+        "Skiing / A skier’s view",
+        1180,
+        675,
+        "The camera remembers your skiing view separately from snowboarding.",
+        "new sports ski tricks snowboarding mountain slopes"
+      ],
+      [
+        "442",
+        "Skiing / In rotation",
+        1180,
+        675,
+        "Leave time to finish the spin. Your first gold on skis clears your visibility.",
+        "new sports ski tricks snowboarding mountain slopes"
+      ],
+      [
+        "443",
+        "Snowboarding / Box slide",
+        390,
+        844,
+        "Aim down the middle of the box and make small corrections while sliding.",
+        "new sports ski tricks snowboarding mountain slopes"
+      ],
+      [
+        "444",
+        "Snowboarding / Frontside spin",
+        1180,
+        675,
+        "Use the stick to line up the next feature. The snowboard run has 16 in all.",
+        "new sports ski tricks snowboarding mountain slopes"
+      ],
+      [
+        "445",
+        "Snowboarding / Inverted",
+        390,
+        844,
+        "Wait for a big kicker before committing to a flip.",
+        "new sports ski tricks snowboarding mountain slopes"
+      ],
+      [
+        "446",
+        "Snowboarding / The view downhill",
+        390,
+        844,
+        "Press C or tap the camera to look down the slope from the rider’s point of view.",
+        "new sports ski tricks snowboarding mountain slopes"
+      ],
+      [
+        "447",
+        "Snowboarding / Grabbing the board",
+        390,
+        844,
+        "Use the link cue to add a grab when there’s still room to land it.",
+        "new sports ski tricks snowboarding mountain slopes"
+      ],
+      [
+        "448",
+        "Snowboarding / Trick list",
+        1180,
+        675,
+        "Load a jump before the lip. Link different moves in the air and leave time to land.",
+        "new sports ski tricks snowboarding mountain slopes"
+      ],
+      [
+        "449",
+        "Snowboarding / Gold on the mountain",
+        390,
+        844,
+        "A first gold here adds $14 on top of your clear and gold pay.",
+        "new sports ski tricks snowboarding mountain slopes"
+      ]
+    ]
+  },
+  {
+    "name": "From the summit",
+    "items": [
+      [
+        "450",
+        "Toboggan / Downhill",
+        390,
+        844,
+        "Kick at the boost strips. A well-timed kick adds speed through the next turn.",
+        "new sports snow mountain air tobogganing sled"
+      ],
+      [
+        "451",
+        "Toboggan / Approaching the gates",
+        1180,
+        675,
+        "The sled run covers just over a kilometre. Keep your chain through 25 gates.",
+        "new sports snow mountain air tobogganing sled"
+      ],
+      [
+        "452",
+        "Paragliding / Lift",
+        390,
+        844,
+        "Flare near a thermal to lift the canopy. Aim through the next ring.",
+        "new sports snow mountain air paragliding glide"
+      ],
+      [
+        "453",
+        "Paragliding / Coming through the ring",
+        1180,
+        675,
+        "Both height and direction count. Fly through the centre to keep your chain.",
+        "new sports snow mountain air paragliding glide"
+      ],
+      [
+        "454",
+        "Paragliding / Reading the next turn",
+        1180,
+        675,
+        "Look past the current ring to set up the next turn. Gold earns an escape pass.",
+        "new sports snow mountain air paragliding glide"
+      ],
+      [
+        "455",
+        "Wingsuit / Mid-flight",
+        390,
+        844,
+        "Use the stick or movement keys to line up each ring. Time your roll as you approach.",
+        "new sports snow mountain air wingsuit flying"
+      ],
+      [
+        "456",
+        "Wingsuit / Under the bridge",
+        1180,
+        675,
+        "The wingsuit course runs for 1,560 metres. Gold cuts your visibility in half.",
+        "new sports snow mountain air wingsuit flying"
+      ]
+    ]
+  },
+  {
+    "name": "The court and the gym",
+    "items": [
+      [
+        "457",
+        "Basketball / Guarding Malik",
+        1180,
+        675,
+        "Malik leads the Breakers. Stay close enough to contest the shot when he goes up.",
+        "new sports basketball court malik hoops"
+      ],
+      [
+        "458",
+        "Basketball / Perfect release",
+        390,
+        844,
+        "Hold to start your shot. Release in green to give yourself the best chance.",
+        "new sports basketball court malik hoops"
+      ],
+      [
+        "459",
+        "Basketball / Contesting the shot",
+        390,
+        844,
+        "Use the same button to contest when the other team shoots. Watch who has the ball.",
+        "new sports basketball court malik hoops"
+      ],
+      [
+        "460",
+        "Basketball / Getting the rebound",
+        1180,
+        675,
+        "Move under the hoop to get a second chance. Tap Rebound as the shot comes down.",
+        "new sports basketball court malik hoops"
+      ],
+      [
+        "461",
+        "Basketball / Three on three",
+        390,
+        844,
+        "Each friend who joins adds a rival. Tap a teammate to pass or use their number key.",
+        "new sports basketball court malik hoops"
+      ],
+      [
+        "462",
+        "Basketball / The final score",
+        390,
+        844,
+        "Reach 11 points first or lead when time runs out. A gold rating pays an extra $14.",
+        "new sports basketball court malik hoops"
+      ],
+      [
+        "463",
+        "Gym / Pick an exercise",
+        390,
+        844,
+        "Choose one station or complete a full circuit.",
+        "new sports gym circuit exercise strength fitness workout"
+      ],
+      [
+        "464",
+        "Gym / Reading the combination",
+        1180,
+        675,
+        "Read the next move. A, S and D are jab, duck and cross. A mistake breaks the current combination.",
+        "new sports gym circuit exercise strength fitness workout boxing"
+      ],
+      [
+        "465",
+        "Gym / Releasing the rower",
+        1180,
+        675,
+        "Hold to pull and release in the green zone. Let the handle return before the next stroke.",
+        "new sports gym circuit exercise strength fitness workout rowing"
+      ],
+      [
+        "466",
+        "Gym / Short pulls",
+        390,
+        844,
+        "Watch the distance cue. Each stroke can ask for a different length.",
+        "new sports gym circuit exercise strength fitness workout rowing"
+      ],
+      [
+        "467",
+        "Gym / Levelling the bar",
+        390,
+        844,
+        "Raise the lower side of the bar. Small corrections work better than holding one side.",
+        "new sports gym circuit exercise strength fitness workout bench press"
+      ],
+      [
+        "468",
+        "Gym / Pressing the weight",
+        1180,
+        675,
+        "The load changes during a set. Watch both ends as you press.",
+        "new sports gym circuit exercise strength fitness workout bench press"
+      ],
+      [
+        "469",
+        "Gym / Lining up the wall ball",
+        390,
+        844,
+        "Follow the moving target. Use the arrow keys to aim and Space to throw.",
+        "new sports gym circuit exercise strength fitness workout wall balls"
+      ],
+      [
+        "470",
+        "Gym / Throwing at the target",
+        1180,
+        675,
+        "On a phone, tap the spot you want to hit. Wait for the target to move into reach.",
+        "new sports gym circuit exercise strength fitness workout wall balls"
+      ],
+      [
+        "471",
+        "Gym / Four sets complete",
+        390,
+        844,
+        "Brandon finished all four sets. He earned $10, a 43-second boost and half visibility.",
+        "new sports gym circuit exercise strength fitness workout"
+      ],
+      [
+        "472",
+        "Climbing / Finding a handhold",
+        390,
+        844,
+        "Pick a steady hold or time the moving one to climb two steps. A loose hold costs time.",
+        "new sports rock climbing gym"
+      ],
+      [
+        "473",
+        "Climbing / Reaching the top",
+        390,
+        844,
+        "Climb 15 m to clear or 23 m for gold. A 24 m summit with six doubles earns 100.",
+        "new sports rock climbing gym"
+      ]
+    ]
+  },
+  {
+    "name": "Board game night",
+    "items": [
+      [
+        "474",
+        "Table for Six / Choose a game",
+        390,
+        844,
+        "Vote for a board with friends or play against Reese. The target depends on your group size.",
+        "new sports table lounge tabletop games"
+      ],
+      [
+        "475",
+        "Star Stack / Blocking a line",
+        1180,
+        675,
+        "Connect matching pieces. Each new line of three earns three bonus points.",
+        "new sports table lounge tabletop games"
+      ],
+      [
+        "476",
+        "Match Catch / Finding a pair",
+        390,
+        844,
+        "Remember where each tile was when it flips back. Find its twin on your next turn.",
+        "new sports table lounge tabletop games"
+      ],
+      [
+        "477",
+        "Pearl Cove / Choosing a tile",
+        390,
+        844,
+        "Pick a reachable tile and check where you can go next before taking the pearls.",
+        "new sports table lounge tabletop games"
+      ],
+      [
+        "478",
+        "Lantern Lane / Claiming a street",
+        1180,
+        675,
+        "Draw the final side of a block to claim it. Avoid leaving an easy finish for the next player.",
+        "new sports table lounge tabletop games"
+      ]
+    ]
+  },
+  {
+    "name": "Ten breaks around town",
+    "items": [
+      [
+        "479",
+        "Coffee / Nine orders",
+        390,
+        844,
+        "Serve nine orders. The later drinks need a separate pour of milk.",
+        "new snack break refreshments stops coffee latte daily grind brew"
+      ],
+      [
+        "480",
+        "Coffee / Watching the pour",
+        1180,
+        675,
+        "Hold to pour, then release in the mint band. Leave space for the last drip.",
+        "new snack break refreshments stops coffee latte daily grind brew"
+      ],
+      [
+        "481",
+        "Coffee / A two-part order",
+        390,
+        844,
+        "Check the second target before pouring the milk. Both pours count toward a flawless order.",
+        "new snack break refreshments stops coffee latte daily grind brew"
+      ],
+      [
+        "482",
+        "Coffee / Practice report",
+        390,
+        844,
+        "In practice the report previews what you would earn during a night.",
+        "new snack break refreshments stops coffee latte daily grind brew"
+      ],
+      [
+        "483",
+        "Fries / Golden brown",
+        390,
+        844,
+        "Lift the basket in the mint band. Too soon and the fries are pale. Too late and they burn.",
+        "new snack break refreshments stops fry shack chips fries"
+      ],
+      [
+        "484",
+        "Fries / Seasoning the batch",
+        1180,
+        675,
+        "Look for a second timing cue on the later batches. Tap again to season the fries.",
+        "new snack break refreshments stops fry shack chips fries"
+      ],
+      [
+        "485",
+        "Fries / Flawless service",
+        1180,
+        675,
+        "Check your cash, speed boost and the change to Group Sus after the round.",
+        "new snack break refreshments stops fry shack chips fries"
+      ],
+      [
+        "486",
+        "Ice cream / Balancing three scoops",
+        390,
+        844,
+        "Centre each new scoop above the last one. A flawless round clears your visibility.",
+        "new snack break refreshments stops soft serve ice cream"
+      ],
+      [
+        "487",
+        "Bakery / Reading the ticket",
+        1180,
+        675,
+        "Read the pastry order from left to right. Use the first box to learn the buttons.",
+        "new snack break refreshments stops pastries bakery"
+      ],
+      [
+        "488",
+        "Bakery / Matching pastries",
+        390,
+        844,
+        "From the second box on, pick the right pastry as the ticket reaches the mint band.",
+        "new snack break refreshments stops pastries bakery"
+      ],
+      [
+        "489",
+        "Anchor Arms / Choosing a drink",
+        390,
+        844,
+        "Choose the requested drink first. Watch which guest is waiting at the bar.",
+        "new snack break refreshments stops last orders bar drinks"
+      ],
+      [
+        "490",
+        "Anchor Arms / Sliding to a guest",
+        1180,
+        675,
+        "Tap again when the tray reaches that guest. Twelve clean deliveries earn an escape pass.",
+        "new snack break refreshments stops last orders bar drinks"
+      ],
+      [
+        "491",
+        "Spa / Controlling the temperature",
+        390,
+        844,
+        "Use Cool, Rest and Heat to keep the temperature inside the moving band before each bell.",
+        "new snack break refreshments stops spa steam temperature"
+      ],
+      [
+        "492",
+        "The Humidor / Remembering the bands",
+        390,
+        844,
+        "Watch the order of the bands. Each set gets longer, ending with six to remember.",
+        "new snack break refreshments stops cigars box shop"
+      ],
+      [
+        "493",
+        "The Humidor / Packing the box",
+        1180,
+        675,
+        "When the bands disappear, repeat them from left to right. A flawless box halves visibility.",
+        "new snack break refreshments stops cigars box shop"
+      ],
+      [
+        "494",
+        "Card shop / Four tables",
+        390,
+        844,
+        "Study the faces before they turn over. Match 16 pairs across four tables.",
+        "new snack break refreshments stops matching pairs trading cards mint condition"
+      ],
+      [
+        "495",
+        "Card shop / Turning over a card",
+        390,
+        844,
+        "A mismatch costs four points. A flawless round adds $14 to your payout.",
+        "new snack break refreshments stops matching pairs trading cards mint condition"
+      ],
+      [
+        "496",
+        "Karaoke / The last verse",
+        1180,
+        675,
+        "The beat speeds up with each verse. Watch for the quick pair of notes.",
+        "new snack break refreshments stops sing notes music karaoke"
+      ],
+      [
+        "497",
+        "Karaoke / Matching the pitch",
+        390,
+        844,
+        "Tap Low, Mid or High as the note enters the ring. Hit all 32 for an escape pass.",
+        "new snack break refreshments stops sing notes music karaoke"
+      ],
+      [
+        "498",
+        "Photo booth / A last-second switch",
+        390,
+        844,
+        "Some guests change pose just before the flash. Copy their final pose.",
+        "new snack break refreshments stops pose photography flash booth"
+      ],
+      [
+        "499",
+        "Photo booth / Striking a pose",
+        1180,
+        675,
+        "Lock in your pose before the flash. A last-moment correction can be too late.",
+        "new snack break refreshments stops pose photography flash booth"
+      ],
+      [
+        "500",
+        "Photo booth / Flawless finish",
+        1180,
+        675,
+        "All 14 photos came out right. A first flawless round clears visibility and helps the whole crew.",
+        "new snack break refreshments stops pose photography flash booth"
+      ]
+    ]
+  },
+  {
     "name": "A night with the crew",
     "items": [
       [

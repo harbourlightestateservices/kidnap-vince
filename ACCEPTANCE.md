@@ -24,11 +24,25 @@ These checks use automated players on one Windows PC. Browser dimensions and tou
 | Saving | Simulated interruption of the primary save, restored a real previous copy and checked the event count, inventory and cash. Also checked that a new pill in hand and taking the pill each trigger an immediate save when the night is safe to save. | `tests/checkpoint-browser.mjs` and `tests/save-safety.test.ts` |
 | Different browsers | Chromium, Firefox and WebKit at mobile dimensions. Rotated and checked camera changes, poker, skating and miniature golf. Also tested Chromium with browser storage disabled. | `tests/cross-engine.mjs` |
 | Controls and presentation | Practised all eleven competitions. Checked original and new event controls, the winners' podium, player pick order, medal standings, the photo assignment and saving pictures to a file. | `tests/contest-browser.mjs`, `tests/podium-browser.mjs`, `tests/album-browser.mjs` and `tests/recap-browser.mjs` |
-
 | Mid-event raids | Interrupted all eleven competitions at 390×844 and 1180×675. All 22 returned to the event with the appropriate camera and time remaining. The fishing crew boarded jet skis, escaped the patrol and resumed on deck. | `tests/interrupt-browser.mjs` |
 | Chase camera | Staged the same road pursuit with six rendering clients on one machine and measured the interval between frames. The longest pause at the SWAT transition fell from roughly 30 seconds to 558 ms in this run. | `tests/chase-server.ts` and `tests/crew-night-browser.mjs` in pursuit mode |
 | Full night on loopback | Six independent network clients finished eleven events with seven raids, 1,718 skipped movement inputs and 133 host checkpoints. All agreed on the rankings. Five characters got home. | `tests/shared-night.mjs` with `NIGHT=11` |
 | Offline play | Loaded the single-file game from disk and the installed site in Chromium, then played with network access disabled. | `tests/offline-browser.mjs` |
+
+## Waterfront and side activities
+
+The browser scripts use staged arrivals on a local development server unless a row says otherwise. Use a loopback server with `GAME_TEST=1` and `GAME_SPEED=1` for the two-client checks. Set `BASE` to its URL. For the public page, use only the release-compatible scripts with a private room or solo game.
+
+| Check | Observed result | Reproduce |
+|---|---|---|
+| Street dialogue | Talk worked on foot and as a second action alongside the pharmacy entrance. In fresh solo sessions on the live site, Vince took $6 from Skip. In a separate run, Max caught Vince and called SWAT. The search started on foot. In live private rooms, the invited player could talk and pick a pocket while the driver retained a separate view. | `tests/pedestrian-browser.mjs` on loopback. Run `tests/street-live.mjs` on the site, then repeat with `STREET_PRIVATE=1`. Pedestrians and results vary. |
+| The Last Cast | Checked the pier, departure, wheelhouse, first-person fishing view, cast and line at desktop and phone sizes. The crew could leave the boat for a raid and return. | `tests/charter-boat.test.ts`, `tests/charter-browser.mjs` and `tests/interrupt-browser.mjs` |
+| Two people in a venue | One desktop browser and one touch browser shared private games covering all 12 sports and 10 breaks. Checked separate steering, two-finger charging, player-specific moves and correct or incorrect answers in the same round. | `tests/sports-online.mjs` |
+| Break payouts | All ten breaks earned their first flawless payout at 390×844, 320×568, 568×320 and 1180×675. The test advances the early orders on the game clock, then uses the actual keyboard or touch controls at the end. Verified cash, boost time, Group Sus and result width. | `tests/refresh-browser.mjs` and `tests/refreshment.test.ts` |
+| Outdoor sports | Tested steering, launch, turn timing, landings and both views. Across eleven seeds and seven courses, timed inputs earned gold on all 77 routes. With the same steering, repeated taps earned no gold. These are scripted inputs and cannot predict human difficulty. | `tests/swell.test.ts`, `tests/alpine.test.ts`, `tests/alpine-browser.mjs`, `tests/skate-browser.mjs` and `tests/sport-camera-browser.mjs` |
+| Touch and rotation | On the live build, Chromium, WebKit and Firefox entered poker, skating, golf, surfing, wakeboarding, the pub and the card shop with touch enabled. Checked WebGL, visible controls, changing clocks, camera switches, rotation and page width. | `tests/cross-engine.mjs` with `WATER=1` |
+| Long private night | Six independent automated clients on a hosted build completed all 11 events through nine raids with 1,779 deliberately omitted inputs, no stalls or resets and matching standings. Three characters returned home. A separate test rejoined all six after a disconnect. | `tests/shared-night.mjs` with `NIGHT=11` and `tests/six-crew.mjs` |
+| Phone gallery | Checked 500 images and their 500 previews. Verified the 400 earlier entries stayed intact. Tested search, deep links, swipes, orientation grouping, landscape tips, downloads and back navigation at five sizes. | `tests/gallery-browser.mjs` |
 
 ## Earlier first-person acceptance matrix
 
