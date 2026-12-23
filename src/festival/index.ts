@@ -1,3 +1,4 @@
+import { optionalRound, rewardsFor } from '../../shared/activity-perks'
 import skate from './skate'
 import court from './court'
 import workout from './workout'
@@ -81,7 +82,7 @@ class EventCanvas {
     this.view = factories[kind]!(stop)
     this.root.id = 'festival'
     this.root.innerHTML =
-      '<header><small></small><strong></strong><button type="button" aria-label="How to play">?</button><button type="button" data-act="settings" aria-label="Settings">⚙</button><div><em>GROUP SUS</em><progress max="100"></progress></div><time></time></header><aside hidden role="status"><b></b><strong></strong><span></span></aside>'
+      '<header><small></small><strong></strong><button type="button" aria-label="How to play">?</button><button type="button" data-act="settings" aria-label="Settings">⚙</button><div><em>GROUP SUS</em><progress max="100"></progress></div><time></time></header><aside hidden role="status"><b></b><strong></strong><span></span><small></small></aside>'
     this.root.querySelector('button')!.onclick = () => {
       this.note = this.note > performance.now() ? 0 : performance.now() + 4300
     }
@@ -315,6 +316,13 @@ class EventCanvas {
                 : 'GO!'
       aside.querySelector('strong')!.textContent = this.view.how[0]
       aside.querySelector('span')!.textContent = this.view.how[1]
+      const reward=aside.querySelector('small')!
+      const q = place(w.stop)
+      const terms = me >= 0 && optionalRound(q)
+        ? rewardsFor(w.stop,w.city?.scores?.[w.stop]?.[me],s.players[me]?.safetyPass)
+        : undefined
+      const message = terms ? (s.practicing?'In a night · ':'')+terms.brief : ''
+      if (reward.textContent !== message) reward.textContent=message
     }
   }
   dispose() {

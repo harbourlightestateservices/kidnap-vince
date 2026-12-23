@@ -4,8 +4,9 @@ import { venueSet, plaque } from '../venueArt'
 import { ModelKit } from './kit'
 import { StreetPerson } from '../street-people'
 import type { ViewFrame } from './view'
-import type { CounterState } from '../../shared/festival/counter'
-import type { BreakState } from '../../shared/festival/break'
+import { intox } from '../../shared/buzz'
+import { batch, type CounterState } from '../../shared/festival/counter'
+import { table, type BreakState } from '../../shared/festival/break'
 
 const dark = 0x132636,
   gold = 0xffc257,
@@ -83,15 +84,15 @@ export class CounterScene {
       ring(mug, white, 0, 0.385, 0, 0.18, 0.014).rotation.x = Math.PI / 2
       plaque(kit, focus, 'GULL', 0, 0.185, 0.19, 0.184, 0.099, '#f8eed6', '#1e554f')
       const liquid = add(0, 0.393, 0)
-      tube(liquid, 0x623828, 0, 0, 0, 0.168, 0.022)
-      ring(liquid, 0xe9af69, 0, 0.009, 0, 0.149, 0.01).rotation.x = Math.PI / 2
+      tube(liquid, 0xffffff, 0, 0, 0, 0.168, 0.022)
+      ring(liquid, 0xfff1cf, 0, 0.009, 0, 0.149, 0.01).rotation.x = Math.PI / 2
       const spout = add(0.34, 0.605, 0.023)
       tube(spout, steel, 0.084, 0.082, 0, 0.186, 0.296, 0.77)
       tube(spout, 0x442a1d, 0.084, 0.239, 0, 0.141, 0.011)
       line(spout, steel, [-0.028, 0.155, 0], [-0.304, 0.164, -0.017], 0.033)
       ring(spout, dark, 0.25, 0.063, 0, 0.116, 0.036)
       const stream = add(0, 0.393, 0)
-      tube(stream, 0x82472a, 0, 0.5, 0, 0.019, 1, 0.82)
+      tube(stream, 0xffffff, 0, 0.5, 0, 0.019, 1, 0.82)
       const measure = add(-0.24, 0.234, 0.1)
       box(measure, mint, 0, 0, 0, 0.127, 0.022, 0.062)
     } else if (k === 3) {
@@ -123,6 +124,24 @@ export class CounterScene {
           fry.rotation.x = 0.3 * Math.cos(i * 1.18)
         }
       }
+      const shaker = add()
+      tube(shaker, white, 0, 0, 0, 0.068, 0.168, 0.86)
+      tube(shaker, red, 0, 0.002, 0, 0.068, 0.061)
+      tube(shaker, steel, 0, -0.093, 0, 0.069, 0.032)
+      for (let j = 0; j < 8; j++)
+        ball(
+          shaker,
+          dark,
+          0.039 * Math.cos(j * 0.785),
+          -0.11,
+          0.039 * Math.sin(j * 0.785),
+          0.007,
+          0.005,
+          0.007,
+        )
+      const grains = add()
+      for (let j = 0; j < 24; j++)
+        ball(grains, white, 0.067 * Math.cos(7 * j), -j * 0.008, Math.sin(j) * 0.06, 0.006, 0.008, 0.006)
     } else if (k === 5) {
       const cone = add()
       const scoopHandle = add()
@@ -177,7 +196,7 @@ export class CounterScene {
         tube(cigar, [gold, mint, red][n], 0, 0, 0.069, 0.071, 0.084).rotation.x = 1.57
       }
     } else if (k === 19) {
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 10; i++) {
         const card = add(
           ((i % 3) - 1) * 0.313,
           0.141 - Math.floor(i / 3) * 0.074,
@@ -186,7 +205,8 @@ export class CounterScene {
         box(card, 0x3f8888, 0, 0, 0, 0.233, 0.032, 0.314, 1)
         box(card, gold, 0, 0.018, 0, 0.172, 0.012, 0.26)
         box(card, navyColor, 0, 0.027, 0, 0.158, 0.014, 0.246)
-        ball(card, creamColor(i % 3), 0, 0.039, 0, 0.058, 0.018, 0.058)
+        const pip = add()
+        ball(pip, 0xffffff, 0, 0.039, 0, 0.058, 0.018, 0.058)
       }
     } else if (k === 20) {
       const mic = add(0.343, 0.29, 0.166)
@@ -238,7 +258,8 @@ export class CounterScene {
     const back = Math.max(0, 1.24 / aspect - 1) * 0.527
     cam.position.set(0, 1.743, -0.903 + back)
     cam.rotation.set(-0.245 + Math.sin(t * 1.82) * 0.003, 0, 0, 'YXZ')
-    if (k === 5) cam.rotation.x += 0.09 + Math.min(n, 5) * 0.038
+    if (k === 5)
+      cam.rotation.x += 0.09 + Math.min((f.event.data as CounterState).crew[f.me]?.part ?? 0, 3) * 0.026
     a.pose(t * 2.81, 0, 0, 0.098, 0, 0, f.time < 0 ? 0.79 : 0)
     const [left, right] = this.hands
     left.position.set(-0.452, 0.15 + Math.sin(t * 2.3) * 0.011, 0.464)
@@ -255,23 +276,48 @@ export class CounterScene {
       p[3].position.y = height
       p[3].scale.y = Math.max(0, 0.54 - height)
       p[3].visible = !!pour
-      p[4].position.y = 0.079 + (d.targets[n] ?? 0.73) * 0.306
+      p[4].position.y = 0.079 + (q?.part ? 0.875 : (d.targets[n] ?? 0.73)) * 0.306
+      for (const j of [1, 3]) {
+        const mesh = p[j].children[0] as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>
+        mesh.material.color.setHex(q?.part ? (j === 1 ? 0xd0a376 : 0xffedce) : j === 1 ? 0x623828 : 0x82472a)
+      }
       right.position.set(0.653, 0.537, 0.113)
       right.rotation.y = -0.12
     } else if (k === 3) {
       const q = (f.event.data as CounterState).crew[f.me]
-      const lift = q && q.next > f.time && f.time > 0 ? 0.22 : 0
+      const lift = q && (q.part || q.next > f.time) && f.time > 0 ? 0.22 : 0
       p[0].position.y = 0.164 + lift
       for (let j = 0; j < 4; j++) {
         p[j + 1].visible = j === (level < 0.34 ? 0 : level < 0.6 ? 1 : level < 0.86 ? 2 : 3)
         p[j + 1].position.y = p[0].position.y
       }
       right.position.set(0.659, 0.371 + lift, 0.388)
+      const sprinkling = !!q && q.next > f.time && q.n >= 3 && q.part === 0 && q.result > 0
+      p[5].visible = !!q?.part || sprinkling
+      p[6].visible = sprinkling
+      if (p[5].visible) {
+        const pos = sprinkling
+          ? Math.sin(t * 9) * 0.138
+          : batch(
+              f.event.data as CounterState,
+              f.me,
+              f.time,
+              intox(f.s.world!.people[f.me]),
+              f.event.edges[f.me],
+            ).level *
+              0.52 -
+            0.26
+        p[5].position.set(pos, 0.828 + (sprinkling ? 0.035 * Math.cos(t * 21) : 0), 0)
+        p[5].rotation.z = -0.18 + 0.13 * Math.sin(t * 11)
+        p[6].position.set(pos - 0.025, 0.68 - ((t * 0.78) % 0.046), 0)
+        left.position.set(pos - 0.085, p[5].position.y, 0.116)
+      }
     } else if (k === 5) {
       const q = (f.event.data as CounterState).crew[f.me],
-        pile = q?.stack ?? []
+        done = !!q && q.next > f.time && q.part === 0 && q.n > 0,
+        pile = (done ? q?.finalPile : q?.stack) ?? []
       for (let j = 0; j < 6; j++) {
-        p[j + 2].visible = j <= pile.length && j < 5
+        p[j + 2].visible = j < pile.length || (j === pile.length && !done)
         p[j + 2].position.set(
           ((pile[j] ?? level) - 0.5) * 0.91,
           0.362 + j * 0.137 + (j === pile.length ? 0.182 : 0),
@@ -282,11 +328,22 @@ export class CounterScene {
         y = 0.544 + pile.length * 0.137
       right.position.set(x + 0.395, y - 0.011, 0.154)
       p[1].position.set(x, y, 0)
-      p[1].visible = pile.length < 5
+      p[1].visible = !done
     } else if (k === 7 || k === 16 || k === 18) {
       for (let j = 0; j < 3; j++) {
         const base = k === 18 ? 0.299 : 0.055
         p[j].position.y = base + (selected === j ? 0.144 : 0)
+        if (k === 16) {
+          const game = f.event.data as BreakState,
+            q = game.crew[f.me < 0 ? 0 : f.me]
+          const phase = Math.min(1, Math.max(0, (f.time - q.last) / 860))
+          const sliding = !f.reduced && n > 0 && q.blink > 0 && game.pattern[n - 1] === j && phase < 1
+          const pass = sliding ? 1 - (1 - phase) ** 2 : 0
+          p[j].position.x = (j - 1) * 0.512 * (1 - pass) + (game.guests[n - 1] - 1 || 0) * 0.53 * pass
+          p[j].position.z = -pass * 0.67
+          if (sliding) p[j].position.y = base + Math.sin(phase * Math.PI) * 0.053
+          p[j].scale.setScalar(sliding ? Math.min(1, (1 - phase) * 4) : 1)
+        }
       }
       if (selected >= 0) right.position.set((selected - 1) * 0.399 + 0.124, 0.266, 0.295)
     } else if (k === 17) {
@@ -294,7 +351,33 @@ export class CounterScene {
       p[0].rotation.z = (level - 0.5) * 0.91
       right.position.set(0.463, 0.484 + level * 0.29, 0.231)
     } else if (k === 19) {
-      for (let j = 0; j < 6; j++) p[j].rotation.x = selected === j ? -0.34 : 0
+      const game = f.event.data as BreakState,
+        q = game.crew[f.me < 0 ? 0 : f.me],
+        pack = table(n),
+        cols = pack.size / 2,
+        preview = f.time >= q.picture && f.time < q.next && q.pair < 0
+      for (let j = 0; j < 10; j++) {
+        const card = p[2 * j],
+          pip = p[2 * j + 1],
+          up = preview || q.selected === j || q.pair === j || !!(q.cleared & (1 << j))
+        card.visible = j < pack.size
+        pip.visible = card.visible && up
+        if (!card.visible) continue
+        const row = Math.floor(j / cols)
+        card.position.set(
+          ((j % cols) - (cols - 1) / 2) * 0.313,
+          0.141 - row * 0.074 + (selected === j ? 0.08 : 0),
+          row * 0.292 - 0.149,
+        )
+        card.rotation.x = selected === j ? -0.34 : 0
+        card.rotation.z = up ? 0 : Math.PI
+        if (pip.visible) {
+          pip.position.copy(card.position)
+          pip.rotation.copy(card.rotation)
+          const dot = pip.children[0] as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>
+          dot.material.color.setHex([gold, mint, red, 0xf99bd3, 0xa8afff][game.cards[pack.group][j]])
+        }
+      }
     } else if (k === 20) {
       p[0].position.set(0.334, 0.305 + Math.sin(t * 4) * 0.034, 0.271)
       p[0].rotation.z = 0.382

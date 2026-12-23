@@ -1,12 +1,9 @@
+import { earnsGold, goalText, optionalRound, rewardsFor } from '../shared/activity-perks'
 import { names } from '../shared/data'
 import {
   restrooms,
   airport,
   bank,
-  boardGames,
-  climbing,
-  court,
-  skate,
   forest,
   hospital,
   market,
@@ -155,6 +152,8 @@ export class VisitHud {
     }
     const aRound = sessionFor(c, i)
     const record = c.scores?.[k]?.[i]
+    const rewards = optionalRound(q) ? rewardsFor(k, record, !!a.safetyPass) : undefined
+    const terms = rewards ? '<div class="roundTerms"><b>'+rewards.boost+'</b><strong>'+rewards.add+'</strong><span>'+rewards.risk+' '+rewards.team+'</span></div>' : ''
     const rank = Object.entries(c.scores?.[k] ?? {})
       .map(([id, r]) => [Number(id), r.best])
       .sort((a, b) => b[1] - a[1])
@@ -181,12 +180,17 @@ export class VisitHud {
               'E',
             )
           : '') +
-        button('visit:quit', 'Leave group', 'People at this address can join until the host starts.')
+        button('visit:quit', 'Leave group', 'People at this address can join until the host starts.') + terms
       close = 'visit:quit'
     } else if (v.result) {
       subtitle = v.result.text
       heading = 'Best rating · ' + v.result.best + ' / 100'
       text = v.result.benefit
+      const row=v.result.rows.find(r=>r.i===i)
+      if (rewards && row) {
+        const status = earnsGold(k,row) ? (q.kind==='break'?'Flawless':'Gold') : row.score >= 60 ? 'Cleared' : 'Try again'
+        heading = status + ' · ' + row.score + ' / 100'
+      }
       list =
         '<div class="roomStandings">' +
         v.result.rows
@@ -204,7 +208,7 @@ export class VisitHud {
           )
           .join('') +
         '</div>' +
-        button(close, 'Back to the room', 'Explore here or leave for your next stop.', 'E')
+        button(close, 'Back to the room', (rewards ? best + (row && row.score >=60 ? (record?.perfect?'All rewards claimed':rewards.brief) : goalText(k)) : 'Explore here or leave for your next stop.'), 'E')
     } else if (v.errand) {
       const e = v.errand,
         steps = errandSteps[e.kind]
@@ -343,25 +347,9 @@ export class VisitHud {
           'Invite friends at this address. You decide when to begin.',
           '1–6',
         )
-        if (k !== airport && k !== bank) {
-          const target =
-            k === court
-              ? 'Help your team win'
-              : k === skate
-                ? 'Beat the park target'
-                : k === boardGames
-                  ? 'Reach the board target'
-                  : k === climbing
-                    ? 'Climb 15 m'
-                    : 'Reach a 60 rating'
-          const perk = q.kind === 'break' ? 'Flawless' : '90 rating'
-          list +=
-            '<p class="clubRules">' +
-            best +
-            target +
-            ' to earn cash and lower Group Sus · ' +
-            perk +
-            ' for the perk.</p>'
+        if (rewards) {
+          text = goalText(k)+' · '+rewards.brief
+          list += terms
         }
       } else if (has && v.menu === 'back') {
         heading = 'High scores'

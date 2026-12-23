@@ -11,6 +11,7 @@ try {
     const [width, height] = size.split('x').map(Number),
       touch = width < 1000
     const p = await browser.newPage({ viewport: { width, height }, isMobile: touch, hasTouch: touch })
+    await p.addInitScript(()=>performance.setResourceTimingBufferSize(3000))
     const errors = []
     p.on('pageerror', (e) => {
       if (!e.stack?.includes('/@vite/client')) errors.push(e.stack)
@@ -117,7 +118,7 @@ try {
           const url = performance
             .getEntriesByType('resource')
             .find((a) => a.name.includes('/src/localRoom.ts'))
-          const { LocalRoom } = await import(url.name)
+          const { LocalRoom } = await import(url?.name??'/src/localRoom.ts')
           const method = LocalRoom.prototype.send
           LocalRoom.prototype.send = function (...args) {
             window.live = this

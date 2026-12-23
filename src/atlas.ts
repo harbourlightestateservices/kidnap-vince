@@ -1,3 +1,4 @@
+import { optionalRound, rewardsFor } from '../shared/activity-perks'
 import { albumRelief, photoFee, photoStops, photoTarget } from '../shared/album'
 import { eventRecap } from '../shared/report'
 import {sceneFor} from '../shared/stories'
@@ -459,6 +460,7 @@ export class Atlas {
             : 'Drive to any open venue. You can change course at any time.')
       const who = acts.find((_, idx) => streetCorner(w, idx).venue === chosen.id)
       const podium = eventRecap(city, chosen.id, c.me)
+      const bonus = optionalRound(chosen) ? rewardsFor(chosen.id,city.scores?.[chosen.id]?.[c.me],s.players[c.me]?.safetyPass).brief : ''
       const local = who ? ' Nearby • ' + who.name + ' · ' + who.role : ''
       const back = personal ? '<button type="button" id="crew-route">Crew GPS</button>' : ''
       const cab = fare
@@ -476,7 +478,7 @@ export class Atlas {
         '</b><strong>' +
         targetDistance(p, chosen) +
         '</strong></div><p>' +
-        (this.photo?(credit===undefined?'On foot, face the sign from across the street. Snap for $'+photoFee+' and −1 visibility.':names[credit]+' took this photo for the wedding.'):(podium || chosen.note + local)) +
+        (this.photo?(credit===undefined?'On foot, face the sign from across the street. Snap for $'+photoFee+' and −1 visibility.':names[credit]+' took this photo for the wedding.'):(podium || bonus || chosen.note + local)) +
         '</p><footer>' +
         back +
         cab +

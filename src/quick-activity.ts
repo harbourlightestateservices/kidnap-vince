@@ -1,3 +1,4 @@
+import { earnsGold, optionalRound, rewardsFor } from '../shared/activity-perks'
 import {
   court,
   skate,
@@ -104,7 +105,7 @@ export function practiceList(section = 0) {
                : id === bank
                  ? 'Time the locks before the alarm sounds.'
                  : q.note
-     return `<button data-try="${id}"><span>${q.mark}</span><strong>${title}</strong><small>${q.name}</small><em>${hint}</em></button>`
+     return `<button data-try="${id}"><span>${q.mark}</span><strong>${title}</strong><small>${q.name}</small><em>${hint}</em>${optionalRound(q)?'<strong class="previewPerk">'+rewardsFor(id).brief+'</strong>':''}</button>`
    })
    .join('')}</div>
  </section></div>`
@@ -158,9 +159,10 @@ export function practiceReport(s: RoomState, id: number, me: string) {
           ? side?.goal || 'Reach a 60 rating'
           : id === court
             ? 'You won!'
-            : score >= 90
+            : side && earnsGold(id,side)
               ? 'Gold rating'
               : 'Cleared'
+  const perks = optionalRound(q) ? rewardsFor(id) : undefined
   const rating = rank < 0 && score !== undefined ? 'Rating ' + score + ' / 100' : ''
   const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   return `<div class="dimmer"><section class="sheet modal soloReport" role="dialog" aria-modal="true" aria-label="Practice results">
@@ -168,6 +170,7 @@ export function practiceReport(s: RoomState, id: number, me: string) {
  <h2>${escape(result)}</h2>
  ${rating ? '<p>' + rating + '</p>' : ''}
  ${side?.detail ? '<p>' + escape(side.detail) + '</p>' : ''}
+ ${perks ? '<div class="practicePerks"><b>In a night</b><span>'+perks.boost+'</span><span>'+perks.add+'</span><small>Practice leaves your cash and Group Sus unchanged.</small></div>' : ''}
  ${rows.length ? '<ol>' + rows.map((r, k) => '<li' + (r.name === me ? ' class="mine"' : '') + '><b>' + (k + 1) + '　' + r.name + '</b><span>' + escape(r.detail) + '</span></li>').join('') + '</ol>' : ''}
  <div class="row"><button data-act="replayActivity" class="yellow">Play again</button><button data-act="moreActivities" class="blue">More activities</button></div>
  <button class="flat wide" data-act="leave">Main menu</button>

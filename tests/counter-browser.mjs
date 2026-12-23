@@ -94,6 +94,11 @@ try {
               const width = Math.min(660, b.width - 2 * Math.max(7, Math.min(24, b.width * 0.023)))
               await p.touchscreen.tap(b.x + b.width / 2 + (width * (first - 1)) / 3, b.y + b.height - 48)
             } else await key(first, 3)
+            await p.waitForFunction(() => window.round.data.crew[0].selected >= 0)
+            await snap(k + '-slide')
+            await p.waitForFunction(() => window.round.elapsed >= 4090*(0.403+0.206*window.round.data.guests[0]))
+            if(touch) await hit(1,3)
+            else await p.keyboard.press('Space')
             await p.waitForFunction(() => window.round.data.crew[0].hits === 1)
           }
         }

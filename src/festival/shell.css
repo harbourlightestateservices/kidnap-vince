@@ -446,3 +446,18 @@
     overflow: hidden;
   }
 }
+
+#festival aside small:empty { display:none }
+#festival aside small {
+  display:block;
+  color:#ffdf8a;
+  border-top:1px solid #ffffff36;
+  padding-top:6px;
+  margin-top:3px;
+  text-transform:none;
+  letter-spacing:normal;
+  font: 800 clamp(12px,2.1vh,15px)/1.25 'Nunito Sans',sans-serif;
+}
+@media(max-height:420px){
+ #festival aside:not([hidden]){ top:51%; padding:8px; gap:2px; min-height:auto }
+}
