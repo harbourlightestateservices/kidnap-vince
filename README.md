@@ -6,15 +6,25 @@ A first-person bachelor-party game for one to six friends. Vince knows about the
 
 Start with the [night guide](docs/night-guide.md) for controls, the opening chase, money, team play, the return home and the wedding. See [A night with the crew](docs/crew-update.md) for a photo tour, or [A walk around Gull Harbour](docs/living-city.md) for the people and festivals around town.
 
-| Competitions | What to practise |
+| Player guides | What to practise |
 | --- | --- |
 | [Karts, laser tag and axes](docs/harbour-signal-timber.md) | Different tracks, choosing a marker and moving targets |
 | [Fishing and bull riding](docs/pier-and-rodeo.md) | Choosing tackle, landing a catch, riding out a buck |
 | [Poker and pottery](docs/kiln-and-casino.md) | Reading the table and shaping the clay |
 | [Arcade brawl and bumper karts](docs/arcade-and-bumper.md) | Counters, braking turns and arena hazards |
 | [Golf and skydiving](docs/golf-and-skydiving.md) | Spin, slopes, crosswinds and the final descent |
+| [Skateboarding](docs/dry-dock.md) | Flicks, grinds, manuals and late tricks |
+| [Sea, snow and air](docs/surf-and-summit.md) | Waves, rails, downhill runs, thermals and camera controls |
+| [Sunset Court](docs/sunset-court.md) | Crossovers, passing, finishes and blocks |
+| [Iron Gull Gym](docs/iron-gull.md) | Exercises, pro circuits and personal records |
+| [The Crag](docs/the-crag.md) | Grip, safe clipping and recovery |
+| [Board game lounge](docs/lounge.md) | Four boxes, move previews and local opponents |
+| [Refreshment stops](docs/refreshments.md) | Ten counter challenges, team timing and flawless perks |
+| [Jailbreak](docs/jailbreak.md) | Distractions, disguises, cell controls and getaway routes |
+| [Crew style](docs/crew-style.md) | Personal looks, wardrobe unlocks and saved outfits |
+| [Room recovery](docs/room-recovery.md) | Rejoining a night and recovering a room |
 
-[Browse 500 game screenshots](https://kidnap-vince.vercel.app/screenshots/) on a phone or computer. Choose a collection or search for a game, tap a screenshot and swipe left or right. In landscape, tap **Details** for tips on a wide shot. Share a single screenshot, a whole collection, or a filtered search.
+[Browse the game screenshots](https://kidnap-vince.vercel.app/screenshots/) on a phone or computer. Choose a collection or search for a game, tap a screenshot and swipe left or right. In landscape, tap **Details** for tips on a wide shot. Share a single screenshot, a whole collection, or a filtered search.
 
 On a phone or computer, choose **Play solo** or **Host game**. Share **Invite** in a private game, or choose **Public game** to appear under **Join game**. Refresh the same tab to reconnect to an active room. A friend arriving late can watch, then open **Join the crew** to play an available NPC on a safe street. That character keeps their wallet, gear and progress. Disconnected players keep their seats while they reconnect.
 

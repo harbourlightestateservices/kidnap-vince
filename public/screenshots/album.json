@@ -1,5 +1,589 @@
 [
   {
+    "name": "Ten stops for a break",
+    "items": [
+      [
+        "553",
+        "The Daily Grind / Morning rush",
+        1180,
+        675,
+        "Let go as the espresso reaches the marks. Milk and a swirl come next.",
+        "new coffee counter barista latte hands"
+      ],
+      [
+        "554",
+        "The Fry Shack / Season to order",
+        390,
+        844,
+        "Read the ticket before reaching for the salt. Toss the fries to finish the order.",
+        "new fries salt seasoning food hands"
+      ],
+      [
+        "555",
+        "Soft Serve / Steady hands",
+        390,
+        844,
+        "Aim for the top scoop as the cone sways.",
+        "new ice cream scoop counter balance"
+      ],
+      [
+        "556",
+        "Seabird Bakery / Box the roll",
+        390,
+        844,
+        "Pick the right pastry when it reaches the box. The next order might come from the other side.",
+        "new bakery pastry baker"
+      ],
+      [
+        "557",
+        "Anchor Arms / Last orders",
+        390,
+        844,
+        "Slide a drink down the bar to the customer marked on the strip.",
+        "new bartender tray swipe pub"
+      ],
+      [
+        "558",
+        "Saltwater Spa / Steam room",
+        1180,
+        675,
+        "Let the heat coast into the target zone before the bell.",
+        "new steam room sauna spa"
+      ],
+      [
+        "559",
+        "The Humidor / Read the bands",
+        1180,
+        675,
+        "Remember the colours in order, starting at the marked end of the box.",
+        "new cigar shop colour memory"
+      ],
+      [
+        "560",
+        "Mint Condition / Last pair",
+        568,
+        320,
+        "Keep an eye on the cards that swap places between turns.",
+        "new trading cards memory"
+      ],
+      [
+        "561",
+        "Karaoke Cove / Sing in sync",
+        414,
+        896,
+        "Match the beat with a partner three times for a shot at extra Group Sus relief.",
+        "new karaoke duet music six players"
+      ],
+      [
+        "562",
+        "Photo booth / Double take",
+        390,
+        844,
+        "Make both poses in order before the flash goes off.",
+        "new camera poses flash"
+      ],
+      [
+        "563",
+        "The Daily Grind / Flawless shift",
+        390,
+        844,
+        "Nine perfect coffees earn Brandon a speed boost and a pass to escape one arrest.",
+        "new rewards score results cash"
+      ]
+    ]
+  },
+  {
+    "name": "One night with the crew",
+    "items": [
+      [
+        "564",
+        "Bridge traffic / Looking back",
+        390,
+        844,
+        "The camera pulls behind the crew van as the pursuit starts.",
+        "new SWAT police siren driving"
+      ],
+      [
+        "565",
+        "Alley ambush / Armoured van",
+        390,
+        844,
+        "A patrol turns onto the street. Watch for a gap as the view returns to the wheel.",
+        "new SWAT chase cop"
+      ],
+      [
+        "566",
+        "Caught at the casino / Take cover",
+        390,
+        844,
+        "The crew has eight seconds to find cover after a helicopter warning.",
+        "new SWAT casino poker raid group"
+      ],
+      [
+        "567",
+        "Breakwater circuit / Lights out",
+        390,
+        844,
+        "Six players line up for the first corner in the harbour race.",
+        "new kart karting wheel race"
+      ],
+      [
+        "568",
+        "Teal Court / Home at last",
+        390,
+        844,
+        "Lift the latch quietly. Every sound risks waking the family.",
+        "new home bed sleep baby finale"
+      ]
+    ]
+  },
+  {
+    "name": "On the town",
+    "items": [
+      [
+        "501",
+        "West Quay / The surprise",
+        1280,
+        750,
+        "Follow Vince’s marker and get the crew close enough to grab him before he slips away.",
+        "new hunt heist opening Vince boardwalk"
+      ],
+      [
+        "502",
+        "Radio Nell / Pick a story",
+        390,
+        844,
+        "Ask Nell for a forecast or lend her cab fare. A quiet favour can help cool Group Sus.",
+        "new people npc weather chat"
+      ],
+      [
+        "503",
+        "City map / What’s happening",
+        390,
+        844,
+        "Check active events, choose a destination or set a waypoint just for yourself.",
+        "new route GPS fair jobs"
+      ],
+      [
+        "504",
+        "Blossom Parade / Encore",
+        1180,
+        675,
+        "The parade changes the route through town. Give the crowd a reason to cheer.",
+        "new spring event city traffic"
+      ],
+      [
+        "505",
+        "The Daily Grind / Before the rush",
+        1180,
+        675,
+        "Walk up to the counter for a drink or explore the café.",
+        "new cafe coffee interior"
+      ],
+      [
+        "506",
+        "Conversation / The plus one",
+        390,
+        844,
+        "Listen for the crew’s reaction to the last competition. The speaking player lights up on the crew strip.",
+        "new van fishing audio Brody Brandon"
+      ],
+      [
+        "507",
+        "Field guide / Find Vince",
+        390,
+        844,
+        "Open the guide for the next move and controls in your current scene.",
+        "new help tutorial controls"
+      ],
+      [
+        "508",
+        "Quiet house / Light sleeper",
+        390,
+        844,
+        "Watch the pet and the wake meters. A slow approach can buy time in the bedroom.",
+        "new bed end home wife baby cat"
+      ],
+      [
+        "509",
+        "Wedding / Group photo",
+        1320,
+        780,
+        "Pick a pose before the shutter goes off. Save the picture from the recap.",
+        "new finale Vince Sarah family"
+      ]
+    ]
+  },
+  {
+    "name": "The eleven competitions",
+    "items": [
+      [
+        "510",
+        "Harbour Circuit / Grid lights",
+        1360,
+        820,
+        "Wait for green. Watch the lap count and pick a clean line into the first corner.",
+        "new go kart racing"
+      ],
+      [
+        "511",
+        "Harbour Circuit / Mirror check",
+        1360,
+        820,
+        "Check the overhead mirror and use a boost strip to open a gap.",
+        "new race kart first person"
+      ],
+      [
+        "512",
+        "Signal Laser Club / Tagged",
+        1360,
+        820,
+        "Use the gaps in cover to line up a shot. A clean tag adds to your score.",
+        "new laser tag focus hit"
+      ],
+      [
+        "513",
+        "Timber Lanes / The pin",
+        1360,
+        820,
+        "Line up the axe with the marked pin while keeping the swing steady.",
+        "new axe throwing target"
+      ],
+      [
+        "514",
+        "Gull Point / The charter",
+        1360,
+        820,
+        "The boat clears the lighthouse on the way out to the fishing grounds.",
+        "new fishing boat"
+      ],
+      [
+        "515",
+        "Last Cast / Bluefin",
+        390,
+        844,
+        "Hold tension through the fight and bring the fish into the net.",
+        "new fishing bluefin tuna rod"
+      ],
+      [
+        "516",
+        "The Bucking Cod / Hold on",
+        1360,
+        820,
+        "Lean with the cue and manage your grip through a series of bucks.",
+        "new bull rodeo balance"
+      ],
+      [
+        "517",
+        "Lucky Lobster / Best five",
+        390,
+        844,
+        "Check your two cards against the board and your rivals’ stacks before betting.",
+        "new poker casino hole cards"
+      ],
+      [
+        "518",
+        "Pottery / Just married",
+        390,
+        844,
+        "Shape each band in order. A clean finish earns a gold star and a quicker wheel.",
+        "new pottery ceramics clay"
+      ],
+      [
+        "519",
+        "Quarterdeck Arcade / Uppercut",
+        1360,
+        810,
+        "Catch a rival from below. Watch the edges when a platform moves.",
+        "new brawl fighting arcade"
+      ],
+      [
+        "520",
+        "Mini Golf Quest / Pinball Pier",
+        1360,
+        820,
+        "Read the bumpers and spring pad before you commit to the putt.",
+        "new golf 9 holes"
+      ],
+      [
+        "521",
+        "Mini Golf Quest / Ferry Good",
+        390,
+        844,
+        "Follow the ball from behind the golfer and watch it land across the channel.",
+        "new golf ferry third person"
+      ],
+      [
+        "522",
+        "Skydiving / The final eye",
+        390,
+        844,
+        "Steer toward the centre of the last ring. Watch your altitude and leave room to correct.",
+        "new skydive flight freefall"
+      ],
+      [
+        "523",
+        "Skydiving / Under canopy",
+        390,
+        844,
+        "The last player clear of the obstacles gets the parachute.",
+        "new skydive parachute victory"
+      ],
+      [
+        "524",
+        "Bumper Karts / Wheel to wheel",
+        1360,
+        810,
+        "Turn past the bollard and line up a hit with the front of your kart.",
+        "new bumper cars knockout cockpit"
+      ]
+    ]
+  },
+  {
+    "name": "City lockup",
+    "items": [
+      [
+        "525",
+        "Intercom / Page the guards",
+        390,
+        844,
+        "Call the guards away and watch the beams before crossing the floor.",
+        "new jail prison breakout"
+      ],
+      [
+        "526",
+        "Pastry counter / The disguise",
+        390,
+        844,
+        "Crouch on entry to reach the doughnut cap. Give the patrol room as you pass.",
+        "new jail prison costume"
+      ],
+      [
+        "527",
+        "Pastry bell / The distraction",
+        1280,
+        798,
+        "A teammate can ring for samples while the rescuer moves for the key.",
+        "new jail cooperation"
+      ],
+      [
+        "528",
+        "Key rack / Take the key",
+        390,
+        844,
+        "Use the marked rack while the guards are busy. Follow the prompts to the cell.",
+        "new jail prison key"
+      ],
+      [
+        "529",
+        "Behind bars / Duck together",
+        390,
+        844,
+        "Watch for the sweep and call for the crew to duck from inside the cell.",
+        "new captive jail rescue"
+      ],
+      [
+        "530",
+        "East exit / Getaway driver",
+        1280,
+        798,
+        "Bring a ride to the teal pickup bay to help the escape from outside.",
+        "new jail escape pickup car"
+      ]
+    ]
+  },
+  {
+    "name": "Sports from the coast to the summit",
+    "items": [
+      [
+        "531",
+        "Sunset Court / At the rim",
+        390,
+        844,
+        "Beat the defender, get to the rim and release inside the green window.",
+        "new basketball dunk Malik"
+      ],
+      [
+        "532",
+        "Dry Dock / Late flip",
+        1360,
+        810,
+        "Keep some height in reserve for a second trick. Straighten out before landing.",
+        "new skateboard skate park flip"
+      ],
+      [
+        "533",
+        "Dry Dock / Manual",
+        390,
+        844,
+        "Ride a manual between tricks to keep the line going.",
+        "new skateboarding balance"
+      ],
+      [
+        "534",
+        "Breakwater / Air reverse",
+        390,
+        844,
+        "Throw a turn off the crest. Land cleanly to keep the points.",
+        "new surfing waves water"
+      ],
+      [
+        "535",
+        "Towline / Behind the boat",
+        390,
+        844,
+        "Cross the wake and line up the next gate before landing.",
+        "new wakeboarding water"
+      ],
+      [
+        "536",
+        "Summit / Rail line",
+        390,
+        844,
+        "Centre both skis on the rail. Pick a safe exit before the next feature.",
+        "new skiing snow"
+      ],
+      [
+        "537",
+        "Summit / Box slide",
+        390,
+        844,
+        "Keep the board balanced across the box and turn back downhill.",
+        "new snowboarding ski park"
+      ],
+      [
+        "538",
+        "Summit / Power kick",
+        390,
+        844,
+        "Time the push and stay off the snowbanks on the downhill run.",
+        "new sled toboggan"
+      ],
+      [
+        "539",
+        "Falcon Leap / Final approach",
+        390,
+        844,
+        "Fly the paraglider through the gates. Save the flare for the landing.",
+        "new paragliding flight"
+      ],
+      [
+        "540",
+        "Falcon Leap / Ridge line",
+        390,
+        844,
+        "Bank through the gap in the rock and roll when the gate opens.",
+        "new wingsuit flying"
+      ],
+      [
+        "541",
+        "The Crag / Fork in the wall",
+        1366,
+        768,
+        "Choose a hold and time the reach. Clip the rope to protect your progress.",
+        "new rock climbing stamina"
+      ],
+      [
+        "542",
+        "Iron Gull / Long pull",
+        392,
+        852,
+        "Hold the pull through the marked part of each rowing stroke.",
+        "new rowing gym training"
+      ],
+      [
+        "543",
+        "Iron Gull / Sparring",
+        392,
+        852,
+        "Read the sequence and mix jabs, crosses and ducks.",
+        "new boxing gym workout"
+      ]
+    ]
+  },
+  {
+    "name": "Inside the board game lounge",
+    "items": [
+      [
+        "544",
+        "Pearl Cove / A safe raft",
+        1366,
+        768,
+        "Choose the next pile of pearls carefully. The raft you leave sinks.",
+        "new board game tabletop Reese"
+      ],
+      [
+        "545",
+        "Star Stack / A new triple",
+        390,
+        844,
+        "Drop next to matching chips and look for diagonals.",
+        "new board game tabletop Reese"
+      ],
+      [
+        "546",
+        "Lantern Lane / Close the square",
+        390,
+        844,
+        "Lay a road to complete a block without handing Reese the next one.",
+        "new board game tabletop Reese"
+      ],
+      [
+        "547",
+        "Match Catch / The second card",
+        390,
+        844,
+        "Remember the pictures you’ve seen. Hold to preview a move before committing.",
+        "new board game tabletop memory"
+      ]
+    ]
+  },
+  {
+    "name": "Personal style",
+    "items": [
+      [
+        "548",
+        "Brandon / Hair and shades",
+        1366,
+        768,
+        "Try hair colours and facial hair on the original character model.",
+        "new wardrobe customization style"
+      ],
+      [
+        "549",
+        "Brandon / Compass ink",
+        1366,
+        768,
+        "Rotate the close-up to check the design and ink colour.",
+        "new tattoo customization style"
+      ],
+      [
+        "550",
+        "Movement / Try a strut",
+        390,
+        844,
+        "Preview the walk before heading back into the city.",
+        "new animation customization style"
+      ],
+      [
+        "551",
+        "Shoes / Two-tone trim",
+        390,
+        844,
+        "Change shoe colours independently from the crew’s voted outfit.",
+        "new wardrobe customization style"
+      ],
+      [
+        "552",
+        "Career / Earned patches",
+        390,
+        844,
+        "Pin a patch from a completed challenge to show what your crew pulled off.",
+        "new profile badge progress achievements"
+      ]
+    ]
+  },
+  {
     "name": "Gull Point charter",
     "items": [
       [

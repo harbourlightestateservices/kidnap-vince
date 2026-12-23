@@ -1,6 +1,7 @@
 import { place, court, skate, climbing, boardGames, airport, bank, type Place } from './city.ts'
 import type { ScoreCard } from './visits.ts'
 import type { Standing } from './festival/index.ts'
+import { syncGoal, syncRelief, syncWindow } from './festival/refresh-sync.ts'
 
 export const clearRating = 60
 export const goldRating = 90
@@ -69,6 +70,10 @@ export function rewardsFor(k: number, record?: ScoreCard, held = false) {
   const short = record?.perfect ? (maxed ? brief : 'Personal best only') : boost + '\n' + add
   const risk = 'Under 30 risks +3 Group Sus.'
   const team =
-    'First clear or gold refunds this round’s clock increase once. Gold cuts more Sus. All first golds together (3+ players) clear Group Sus.'
+    'First clear or gold refunds this round’s clock increase once. Gold cuts more Sus. All first golds together (3+ players) clear Group Sus.' +
+    (place(k).kind === 'break'
+      ? ' Sync ' + syncGoal + ' hits within ' + syncWindow/1000 + 's of a partner for −' + syncRelief +
+        ' more Sus if you both earn a new reward.'
+      : '')
   return { boost, add, short, brief, risk, team, goal, perk }
 }

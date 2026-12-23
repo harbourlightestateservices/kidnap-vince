@@ -3,6 +3,7 @@ import { ball, box, gold, group, ink, line, shade, softMask, tube } from './art'
 import type { Stage } from './stage'
 import { part } from './street-people'
 import { podiumCamera, podiumPlaces } from './podium'
+import { finishPrograms } from './program-cache'
 
 const level = [0.74, 0.48, 0.31],
   colour = [0xffbf3f, 0xa7cfeb, 0xff8961]
@@ -225,6 +226,17 @@ export class Winners {
       this.pieces.setColorAt(k, new T.Color([0xffca43, 0xf37858, 0x69dfcb, 0xfff3cd][k % 4]))
     this.pieces.frustumCulled = false
     this.scene.add(this.pieces)
+  }
+  // Compile the harbour and one representative outfit while the crew walks
+  // in. Passing a target scene leaves the actual player in the street.
+  async prepare(stage: Stage) {
+    const { gl } = stage
+    const prior = new Set(gl.info.programs || [])
+    await Promise.all([
+      gl.compileAsync(this.scene, this.camera),
+      gl.compileAsync(stage.actors[0].root, this.camera, this.scene),
+    ])
+    finishPrograms(prior, () => stage.available && !document.hidden ? gl.info.programs || [] : [])
   }
   private confetti(t: number, low: boolean, reduced: boolean) {
     this.pieces.visible = !reduced

@@ -38,7 +38,7 @@ export async function makePortable() {
     }
   }
   if (!pack['/cast/Brandon.crew'] || !pack['/world/panel-van.glb']) throw Error('Public models are missing')
-  for (const name of await readdir('public/crew')) {
+  for (const name of (await readdir('public/crew')).sort()) {
     if (!/^[a-z]+\.webp$/i.test(name)) continue
     pack['/crew/'+name] = 'data:image/webp;base64,' + (await readFile('public/crew/'+name)).toString('base64')
   }

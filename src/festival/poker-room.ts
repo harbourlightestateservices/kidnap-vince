@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { finishPrograms } from '../program-cache'
 import { ball, box, group, line, softMask, tube } from '../art'
 import { pot } from '../../shared/festival/poker'
 import {
@@ -224,10 +225,16 @@ function felt(c: Brush, size: number) {
   circle(c, 0, 0, r, baize)
   c.save()
   c.clip()
-  for (let j = 0; j < 77500; j++) {
-    c.fillStyle = j % 2 ? '#edf8c814' : '#12253923'
-    c.fillRect((rng() - 0.5) * size, (rng() - 0.5) * size, 1.92, 1.44)
+  // The very fine cloth weave needs only one repeatable swatch.
+  const swatch = document.createElement('canvas')
+  swatch.width = swatch.height = size / 4
+  const cloth = swatch.getContext('2d')!
+  for (let j = 0; j < 4844; j++) {
+    cloth.fillStyle = j % 2 ? '#edf8c814' : '#12253923'
+    cloth.fillRect(rng() * swatch.width, rng() * swatch.height, 1.92, 1.44)
   }
+  c.fillStyle = c.createPattern(swatch, 'repeat')!
+  c.fillRect(-r, -r, size, size)
   for (const [p, lw] of [
     [0.703, 2],
     [0.695, 3],
@@ -370,6 +377,19 @@ class Lounge {
       }
     }
     kit.pack(pendant)
+  }
+  // A close-up of the actual cloth under the countdown while the lights compile.
+  opening({ ctx: c, w, h, time, reduced }: Frame) {
+    const r = Math.min(w, h) * 0.61
+    c.save()
+    c.fillStyle = gradient(c, 0, h, '#091e25', '#143b38', '#0a1521')
+    c.fillRect(0, 0, w, h)
+    c.translate(w / 2, h / 2)
+    if (!reduced) c.rotate((time + 4000) * 0.000082)
+    circle(c, 0, 0, r * 1.056, '#482a29', '#c59558', 3)
+    circle(c, 0, 0, r * 1.012, '#10212a', '#e6be73', 2)
+    c.drawImage(this.cloth.material.map!.image as HTMLCanvasElement, -r, -r, r * 2, r * 2)
+    c.restore()
   }
   fit(lens: TableLens, low: boolean) {
     const l = lens.layout,
@@ -538,7 +558,13 @@ export class PokerRoom {
       0.48 * jump,
     )
   }
-  draw(l: Layout, f: Frame, read: Reading): Sight {
+  private prepared = false
+  private warming = false
+  draw(l: Layout, f: Frame, read: Reading): Sight | undefined {
+    if (this.warming && f.time < -800) {
+      this.lounge.opening(f)
+      return
+    }
     const { lens, players, scene, chips, hands } = this,
       d = f.event.data
     const { hero, rivals } = chairOrder(d, f.me, f.follow)
@@ -651,18 +677,34 @@ export class PokerRoom {
       )
     }
     chips.finish()
-    f.gl.render(scene, lens.camera)
-    if (you) {
-      let own = hands.get(hero)
-      if (!own) {
-        own = new Hands(this.kit, this.pack, hero)
-        hands.set(hero, own)
-      }
-      own.draw(l, f, hero, read)
+    let own = hands.get(hero)
+    if (you && !own) {
+      own = new Hands(this.kit, this.pack, hero)
+      hands.set(hero, own)
     }
+    if (!this.prepared) {
+      this.prepared = true
+      // Compile all the opponents and the first-person cards together. A
+      // late join or a slow driver must never hold up the first betting turn.
+      if (f.time < -1200 && f.gl.extensions.has('KHR_parallel_shader_compile')) {
+        this.warming = true
+        const gl = f.gl
+        const prior = new Set(gl.info.programs || [])
+        const cache = () => this.warming && !document.hidden ? gl.info.programs || [] : []
+        const ready = () => { this.warming = false }
+        void Promise.all([gl.compileAsync(scene, lens.camera), own?.prepare(gl)])
+          .then(() => finishPrograms(prior, cache, undefined, undefined, ready), ready)
+        this.lounge.opening(f)
+        return
+      }
+    }
+    this.warming = false
+    f.gl.render(scene, lens.camera)
+    if (you) own?.draw(l, f, hero, read)
     return { hero, seats, pot: potTag }
   }
   dispose() {
+    this.warming = false
     for (const actor of this.players.values()) actor.dispose()
     this.hands.clear()
     this.players.clear()

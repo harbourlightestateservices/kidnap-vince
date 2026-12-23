@@ -1,5 +1,5 @@
 import { fallLimit, remountMs, type Saddle } from '../shared/activities.ts'
-import { rodeo } from '../shared/rodeo.ts'
+import { program, rodeo } from '../shared/rodeo.ts'
 import { intox } from '../shared/buzz.ts'
 import { clamp, type Input } from '../shared/sim.ts'
 import type { Street } from './street.ts'
@@ -27,13 +27,16 @@ export function rideBull(street: Street, i: number, dt: number, bot: boolean, in
     // before the weight has fully settled. A tired rider responds later.
     const expert = skill === 2
     const ahead = expert ? 0.68 * force + 0.32 * rodeo(w, seconds + 0.21, seat.since).force : force
-    const error = Math.sin(seconds * 1.27 + i) * (0.58 - skill * 0.093)
+    // One rider anticipates, another waits for the platform to settle. Keep
+    // that tendency through remounts and replays, and rotate it per program.
+    const rhythm = ((i + 2 * program(w)) % 6 - 2.5) * 0.4
+    const error = Math.sin(seconds * (1.27 + rhythm * 0.14) + i) * (0.58 - skill * 0.093)
     seat.intent = clamp(-ahead * (expert ? 0.72 : 0.81) - p.energy * (expert ? 1.72 : 1.41) + error, -1, 1)
     // A long unbroken run tires the rider's arms. A remount gives them
     // a breather while the motor keeps accelerating for the entire ring.
     const armFatigue = clamp((seconds - seat.since - 6) * 7, 0, 140)
     const fatigue = (expert ? 4.1 : 6.1) * seconds + armFatigue
-    p.until = now + 595 - 119 * skill + fatigue + 136 * Math.sin(i * 3.51 + seconds * 0.84)
+    p.until = now + 595 - 119 * skill + fatigue + 82 * rhythm + 136 * Math.sin(i * 3.51 + seconds * 0.84)
   }
   const side = bot ? (seat.intent ?? 0) : input.steer
   const read = buck && seconds > buck.due - 0.32 - skill * 0.21 &&

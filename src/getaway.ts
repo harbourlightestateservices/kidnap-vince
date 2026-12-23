@@ -172,13 +172,12 @@ export function pursuitCamera(
   const cop = c.police[k]
   if (!a.hide && now>=r.searchAt)return
   const closeup = age >= 1200 && age < 4550
-  // End the establishing shot at the actual seat. From the first
-  // controllable tick the chase uses normal cockpit steering and look.
-  const back=a.hide||reduced?1:Math.min(ease(age/1160),ease((r.searchAt-now)/650))
+  // Cut to a rear view and dolly entirely outside the car. Travelling
+  // through the real seat puts the roof or a passenger in front of the
+  // lens. At the first controllable tick the cockpit takes over directly.
+  const back = a.hide || reduced ? 1 : Math.min(ease(age / 1160), ease((r.searchAt - now) / 650))
   const yaw = v.yaw
-  const startPitch=cam.rotation.x,startYaw=cam.rotation.y
-  const span = portrait ? 8.4 : 7.4
-  cam.fov += ((portrait ? 74 : 59)-cam.fov)*back
+  cam.fov = portrait ? 74 : 59
   cam.updateProjectionMatrix()
   if (closeup) {
     // Track the actual patrol van as it comes out of the service lane.
@@ -200,13 +199,10 @@ export function pursuitCamera(
   } else {
     const S = Math.sin(yaw),
       C = Math.cos(yaw)
-    const x = v.x - S * span,
-      z = v.z + C * span
-    const y = portrait ? 5.2 : 4.2
-    cam.position.x += (x - cam.position.x) * back
-    cam.position.y += (y - cam.position.y) * back
-    cam.position.z += (z - cam.position.z) * back
-    cam.rotation.y=startYaw+angle(-yaw-startYaw)*back
-    cam.rotation.x=startPitch+(-Math.atan2(y-1.23,span+4)-startPitch)*back
+    const span = portrait ? 6.15 + 2.25 * back : 5.2 + 2.2 * back
+    const height = 3.35 + (portrait ? 1.85 : 0.85) * back
+    const ahead = 1.1 + 2.9 * back
+    cam.position.set(v.x - S * span, height, v.z + C * span)
+    cam.lookAt(v.x + S * ahead, 1.23, v.z - C * ahead)
   }
 }

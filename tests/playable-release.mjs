@@ -42,7 +42,7 @@ try {
   await p.screenshot({ path: '.tmp/play-check/risks.jpg' })
   await p.click('#closePack')
   assert.deepEqual(errors, [])
-  console.log('PASS local build, six models, solo start, drive, phone, risk and exit')
+  console.log('PASS', new URL(base).host, 'six models, solo start, drive, phone, risk and exit')
 } finally {
   await browser.close()
 }

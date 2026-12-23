@@ -419,3 +419,30 @@ it.each([1.98, 2.04])(
     expect(car.x).toBeGreaterThan(615)
   },
 )
+
+it.each([false, true])(
+  'drives past the staggered queue on the curved road to the rodeo, pedestrian %s',
+  (crossing) => {
+    const { game, w, t } = market(211.38475, -35.920177, 1.811602)
+    w.city!.pin = w.stop = w.trip = 8
+    w.crossings = []
+    game.now = 1253350
+    w.traffic = [
+      { id: -219, dir: 1, x: 204.87769, z: -34.743206, yaw: 1.835885, speed: 0 },
+      { id: 107006, dir: 1, x: 211.0678, z: -33.22037, yaw: 1.788025, speed: 0 },
+      { id: 286, dir: -1, x: 217.54415, z: -39.108805, yaw: -1.41816, speed: 0 },
+    ]
+    const origin = { ...w.van }
+    const walker = { ...local(w.van, 0, -3.23), id: 422, style: 1, yaw: 0 }
+    for (let j = 0; j < 225; j++) {
+      game.now += 50
+      w.crossings = crossing && j < 65 ? [walker] : []
+      t.convoy.gps.drive(0, 0, 0.05, true)
+      if (w.crossings.length) expect(dist(w.van, origin)).toBeLessThan(0.25)
+      expect(driveable(w.van, cityEnd, 0, true)).toBe(true)
+      expect(touchingTraffic(w.van, 0, w.traffic, false)).toBe(false)
+      expect(w.van.bumpAt).toBeUndefined()
+    }
+    expect(w.van.x).toBeGreaterThan(222)
+  },
+)

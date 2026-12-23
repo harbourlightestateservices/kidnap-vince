@@ -13,7 +13,9 @@ try {
         const { Simulator } = await import(lib?.name || '/src/world.ts')
         const frame = Simulator.prototype.frame
         window.probe = []
+        window.pursuitFrames = []
         Simulator.prototype.frame = function (s, c, ts) {
+          const clock = c.clock()
           const r = frame.call(this, s, c, ts)
           window.cameraControls = c
           const w = s.world,
@@ -26,6 +28,16 @@ try {
               gap: this.cam.position.distanceTo(this.position),
               rotation: Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))),
               user: c.yaw,
+            })
+          }
+          if (w.raid?.pursuit?.kind === 'road' && p.seat >= 0) {
+            const car = w.fleet[0],
+              eye = this.cam.position
+            pursuitFrames.push({
+              t: clock - w.raid.started,
+              left: w.raid.searchAt - clock,
+              gap: Math.hypot(eye.x - car.x, eye.z - car.z),
+              y: eye.y,
             })
           }
           return r
@@ -52,6 +64,9 @@ try {
       await p.waitForFunction(() => probe.length >= 18)
       await p.evaluate(() => {
         const t = window.practiceRoom.game.street
+        // Mark this as an active look. A touch view left idle for 800 ms
+        // deliberately eases forward even if the GPS never changes.
+        cameraControls.lookAt = performance.now()
         cameraControls.yaw = 0.36
         t.w.stop = t.w.trip = t.w.city.pin = 12
       })
@@ -72,6 +87,33 @@ try {
       )
       assert(gap < 0.04 && rotation < 0.025, 'A change of route left the camera outside the seat')
       assert(Math.abs(look - 0.36) < 0.04, 'A new GPS destination reset the driver’s look direction')
+      await p.evaluate(() => {
+        const t = window.practiceRoom.game.street,
+          w = t.w
+        Object.assign(w.fleet[0], { x: 559, z: -43, speed: 9, yaw: -Math.PI / 2 })
+        t.syncSeats()
+        t.raid.begin()
+      })
+      await p.waitForFunction(() => pursuitFrames.at(-1)?.t >= 180)
+      await snap('pullback')
+      await p.waitForFunction(() => pursuitFrames.at(-1)?.t >= 2350)
+      await snap('police')
+      await p.waitForFunction(() => pursuitFrames.filter((v) => v.left < -130).length >= 4)
+      await snap('cockpit')
+      const film = await p.evaluate(() => pursuitFrames)
+      const outside = film.filter((v) => v.left > 70 && (v.t < 1120 || v.t >= 4650))
+      const back = film.filter((v) => v.left < -130)
+      console.log(
+        size,
+        'exterior',
+        outside.length,
+        'min distance',
+        Math.min(...outside.map((v) => v.gap)).toFixed(2),
+        'return',
+        back.length,
+      )
+      assert(outside.length > 3 && outside.every((v) => v.gap >= 4.5 && v.y >= 3))
+      assert(back.length && back.every((v) => v.gap < 3 && v.y < 2.7), JSON.stringify(back.slice(0, 5)))
     } finally {
       await finish()
     }

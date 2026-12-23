@@ -2,13 +2,22 @@ import { launch, solo } from './solo-lab.mjs'
 import assert from 'node:assert/strict'
 const browser = await launch()
 try {
-  const list = process.argv.slice(2)
+  const list = process.argv.slice(2).filter((s) => /^\d+x\d+$/.test(s))
+  const arriving = process.argv.includes('--arrive')
   for (const size of list.length ? list : ['390x844', '568x320', '1180x675']) {
     const { p, snap, finish, errors, tap } = await solo(browser, size, { name: 'podium' })
     try {
-      await p.evaluate(async () => {
+      await p.evaluate(async (arriving) => {
         const src = performance.getEntriesByType('resource').find((a) => a.name.includes('/src/stage.ts'))
         const { Stage } = await import(src?.name ?? '/src/stage.ts')
+        const draw = Stage.prototype.draw
+        Stage.prototype.draw = function (...args) {
+          window.prizeStage = this
+          const before = performance.now()
+          const out = draw.apply(this, args)
+          if (this.s?.world?.step === 'places') window.firstPodium ??= Math.round(performance.now() - before)
+          return out
+        }
         const original = Stage.prototype.resize
         Stage.prototype.resize = function () {
           window.prizeStage = this
@@ -23,8 +32,21 @@ try {
         delete w.hunt
         delete w.chase
         w.join = true
+        w.goal = 0
         w.stop = w.trip = 4
         w.sign = (await import('/shared/city.ts')).place(4).name
+        if (arriving) t.outing.arrive()
+      }, arriving)
+      if (arriving) {
+        await p.waitForFunction(() => window.prizeStage?.winners?.scene, null, { timeout: 6600 })
+        await p.waitForTimeout(2800)
+      }
+      await p.evaluate(() => {
+        const g = window.practiceRoom.game,
+          t = g.street,
+          w = t.w,
+          s = g.s
+        w.join = true
         s.order = ['Brandon', 'Vince', 'Dominic', 'Grant', 'Cameron', 'Brody']
         for (const [j, id] of s.order.entries()) {
           const i = s.players.findIndex((a) => a.id === id)
@@ -53,7 +75,7 @@ try {
           gl.info.render.triangles,
         ]
       })
-      console.log(size, result)
+      console.log(size, result, 'first podium frame in ms', await p.evaluate(() => window.firstPodium))
       assert(
         result[0] < 2 &&
           result[1] < 2 &&

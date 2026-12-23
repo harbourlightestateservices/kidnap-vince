@@ -132,3 +132,22 @@ it('never plays a stale clip when decoding finishes after leaving a scene, mutes
   expect(sources.length).toBe(3)
   bus.dispose()
 })
+
+it('keeps the engine audible with a gain-only output when a stereo panner is unavailable', async () => {
+  const param = () => ({ value: 0, setTargetAtTime: vi.fn() })
+  const bus = {} as AudioNode
+  const connect = vi.fn((node) => node)
+  const source = { connect, start: vi.fn(), stop: vi.fn(), playbackRate: param() }
+  const fader = { connect, gain: param() }
+  const ctx = { currentTime: 0, createBufferSource: () => source, createGain: () => fader }
+  const stage = new SceneAudio(ctx as unknown as AudioContext, bus, bus, async () => ({}) as AudioBuffer)
+  const car = { cab: { gain: 0.3, pan: 0.5, speed: 1.04 } }
+  stage.update(car, '')
+  await Promise.resolve()
+  stage.update(car, '')
+  expect(source.start).toHaveBeenCalledOnce()
+  expect(connect.mock.calls.map((a) => a[0])).toEqual([fader, bus])
+  expect(fader.gain.setTargetAtTime).toHaveBeenCalledWith(0.3, 0, 0.086)
+  stage.dispose()
+  expect(source.stop).toHaveBeenCalledOnce()
+})

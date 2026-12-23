@@ -11,7 +11,13 @@ export async function compactCast(name) {
   const {mtimeMs} = await stat(file)
   const cached = files.get(file)
   if (cached?.mtimeMs === mtimeMs) return cached.bytes
-  const bytes = readFile(file).then(source => compress(prepareCastFile(source)))
+  const bytes = readFile(file).then(async source => {
+    const data = await compress(prepareCastFile(source))
+    // RFC 1952 OS = unknown. The binary model is platform independent.
+    // A change in build host alone should never invalidate offline copies.
+    data[9] = 255
+    return data
+  })
   files.set(file,{mtimeMs,bytes})
   return bytes
 }

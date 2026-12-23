@@ -43,6 +43,8 @@ Each person can choose one takeout order between competitions. The outfit and ki
 
 People can split up to play sports, visit shops or take a break. A first clear at a venue needs a rating of 60. It pays $6 for a sport or $3 for a break, gives 24 seconds of speed and takes three off Group Sus. A sport rating of 90 or a flawless break earns the first gold bonus. You get another $4, the venue perk and a 43-second boost instead of the shorter one. Get at least three people to earn their first gold there in the same round, with everyone playing earning it, to clear Group Sus.
 
+Playing together? Match three successful actions within 0.8 seconds of a partner. If you both earn a first clear or first gold, the group can lose up to two extra points of Sus. See [all ten breaks and their perks](refreshments.md).
+
 A first clear or new gold also refunds the points that the clock actually added while you were playing. Two groups playing at once can only refund a point once. The clock refund leaves crashes, reports and other incidents on the meter. Repeating the same result can improve your personal best without earning the reward twice. Check the venue for the target, risks and perk before you start.
 
 ## Combine two items
@@ -64,6 +66,12 @@ Press **P** or tap the phone. You have 60 seconds to text back and three seconds
 
 With at least three trust you can call to ask for $28. Complete the call first. There are two transfers per night with a wait between them. A botched conversation or a missed call starts a two-minute search. Find flowers or chocolate and give them to her when she arrives. Cameron and Grant get warnings to relay instead.
 
+## On the road
+
+Watch the portraits when the crew starts talking. The speaker lights up, and the caption includes their name. Conversations change with the last competition, the state of the ride and what happened on the street. A call or raid can interrupt a joke.
+
+In **Settings**, adjust **Voices** for the cast, **Effects** for engines and sirens and **Ambience** for the waterfront. **Music** has its own slider. Live conversation with friends has separate controls under **Crew**.
+
 ## Who is helping?
 
 Open **Risk & log → NPC teammates**. An unclaimed stand-in can offer a situational assist once that night. Each also has a different driving pace, reaction time and opinion on prizes. Reconnecting players keep control of their resources.
@@ -78,6 +86,8 @@ Open **Risk & log → NPC teammates**. An unclaimed stand-in can offer a situati
 | Vince, the Racer | Gives a nearby late runner a five-second boost back to the ride. |
 
 ## After a bust
+
+Open the city map and look for the jail. A free teammate can enter on foot. Page the guards or crouch at the entrance to try the doughnut cap. A second player can help at the pastry bell or bring a vehicle to the east pickup bay. From your cell, use **Rattle pipes** to help the key runner or save **Duck together** for the escape. See the [jailbreak guide](jailbreak.md) for timing and the cost of a failed rescue.
 
 A captured player can follow a teammate or take over an available stand-in. Private spectators can send short cheers. When the crew reaches the recap, review the awards, stats and a short sequence of gameplay snapshots. Save favourite shots before leaving or starting another round. The highlights skip live poker hands and include no microphone audio.
 

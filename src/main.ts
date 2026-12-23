@@ -4,7 +4,7 @@ import { handleDialogs } from './dialogs'
 import { CrewPanel, roomButton } from './crew-room'
 import { graphicsHelp, loadingMeter, screenRecovery } from './screen-recovery'
 import { preference, remember } from './preferences'
-import {practiceList,practiceReport} from './quick-activity'
+import {practiceList,practiceReport,showPracticeResult} from './quick-activity'
 import './practice-picker.css'
 import {guideSheet} from './field-guide'
 import './field-guide.css'
@@ -749,8 +749,7 @@ async function connect(retry = false,resume=false) {
           if(report){
             controls.release()
             if(document.pointerLockElement)document.exitPointerLock()
-            overlay.innerHTML=report
-            overlay.querySelector<HTMLButtonElement>('[data-act=replayActivity]')?.focus()
+            showPracticeResult(overlay,report)
           }
         }
         return

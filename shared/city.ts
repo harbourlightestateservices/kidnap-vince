@@ -98,16 +98,16 @@ export type City = {
   receipt?: { text: string; until: number; rewards: string[] }
 }
 const extras = [
-  ['Brew coffee', 'Serve nine orders. Pour the espresso and top up lattes with milk.'],
-  ['Fries', 'Lift golden fries and season the later batches.'],
-  ['Ice cream', 'Time each drop to build a stack of up to three scoops.'],
-  ['Pastries', 'Match the ticket from left to right as each pastry reaches mint.'],
-  ['Last orders', 'Choose a drink, then slide it to the highlighted guest.'],
-  ['Steam room', 'Hold the temperature in the mint band until the bell.'],
-  ['Cigar shop', 'Memorise the bands and pack five wedding cigar boxes.'],
-  ['Card shop', 'Match sixteen pairs on four tables. Each mistake costs four points.'],
-  ['Sing along', 'Hit the low, mid and high notes across four faster verses.'],
-  ['Photo booth', 'Match the pose at each flash. Watch for last-second switches.'],
+  ['Brew coffee', 'Pour nine coffees. Top up lattes with milk and swirl the foam.'],
+  ['Fries', 'Lift at golden brown, pick the seasonings and toss to coat.'],
+  ['Ice cream', 'Drop up to three scoops on each cone. Follow the moving stack.'],
+  ['Pastries', 'Follow the ticket arrow. Pack each pastry as it reaches the box.'],
+  ['Last orders', 'Load a drink, then slide it to the marked guest. Watch for seat changes.'],
+  ['Steam room', 'Counter drafts and steam bursts. Stay in range long enough to earn each bell.'],
+  ['Cigar shop', 'Memorise the bands. Pack five wedding boxes in the direction of the arrow.'],
+  ['Card shop', 'Track the swaps and find sixteen pairs. A mismatch costs four points.'],
+  ['Sing along', 'Follow the ring for four verses. Hold the long notes to the end of the line.'],
+  ['Photo booth', 'Match the final pose. In double shots, copy both poses in order.'],
 ]
 export const refreshers = [1, 3, 5, 7, 16, 17, 18, 19, 20, 21]
 const shore = [

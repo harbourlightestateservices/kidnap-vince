@@ -634,6 +634,7 @@ export default function create(): GameView<PokerState> {
       room ??= new PokerRoom(f)
       inspect(f)
       const sight = room.draw(l, f, reading)
+      if (!sight) return
       chairs = sight.seats
       status(f, l, sight, reading.holding && !d.seats[f.me]?.folded ? drawHint : '', studied, offer)
       controls(f, l)

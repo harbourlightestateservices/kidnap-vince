@@ -310,10 +310,15 @@ export class Navigation {
             // A staggered car alongside the driver's door can also be in
             // the buffer. Only proceed if the two hulls clear laterally.
             const span = trafficHull.halfWidth * along + trafficHull.halfLength * across
+            // On a bend the next lane can be clear alongside us but
+            // intersect the projected turning arc. Clear the door in a
+            // straight line first, with full traffic and crossing checks.
+            const nearDoor = offset.z >= -ride.halfLength && along > 0.87 &&
+              offset.x * steer > 0 && Math.abs(steer) > 0.24
             return (
               car.speed === 0 &&
               Math.abs(offset.x) > ride.halfWidth + span &&
-              touchingTraffic(v, s.ride, [car])
+              (nearDoor || touchingTraffic(v, s.ride, [car]))
             )
           }
           const reach = trafficBuffer.halfLength * along + trafficBuffer.halfWidth * across

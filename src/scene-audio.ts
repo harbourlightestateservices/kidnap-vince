@@ -102,7 +102,7 @@ export function sceneSounds(s: RoomState | null, i: number, clock: number, m: Mi
   return layers
 }
 
-type Playing = { audio: AudioBufferSourceNode; fader: GainNode; pan: StereoPannerNode }
+type Playing = { audio: AudioBufferSourceNode; fader: GainNode; pan?: StereoPannerNode }
 type Load = (id: Clip) => Promise<AudioBuffer>
 /** One small decode per sound, and one source per live layer. Only the
  * current tick may start a sound. An old network response never can. */
@@ -157,29 +157,29 @@ export class SceneAudio {
       if (!buffer) return false
       const audio = this.ctx.createBufferSource(),
         fader = this.ctx.createGain(),
-        pan = this.ctx.createStereoPanner()
+        pan = this.ctx.createStereoPanner?.()
       audio.loop = id !== 'applause'
       audio.buffer = buffer
       audio.playbackRate.value = layer.speed
       fader.gain.value = 0
-      pan.pan.value = layer.pan
-      audio
-        .connect(pan)
-        .connect(fader)
-        .connect(id === 'waterline' ? this.ambience : this.effects)
+      if (pan) {
+        pan.pan.value = layer.pan
+        audio.connect(pan).connect(fader)
+      } else audio.connect(fader)
+      fader.connect(id === 'waterline' ? this.ambience : this.effects)
       v = { audio, fader, pan }
       this.active.set(id, v)
       audio.onended = () => {
         if (this.active.get(id)?.audio === audio) this.active.delete(id)
         audio.disconnect()
-        pan.disconnect()
+        pan?.disconnect()
         fader.disconnect()
       }
       audio.start()
     }
     const t = this.ctx.currentTime
     v.audio.playbackRate.setTargetAtTime(layer.speed, t, 0.075)
-    v.pan.pan.setTargetAtTime(layer.pan, t, 0.059)
+    v.pan?.pan.setTargetAtTime(layer.pan, t, 0.059)
     v.fader.gain.setTargetAtTime(layer.gain, t, id === 'waterline' ? 0.36 : 0.086)
     return true
   }

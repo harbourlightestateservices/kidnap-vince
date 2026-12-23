@@ -120,6 +120,35 @@ export function practiceComplete(s: RoomState, id: number, i: number) {
   return w.step === 'road' && w.city?.guests?.[i]?.session === undefined
 }
 
+// After a swipe finishes a round Chromium can consume the next tap as a
+// fling stop, delivering touchend but no click. Only activate an actual tap
+// on the same button. Keep dragging, scrolling and keyboard clicks native.
+export function showPracticeResult(overlay: HTMLElement, report: string) {
+  overlay.innerHTML = report
+  const panel = overlay.querySelector<HTMLElement>('.soloReport')!
+  let start: Touch | undefined
+  panel.addEventListener('touchstart', (e) => {
+    start = e.touches.length === 1 ? e.touches[0] : undefined
+  }, { passive: true })
+  const near = (t: Touch) => start && t.identifier === start.identifier &&
+    Math.hypot(t.clientX - start.clientX, t.clientY - start.clientY) < 12
+  panel.addEventListener('touchmove', (e) => {
+    if (e.touches.length !== 1 || !near(e.touches[0])) start = undefined
+  }, { passive: true })
+  panel.addEventListener('touchcancel', () => { start = undefined })
+  panel.addEventListener('touchend', (e) => {
+    const t = e.changedTouches[0]
+    const tap = e.cancelable && !e.touches.length && t && near(t)
+    start = undefined
+    if (!tap) return
+    const b = (e.target as Element).closest('button')
+    if (!b || b.disabled || !b.contains(document.elementFromPoint(t.clientX, t.clientY))) return
+    e.preventDefault()
+    b.click()
+  }, { passive: false })
+  panel.querySelector<HTMLButtonElement>('[data-act=replayActivity]')?.focus({ preventScroll: true })
+}
+
 export function practiceReport(s: RoomState, id: number, me: string) {
   const i = s.players.findIndex((a) => a.id === me)
   const w = s.world

@@ -442,6 +442,9 @@ export class Hands {
     rim.position.set(0.46, 0.67, -1)
     this.stage.add(new T.HemisphereLight(0xfff0e2, 0xb0b5dc, 1.287), key, rim)
   }
+  prepare(gl: T.WebGLRenderer) {
+    return gl.compileAsync(this.stage, this.camera)
+  }
   draw(l: Layout, f: Frame, hero: number, read: Reading) {
     const { gl, me } = f,
       d = f.event.data,

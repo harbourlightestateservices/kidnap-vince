@@ -1,11 +1,13 @@
 // Measure decoded sources in the running game. No microphone access or
 // changes to system output. The fixture lives only in Vite development.
+import { webkit } from 'playwright'
 import { launch, solo } from './solo-lab.mjs'
 import assert from 'node:assert/strict'
 
-const browser = await launch()
+const browser = process.argv.includes('--webkit') ? await webkit.launch({ headless: true }) : await launch()
+const sizes = process.argv.slice(2).filter((s) => /^\d+x\d+$/.test(s))
 try {
-  for (const size of process.argv.length > 2 ? process.argv.slice(2) : ['390x844', '1280x760']) {
+  for (const size of sizes.length ? sizes : ['390x844', '1280x760']) {
     const { p, snap, finish, errors } = await solo(browser, size, { name: 'street-mix', seed: 217 })
     try {
       await p.evaluate(async () => {
@@ -32,7 +34,14 @@ try {
         window.sounding = (key) => roomMix.location.active.has(key)
         window.t = window.practiceRoom.game.street
       })
-      await p.waitForFunction(() => window.roomMix?.ctx?.state === 'running' && sounding('cab'))
+      const captions = process.argv.includes('--captions')
+      if (captions) {
+        assert.equal(
+          await p.evaluate(() => typeof window.AudioContext),
+          'undefined',
+          'Expected a no-audio test engine',
+        )
+      } else await p.waitForFunction(() => window.roomMix?.ctx?.state === 'running' && sounding('cab'))
       await p.route('**/voices/drive-fish-*.mp3', async (route) => {
         await new Promise((resolve) => setTimeout(resolve, 680))
         await route.continue()
@@ -52,11 +61,12 @@ try {
         w.city.done = [6]
         w.city.pin = 10
       })
-      await p.waitForFunction(
-        () =>
-          performance.getEntriesByType('resource').filter((x) => x.name.includes('/voices/drive-fish-'))
-            .length >= 2,
-      )
+      if (!captions)
+        await p.waitForFunction(
+          () =>
+            performance.getEntriesByType('resource').filter((x) => x.name.includes('/voices/drive-fish-'))
+              .length >= 2,
+        )
       await p.evaluate(() => {
         if (t.w.voice?.car) throw Error('The first caption beat the slow preload')
         const w = t.w
@@ -79,14 +89,20 @@ try {
       await p.waitForFunction(() =>
         speakerTrace.some(
           ([id, v, txt, title]) =>
-            id === 2 && v > 0.03 && txt?.includes('fish in my jacket') && title?.includes('Brody'),
+            id === 2 &&
+            (v > 0.03 || typeof window.AudioContext === 'undefined') &&
+            txt?.includes('fish in my jacket') &&
+            title?.includes('Brody'),
         ),
       )
       await snap('fish')
       await p.waitForFunction(() =>
         speakerTrace.some(
           ([id, v, txt, title]) =>
-            id === 0 && v > 0.03 && txt?.includes('plus one') && title?.includes('Brandon'),
+            id === 0 &&
+            (v > 0.03 || typeof window.AudioContext === 'undefined') &&
+            txt?.includes('plus one') &&
+            title?.includes('Brandon'),
         ),
       )
       await snap('plus-one')
@@ -94,6 +110,13 @@ try {
         clearInterval(readSpeaker)
         t.raid.begin()
       })
+      if (captions) {
+        await p.waitForFunction(() => !!t.w.raid && !document.querySelector('#crewStrip .speaking'))
+        const silent = await p.evaluate(() => speakerTrace.every(([, v]) => v === 0))
+        assert(silent)
+        console.log(size, 'Captions and speaker highlights only, Web Audio unavailable in this engine')
+        continue
+      }
       await p.waitForFunction(() => !!t.w.raid && sounding('response'))
       const chase = await p.evaluate(() => ({
         clips: [...roomMix.location.active.keys()],
@@ -161,6 +184,10 @@ try {
         await p.evaluate(() => ({
           text: document.body.innerText.slice(0, 270),
           step: window.t?.w.step,
+          context: window.fx?.effectsContext()?.state,
+          api: typeof window.AudioContext,
+          muted: window.fx?.prefs.muted,
+          pan: typeof window.AudioContext?.prototype?.createStereoPanner,
           recordings: Object.keys(window.launched ?? {}),
           voice: window.t?.w.voice,
           counts: window.speakerTrace?.length,

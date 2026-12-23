@@ -360,6 +360,26 @@ it.each([0, 1, 2])('bull riders have finite reaction times on skill %i', (skill)
   expect(Math.max(...scores)).toBeGreaterThan(s.players[0].score)
 })
 
+it.each([0, 1, 2])('program %i keeps a varied field and rewards quicker reads over a full ride', (program) => {
+  const totals = [0, 1, 2].map((skill) => {
+    const { s, w, compete, advance } = setup(1)
+    w.voiceSeed = program
+    s.skill = skill
+    compete(8)
+    advance(28500)
+    const field = () => s.players.slice(1).map((a) => a.score)
+    expect(new Set(field()).size).toBeGreaterThan(1)
+    advance(29000)
+    expect(new Set(field()).size).toBeGreaterThan(1)
+    // Every point is time spent on the bull. Even expert bots can fall.
+    expect(w.people.slice(1).some((p) => p.tries > 0)).toBe(true)
+    expect(Math.max(...field())).toBeLessThanOrEqual(575)
+    return field().reduce((sum, points) => sum + points, 0)
+  })
+  expect(totals[2]).toBeGreaterThan(totals[1])
+  expect(totals[1]).toBeGreaterThan(totals[0])
+})
+
 it('some bots are detected but most evade the search', () => {
   let caught = 0
   for (let trip = 0; trip < 10; trip++)

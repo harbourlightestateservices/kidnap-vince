@@ -402,6 +402,8 @@ const gs = new Server({
       res.set('Cache-Control', 'no-store').json(rows.sort((a, b) => b.open - a.open))
     })
     if (dev) {
+      // Match the static host. Vite otherwise serves the game shell on a shared album URL.
+      app.get('/screenshots', (_, res) => res.sendFile('screenshots/index.html', { root: 'public' }))
       const { createServer } = await import('vite')
       const vite = await createServer({
         server: {

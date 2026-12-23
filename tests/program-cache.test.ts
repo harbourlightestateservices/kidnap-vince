@@ -4,6 +4,24 @@ import { describe, expect, it } from 'vitest'
 import { finishPrograms } from '../src/program-cache'
 
 describe('lobby shader work',()=>{
+  it('hands the countdown back after the last idle batch or on a cancelled load',()=>{
+    const work:Array<()=>void>=[]
+    let ready=0
+    const p={getUniforms(){},getAttributes(){}}
+    const onReady=()=>{ready++}
+    const current=[p]
+    const start=()=>finishPrograms(new Set<typeof p>(),()=>current,cb=>work.push(cb),undefined,onReady)
+    start()
+    expect(ready).toBe(0)
+    work.shift()!()
+    expect(ready).toBe(1)
+    start()
+    current.pop()
+    work.shift()!()
+    expect(ready).toBe(2)
+    start()
+    expect(ready).toBe(3)
+  })
   it('supplies per-bulb colours before compiling the unlit scene', () => {
     const scene=new T.Scene()
     new StreetLights(scene)

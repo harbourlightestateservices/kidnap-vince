@@ -322,7 +322,7 @@ export async function streetLine(text:string,name:string,seed=0,personId?:number
       gain.gain.value=driving ? 1.19 : 1.62
       node.connect(eq).connect(gain)
       const w = current?.world
-      if (driving && w && w.people[listener]) {
+      if (driving && w && w.people[listener] && typeof ctx.createStereoPanner === 'function') {
         const theirs = w.people[drive.speaker].seat, ours = w.people[listener].seat
         const stereo = ctx.createStereoPanner(), ride = w.ride ?? 0
         if (vehicleIndex(w,theirs) === vehicleIndex(w,ours)) {

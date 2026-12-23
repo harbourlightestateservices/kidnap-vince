@@ -203,4 +203,17 @@ async function editor(phone) {
     assert.deepEqual(errors, [])
     console.log(phone ? 'Touch and reduced motion' : 'Keyboard and earned looks', 'passed through reload and street entry')
   } catch (error) {
-    console.error(errors, await p.evaluate(() => document.body.innerTex
+    console.error(errors, await p.evaluate(() => document.body.innerText.slice(0, 500)))
+    await p.screenshot({ path: folder + '/fitting-fail.jpg', quality: 92 }).catch(() => {})
+    throw error
+  } finally {
+    await p.close()
+  }
+}
+
+try {
+  if (!process.argv.includes('--phone-only')) await editor(false)
+  if (!process.argv.includes('--desktop-only')) await editor(true)
+} finally {
+  await browser.close()
+}

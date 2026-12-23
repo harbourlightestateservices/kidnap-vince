@@ -13,6 +13,7 @@ import { FrameBudget, renderScale, graphicsDefaults } from './stage-performance'
 import { controlRing } from '../shared/struggle'
 import { StreetPerson } from './street-people'
 import { Winners } from './winners'
+import { isEvent } from '../shared/city'
 import { crewPhoto } from './crew-photo'
 import { Simulator } from './world'
 import type { Controls } from './drive'
@@ -42,6 +43,25 @@ export class Stage {
   controls?: Controls
   first?: Simulator
   private winners?: Winners
+  private awardsQueued = false
+  private approachingEvent() {
+    const w = this.s?.world
+    return this.s?.phase === 'WORLD' && w && !w.raid && isEvent(w.stop) &&
+      (w.step === 'park' || w.step === 'grid' || (w.step === 'activity' && !w.goal))
+  }
+  private prepareAwards() {
+    if (this.winners || this.awardsQueued || !this.approachingEvent() ||
+      !this.gl.extensions.has('KHR_parallel_shader_compile')) return
+    this.awardsQueued = true
+    const preload = () => {
+      this.awardsQueued = false
+      if (!this.available || document.hidden || this.winners || !this.approachingEvent()) return
+      this.winners = new Winners()
+      this.winners.prepare(this).catch(error => console.warn('Podium warm-up', error))
+    }
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(preload, {timeout: 750})
+    else window.setTimeout(preload, 90)
+  }
   private ceremony?: ReturnType<typeof bridalPortrait>
   private queued = false
   private prepareCity() {
@@ -355,6 +375,7 @@ export class Stage {
     this.pending = requestAnimationFrame(this.frame)
     const s = this.s
     const active = this.controls && s?.world && (s.phase === 'WORLD' || s.phase === 'DRAFT')
+    if (active && !this.winners) this.prepareAwards()
     const scene = active ? (inFestival(s) ? s.world!.festival!.kind : 'city') : ''
     const scale = this.budget.scale
     // The pointer and controls have their own full-speed clocks. Leave

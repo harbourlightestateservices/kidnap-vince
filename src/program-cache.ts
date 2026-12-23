@@ -9,16 +9,16 @@ function idle(f:()=>void) {
 
 // Three can defer uniform and attribute discovery until the very first
 // rendered frame, even after an asynchronous compile completes. Finish just
-// the lobby batch in spare time. Never reuse a program after context loss.
+// each new batch in spare time. Never reuse a program after context loss.
 export function finishPrograms<T extends Program>(
   prior: Set<T>, live: ()=> T[], schedule: (fn:()=>void)=>void = idle,
-  now: ()=>number = ()=>performance.now(),
+  now: ()=>number = ()=>performance.now(), done?: ()=>void,
 ) {
   const pending=live().filter(p=>!prior.has(p))
   let i=0
   function tick() {
     const current=live()
-    if (!current.length) return
+    if (!current.length) return done?.()
     const start=now()
     while(i<pending.length && now()-start<3) {
       const p=pending[i++]
@@ -27,6 +27,8 @@ export function finishPrograms<T extends Program>(
       p.getAttributes()
     }
     if (i<pending.length) schedule(tick)
+    else done?.()
   }
   if (pending.length) schedule(tick)
+  else done?.()
 }

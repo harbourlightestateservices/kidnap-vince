@@ -95,3 +95,48 @@ it('puts each patrol on its own ramp, turning its wheels only as it travels', as
   unit.update(r, 6100, true, 1)
   expect(wheel.rotation.x).toBe(0)
 })
+
+it.each([390 / 844, 844 / 390, 1366 / 768])(
+  'keeps the exterior camera out of the player van throughout the pullback at %d',
+  (aspect) => {
+    const van = { x: 559, z: -43, yaw: -Math.PI / 2 }
+    for (const seat of [0, 3, 5])
+      for (const reduced of [false, true]) {
+        const w = {
+          ride: 0,
+          people: [{ seat }],
+          fleet: [van],
+          raid: { started: 100, searchAt: 5600, pursuit: { police: [van], roads: [{}] } },
+        } as unknown as World
+        const s = Math.sin(van.yaw),
+          c = Math.cos(van.yaw)
+        for (let ms = 0; ms <= 5500; ms += 25) {
+          if (ms >= 1200 && ms < 4550) continue
+          const cam = new T.PerspectiveCamera(70, aspect, 0.03, 500)
+          cam.rotation.order = 'YXZ'
+          cam.position.set(van.x + (seat - 2) * 0.46, 1.87, van.z + 0.48)
+          cam.rotation.set(0.32, 1.13 - van.yaw, 0)
+          const position = cam.position.clone(),
+            rot = cam.quaternion.clone()
+          pursuitCamera(cam, w, 0, ms + 100, reduced)
+          if (ms >= 5500) {
+            expect(cam.position.equals(position) && cam.quaternion.equals(rot)).toBe(true)
+            continue
+          }
+          const gap = (cam.position.z - van.z) * c - (cam.position.x - van.x) * s
+          if (gap < 4.5 || cam.position.y < 3)
+            throw Error('Roof or rear window fills frame at ' + ms + ' ms, gap ' + gap + ' m')
+          cam.updateMatrixWorld()
+          for (const side of [-1.05, 1.05]) {
+            const corner = new T.Vector3(
+              van.x + c * side - s * 2.1,
+              2.35,
+              van.z + s * side + c * 2.1,
+            ).project(cam)
+            if (Math.abs(corner.x) > 1 || Math.abs(corner.y) > 0.93)
+              throw Error('Van missing at ' + ms + ' ms ' + corner.toArray())
+          }
+        }
+      }
+  },
+)

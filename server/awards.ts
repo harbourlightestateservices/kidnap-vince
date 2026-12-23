@@ -2,6 +2,7 @@ import { finishDetour } from './city.ts'
 import { airport, bank, place } from '../shared/city.ts'
 import { landing, type FlightState } from '../shared/festival/flight.ts'
 import type { Festival, Standing } from '../shared/festival/index.ts'
+import { bestSync, syncGoal, syncRelief, type RefreshSync } from '../shared/festival/refresh-sync.ts'
 import type { Visit } from '../shared/visits.ts'
 import { normalVisibility, reduceVisibility } from '../shared/loadout.ts'
 import { credit } from './rewards.ts'
@@ -28,6 +29,7 @@ export function settle(t: Street, k: number, f: Festival, rows: Standing[]) {
     c = w.city!,
     q = place(k)
   const records = ((c.scores ??= {})[k] ??= {})
+  const qualifiers: number[] = []
   let gain = 0,
     alerts = 0,
     clears = 0,
@@ -108,6 +110,7 @@ export function settle(t: Street, k: number, f: Festival, rows: Standing[]) {
         }
       }
       if (passed || top) {
+        if (q.kind === 'break') qualifiers.push(i)
         const seconds = top ? goldSeconds : clearSeconds
         p.boostUntil = Math.max(p.boostUntil ?? 0, t.now + seconds * 1000)
         perks.unshift('Speed boost ' + Math.ceil((p.boostUntil - t.now) / 1000) + 's')
@@ -126,8 +129,18 @@ export function settle(t: Street, k: number, f: Festival, rows: Standing[]) {
     updates.push({ i, v, benefit })
   }
   if (!updates.length) return
+  let linked = 0
   if (clears || gold) {
     gain = crewRelief(clears, gold, updates.length)
+    // Both partners must finish this session with a fresh reward. A
+    // six-player crew still gets one bonus, regardless of how many pairs.
+    if (qualifiers.length >= 2 && gain < s.sus) {
+      const sync = (f.data as { sync?: RefreshSync } | undefined)?.sync
+      if (qualifiers.some(i => bestSync(sync, i, qualifiers).hits >= syncGoal)) {
+        linked = Math.min(syncRelief, s.sus - gain)
+        gain += linked
+      }
+    }
     alerts = 0
   }
   if (!c.visited.includes(k)) c.visited.push(k)
@@ -140,7 +153,8 @@ export function settle(t: Street, k: number, f: Festival, rows: Standing[]) {
       : gain && before === 0
         ? 'Group Sus already at 0'
         : 'Group Sus unchanged',
-    text = (gold > 1 ? gold + ' gold · ' : '') + status + (clock ? ' · ' + clock + ' from clock' : '')
+    text = (gold > 1 ? gold + ' gold · ' : '') + status +
+      (linked ? ' · ' + linked + ' from sync' : '') + (clock ? ' · ' + clock + ' from clock' : '')
   // Friends in a different part of town also see where the change came from.
   if (diff && (q.kind === 'sport' || q.kind === 'break')) {
     for (const [i, player] of s.players.entries())

@@ -251,7 +251,9 @@ class EventCanvas {
       low: stage.low || stage.software,
       touch: $('fp').classList.contains('touch'),
       send: (command) => {
-        if (me >= 0 && time >= 0 && !this.blocked()) controls.act('fest:' + command)
+        // Putting a pitcher down is safe even when a menu has just taken focus.
+        const dropping = event.kind === 'counter' && command === 'cancel'
+        if (me >= 0 && time >= 0 && (dropping || !this.blocked())) controls.act('fest:' + command)
       },
       sound: (cue) =>
         sound({ tap: 'tap', good: 'hit', bad: 'clatter', win: 'banner', hit: 'door', go: 'watch' }[cue]),
